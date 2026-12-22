@@ -50,9 +50,11 @@ jobs:
           if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "ANDROID_KEYSTORE_BASE64 secret not present; falling back to debug signing."
           else
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > apps/mobile/android/app/release.keystore
             python3 <<'PY'
-          import pathlib, re
+          import base64, os, pathlib, re
+          data = re.sub(r'[^A-Za-z0-9+/]', '', os.environ['ANDROID_KEYSTORE_BASE64'])
+          data += '=' * (-len(data) % 4)
+          pathlib.Path('apps/mobile/android/app/release.keystore').write_bytes(base64.b64decode(data))
           p = pathlib.Path('apps/mobile/android/app/build.gradle')
           s = p.read_text()
           release = """
