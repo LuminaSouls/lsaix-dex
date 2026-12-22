@@ -16,7 +16,7 @@ import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { colors } from '../theme';
-import { fmt, fmtDate, parseAmount, shortAddr } from '../utils/format';
+import { fmt, fmtCompact, fmtDate, parseAmount, shortAddr } from '../utils/format';
 import { codeHashOf, demoTotalStaked, STAKE_TIERS } from '../chain/demo';
 import { fetchAdminStats, fetchPendingSocial, fetchCodeOnChain, type AdminStats } from '../chain/rewards';
 import { fetchLaunchStats, type LaunchStats } from '../chain/launch';
@@ -43,6 +43,7 @@ export default function Admin() {
   const [newCode, setNewCode] = useState<string | null>(null);
   const [codePoints, setCodePoints] = useState('100'); const [codeMax, setCodeMax] = useState('10'); const [codeExpiry, setCodeExpiry] = useState('30');
   const [feeTo, setFeeTo] = useState(''); const [feeBpsInput, setFeeBpsInput] = useState(String(app.feeBps));
+  const [faucetSoul, setFaucetSoul] = useState('1000'); const [faucetUsdc, setFaucetUsdc] = useState('1000'); const [faucetHours, setFaucetHours] = useState('24');
   const [awardAddr, setAwardAddr] = useState(''); const [awardAmt, setAwardAmt] = useState('50');
   const [sched, setSched] = useState<[string, string, string]>(['10', '50', '100']);
   const [aprInputs, setAprInputs] = useState<string[]>(STAKE_TIERS.map((x) => String(x.aprBps / 100)));
@@ -167,27 +168,27 @@ export default function Admin() {
           {demoStats && <>
             {statRow(t.uniqueUsers, String(demoStats.uniqueUsers))}
             {statRow(t.txCount, String(demoStats.txCount))}
-            {statRow(t.totalVolumeStat, `${fmt(demoStats.totalVolume, 6, 0)} tUSDC`)}
+            {statRow(t.totalVolumeStat, `${fmtCompact(demoStats.totalVolume, 6)} tUSDC`)}
             {statRow(t.poolsCount, String(demoStats.poolsCount))}
-            {statRow(t.tvl, `$${fmt(demoStats.tvl, 6, 0)}`)}
+            {statRow(t.tvl, `$${fmtCompact(demoStats.tvl, 6)}`)}
             {statRow(t.totalPointsIssued, String(demoStats.pointsIssued))}
-            {statRow(t.totalStaked, `${fmt(demoStats.totalStaked, 18, 2)} SOUL`)}
+            {statRow(t.totalStaked, `${fmtCompact(demoStats.totalStaked, 18)} SOUL`)}
             {statRow(t.codesStat, `${demoStats.codesCreated} / ${demoStats.codesRedeemed}`)}
             {statRow(t.checkinsStat, `${demoStats.checkInsAll} / ${demoStats.checkInsToday}`)}
           </>}
           {!app.demoMode && stats && <>
             {statRow(t.uniqueUsers, String(stats.uniqueUsers))}
             {statRow(t.txCount, String(stats.txCount))}
-            {statRow(t.totalVolumeStat, `${fmt(stats.totalVolume, 6, 0)} tUSDC`)}
+            {statRow(t.totalVolumeStat, `${fmtCompact(stats.totalVolume, 6)} tUSDC`)}
             {statRow(t.poolsCount, String(stats.poolsCount))}
-            {statRow(t.tvl, `$${fmt(stats.tvlTusdc, 6, 0)}`)}
+            {statRow(t.tvl, `$${fmtCompact(stats.tvlTusdc, 6)}`)}
             {statRow(t.totalPointsIssued, stats.totalPointsIssued.toString())}
-            {statRow(t.totalStaked, `${fmt(stats.totalStaked, 18, 2)} SOUL`)}
-            {statRow(t.rewardsPool, `${fmt(stats.rewardsPool, 18, 2)} SOUL`)}
+            {statRow(t.totalStaked, `${fmtCompact(stats.totalStaked, 18)} SOUL`)}
+            {statRow(t.rewardsPool, `${fmtCompact(stats.rewardsPool, 18)} SOUL`)}
             {statRow(t.codesStat, `${stats.codesCreated.toString()} / ${stats.codesRedeemed.toString()}`)}
             {statRow(t.checkinsStat, `${stats.checkInsAll.toString()} / ${stats.checkInsToday}`)}
             {stats.poolRows.map((p) => (
-              <Text key={p.pair} style={s.label}>{p.a}/{p.b}: {fmt(p.reserveA, tokenBySymbol(p.a).decimals, 2)} · {fmt(p.reserveB, tokenBySymbol(p.b).decimals, 2)}</Text>
+              <Text key={p.pair} style={s.label}>{p.a}/{p.b}: {fmtCompact(p.reserveA, tokenBySymbol(p.a).decimals)} · {fmtCompact(p.reserveB, tokenBySymbol(p.b).decimals)}</Text>
             ))}
           </>}
           <Sub>{t.scanNote}</Sub>
@@ -239,6 +240,14 @@ export default function Admin() {
               <GhostButton label={t.pause} disabled={locked || busy} onPress={() => run(() => app.doFaucetPause(true))} />
               <GhostButton label={t.unpause} disabled={locked || busy} onPress={() => run(() => app.doFaucetPause(false))} />
             </Row></Row>
+          <Text style={s.label}>SOUL / tUSDC / cooldown (h)</Text>
+          <Row>
+            <Field value={faucetSoul} onChangeText={setFaucetSoul} keyboardType="decimal-pad" style={{ flex: 1 }} />
+            <Field value={faucetUsdc} onChangeText={setFaucetUsdc} keyboardType="decimal-pad" style={{ flex: 1 }} />
+            <Field value={faucetHours} onChangeText={setFaucetHours} keyboardType="decimal-pad" style={{ flex: 1 }} />
+          </Row>
+          <GoldButton busy={busy} disabled={locked} label={t.confirm}
+            onPress={() => run(() => app.doFaucetConfig(parseFloat(faucetSoul) || 0, parseFloat(faucetUsdc) || 0, parseFloat(faucetHours) || 0))} />
           <Title>{t.feeToTitle}</Title>
           <Sub>{t.currentFeeTo}: {app.demoMode ? (demo?.rewards.feeTo || '—') : (stats?.feeTo || '—')}</Sub>
           <Field value={feeTo} onChangeText={setFeeTo} placeholder="0x…" autoCapitalize="none" />

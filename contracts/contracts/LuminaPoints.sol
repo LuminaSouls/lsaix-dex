@@ -16,7 +16,7 @@ import {IConfiscationEscrow} from "./interfaces/IConfiscationEscrow.sol";
 ///         - Trading: authorized reporters (the router) call `reportTrade`
 ///           with tUSDC-denominated volume (6-decimal units). Every crossed
 ///           `volumeThreshold` (default 10,000 tUSDC) of lifetime cumulative
-///           volume awards `pointsPerThreshold` (default 100) points.
+///           volume awards `pointsPerThreshold` (default 10) points.
 ///         - Social: a user submits their X handle once; the owner verifies
 ///           the follow off-chain and approves for `socialPoints` (default
 ///           50). Handles are unique case-insensitively.
@@ -131,8 +131,8 @@ contract LuminaPoints is Ownable, Pausable, ReentrancyGuard {
 
     /// @notice Volume (tUSDC 6-dec units) per points award; default 10,000.
     uint256 public volumeThreshold = 10_000e6;
-    /// @notice Points awarded per crossed threshold; default 100.
-    uint256 public pointsPerThreshold = 100;
+    /// @notice Points awarded per crossed threshold; default 10.
+    uint256 public pointsPerThreshold = 10;
 
     mapping(address => bool) public isReporter;
     mapping(address => bool) public isMinter;

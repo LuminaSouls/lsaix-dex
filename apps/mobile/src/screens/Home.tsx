@@ -6,7 +6,7 @@ import {
   Card, DemoBanner, GhostButton, MainnetBanner, Row, Screen, Sub, Title, s,
 } from '../components/ui';
 import { colors } from '../theme';
-import { fmt, shortAddr } from '../utils/format';
+import { fmt, fmtCompact, shortAddr } from '../utils/format';
 import { ConnectWalletButton } from '../components/ConnectWallet';
 
 /** Home overview (drawer “Home”; hidden from the bottom tab bar).
@@ -51,10 +51,10 @@ export default function Home() {
             <Text style={s.value}>{app.guest && !app.external ? t.guest : shortAddr(app.address)}</Text></Row>
           <Row><Text style={s.label}>SOUL</Text>
             <Text style={{ color: colors.gold, fontWeight: '900' }}>
-              {fmt(app.balances.SOUL ?? 0n, 18)} SOUL{app.demoMode ? ` (${t.simulated})` : ''}
+              {fmtCompact(app.balances.SOUL ?? 0n, 18)} SOUL{app.demoMode ? ` (${t.simulated})` : ''}
             </Text></Row>
           <Row><Text style={s.label}>ETH</Text>
-            <Text style={s.value}>{fmt(app.balances.ETH ?? 0n, 18)} ETH</Text></Row>
+            <Text style={s.value}>{fmtCompact(app.balances.ETH ?? 0n, 18)} ETH</Text></Row>
           {points !== null && (
             <Row><Text style={s.label}>{t.myPoints}</Text>
               <Text style={{ color: colors.gold, fontWeight: '900' }}>{points} {t.pts}</Text></Row>

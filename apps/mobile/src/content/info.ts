@@ -48,7 +48,7 @@ const ar: InfoSectionContent[] = [
         'تحقق دائمًا من تفاصيل البيع قبل المساهمة — العملات الجديدة عالية المخاطر حتى على شبكة الاختبار.',
       ] },
       { h: '٨) النقاط والتسجيل اليومي والأكواد', lines: [
-        'كل 10,000 tUSDC حجم تداول = 100 نقطة، ومتابعة @LuminaSoulsNFT على X (بعد الاعتماد) = 50 نقطة، والستيك يمنح نقاطًا يومية.',
+        'كل 10,000 tUSDC حجم تداول = 10 نقاط، ومتابعة @LuminaSoulsNFT على X (بعد الاعتماد) = 50 نقطة، والستيك يمنح نقاطًا يومية.',
         'التسجيل اليومي معاملة على Sepolia تدفع رسوم غازها: الأيام 1–6 عشر نقاط، اليومان 7 و15 خمسون نقطة، اليوم 30 مئة نقطة. تفويت يوم يعيد السلسلة من الأول.',
         'أدخل كود النقاط في المكافآت ← «عندي كود». المحاولات الخاطئة المتكررة تُسجّل وقد تؤدي للتحذير/الحظر.',
         'النقاط تحدد ترتيبك في لوحة المتصدرين وجوائز مينت الـNFT: أول 100 OG، ومن 101–250 WL، ومن 251–500 أولوية FCFS، و200 عشوائيًا من المؤهلين خارج أول 500.',
@@ -169,7 +169,7 @@ const en: InfoSectionContent[] = [
         'Always check presale details before contributing — new tokens are high-risk even on testnet.',
       ] },
       { h: '8) Points, daily check-in & codes', lines: [
-        'Every 10,000 tUSDC of trading volume = 100 points, following @LuminaSoulsNFT on X (after approval) = 50 points, and staking earns daily points.',
+        'Every 10,000 tUSDC of trading volume = 10 points, following @LuminaSoulsNFT on X (after approval) = 50 points, and staking earns daily points.',
         'Daily check-in is a Sepolia transaction you pay gas for: days 1–6 = 10 pts, days 7 & 15 = 50 pts, day 30 = 100 pts. Missing a day restarts the streak.',
         'Redeem a points code in Rewards → “I have a code”. Repeated invalid attempts are recorded and may lead to a warning/ban.',
         'Points set your leaderboard rank and NFT mint rewards: top 100 OG, 101–250 WL, 251–500 FCFS priority, plus 200 drawn randomly from eligible below 500.',

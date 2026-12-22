@@ -54,6 +54,8 @@ export const faucetAbi = [
   { type: 'function', name: 'unpause', stateMutability: 'nonpayable', inputs: [], outputs: [] },
   { type: 'function', name: 'getFaucetTokens', stateMutability: 'view', inputs: [], outputs: [{ type: 'address[]' }, { type: 'uint256[]' }] },
   { type: 'function', name: 'setTokenAmount', stateMutability: 'nonpayable', inputs: [{ name: 'token', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'setAmounts', stateMutability: 'nonpayable', inputs: [{ name: 'soulAmount_', type: 'uint256' }, { name: 'usdcAmount_', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'setCooldown', stateMutability: 'nonpayable', inputs: [{ name: 'cooldown_', type: 'uint256' }], outputs: [] },
 ] as const;
 
 /**

@@ -7,6 +7,7 @@ import { colors } from '../theme';
 import { fmt, fmtDate, parseAmount } from '../utils/format';
 import { boundedInt, sanitizeText } from '../utils/security';
 import { badgesDeployed } from '../config/contracts';
+import * as ImagePicker from 'expo-image-picker';
 import {
   demoBadgeView, fetchBadges, safeBadgeImageUri, thresholdDecimals,
   type BadgeParams, type BadgeView,
@@ -205,7 +206,8 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
               <Text style={{ color: colors.gold, fontWeight: '900' }}>{priceText(t, b)}</Text></Row>
             <Row><Text style={s.label}>{t.badgeSupply}</Text>
               <Text style={s.value}>{t.badgeMinted}: {b.minted.toString()}
-                {' / '}{b.maxSupply === 0n ? `∞ ${t.badgeUnlimited}` : b.maxSupply.toString()}</Text></Row>
+                {' / '}{b.maxSupply === 0n ? `∞ ${t.badgeUnlimited}` : b.maxSupply.toString()}
+                {b.maxSupply > 0n ? ` · ${t.badgeRemaining}: ${(b.maxSupply > b.minted ? b.maxSupply - b.minted : 0n).toString()}` : ''}</Text></Row>
             <Row><Text style={s.label}>{t.badgeWindow}</Text>
               <Text style={s.value}>{windowText(t, b)}</Text></Row>
             <Sub>⬟ {t.badgeSoulbound}</Sub>
@@ -335,6 +337,24 @@ export function BadgeAdminManager() {
       t.badgeWhitelistDone, () => setWlText(''));
   };
   const previewUri = safeBadgeImageUri(imageUrl.trim()) || keptImage;
+  const pickImage = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) { setErr(t.badgeImageTooLarge); return; }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1],
+        quality: 0.35, base64: true,
+      });
+      const asset = res.canceled ? null : res.assets?.[0];
+      if (!asset?.base64) return;
+      const mime = asset.mimeType && /^image\/(png|jpeg|webp|gif)$/.test(asset.mimeType)
+        ? asset.mimeType : 'image/jpeg';
+      const dataUri = `data:${mime};base64,${asset.base64}`;
+      // On-chain storage limit: tiny images only; bigger art goes via https URL.
+      if (!safeBadgeImageUri(dataUri)) { setErr(t.badgeImageTooLarge); return; }
+      setKeptImage(dataUri); setImageUrl(''); setErr(null); setMsg(t.badgeImageUploadNote);
+    } catch { setErr(t.badgeInvalidForm); }
+  };
 
   return (
     <Card>
@@ -353,7 +373,8 @@ export function BadgeAdminManager() {
       <Text style={s.label}>{t.badgeImageUrl}</Text>
       <Field value={imageUrl} onChangeText={setImageUrl} placeholder="https://…"
         autoCapitalize="none" autoCorrect={false} maxLength={1024} />
-      <Sub>{t.badgeImageNote} {t.badgeImagePickerNote}</Sub>
+      <Sub>{t.badgeImageNote}</Sub>
+      <GhostButton label={`⬆ ${t.badgeImageUpload}`} onPress={() => void pickImage()} />
       {!!previewUri && (
         <Image source={{ uri: previewUri }} resizeMode="cover" accessibilityLabel={name || t.badges}
           style={{ width: '100%', height: 160, borderRadius: 14, borderColor: colors.goldDark, borderWidth: 1 }} />

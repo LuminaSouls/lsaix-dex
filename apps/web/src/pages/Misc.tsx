@@ -20,7 +20,7 @@ import { LANGS } from '../i18n';
 import { useApp } from '../state/AppContext';
 import { DemoBadge, Empty, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import {
-  FAUCET_COOLDOWN_MS, demoAwardManual, demoCreateCode, demoDeactivateCode,
+  FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH, demoAwardManual, demoCreateCode, demoDeactivateCode,
   demoFaucet, demoReviewSocial, demoValueTusdc,
 } from '../lib/demo';
 import { fmtDate, fmtNum, fmtRaw, fmtUsd, shortAddr, timeAgo } from '../lib/format';
@@ -44,6 +44,8 @@ export function WalletPage() {
   const total = rows.reduce((a, r) => a + r.val, 0);
   const cooldownLeft = FAUCET_COOLDOWN_MS - (Date.now() - demo.lastFaucetAt);
   const claim = async () => {
+    const amounts = FAUCET_AMOUNTS.map((f) => `+${f.amount} ${f.symbol}`).join('\n');
+    if (!window.confirm(`${t('claimFaucet')}\n${amounts}\n+0.05 ETH\n\n${t('faucetEstFee')}: ~${FAUCET_EST_FEE_ETH} Sepolia ETH${deployed ? '' : ` (${t('demoBadge')})`}\n${t('faucetEvery24')}\n${deployed ? t('faucetConfirmInWallet') : t('faucetConfirmInApp')}`)) return;
     setBusy(true);
     try {
       if (deployed) {
@@ -123,7 +125,7 @@ export function WalletPage() {
           </div>
           <div className="card" id="sec-faucet">
             <h3>🚰 {t('faucet')}</h3>
-            <p className="small muted">{t('faucetNote')}</p>
+            <p className="small muted">{t('faucetNote')} · {t('faucetEvery24')} · {t('faucetEstFee')}: ~{FAUCET_EST_FEE_ETH} Sepolia ETH</p>
             <div className="list">
               {FAUCET_AMOUNTS.map((f) => (
                 <div key={f.symbol} className="list-item">
@@ -136,7 +138,7 @@ export function WalletPage() {
             </div>
             <button className="btn violet big block" disabled={busy || (!deployed && cooldownLeft > 0)} onClick={() => void claim()}>
               {!deployed && cooldownLeft > 0
-                ? `${t('faucetCooldown')} (${Math.ceil(cooldownLeft / 60000)}m)` : t('claimFaucet')}
+                ? `${t('faucetCooldown')} (${Math.floor(cooldownLeft / 3600000)}h ${Math.floor(cooldownLeft / 60000) % 60}m)` : t('claimFaucet')}
             </button>
           </div>
           <div className="card">

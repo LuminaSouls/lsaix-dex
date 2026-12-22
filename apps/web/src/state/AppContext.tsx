@@ -159,7 +159,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       SLIPPAGE: ['تجاوز الانزلاق المسموح — حاول مجددًا', 'Slippage exceeded — try again'],
       NO_ROUTE: ['لا يوجد مسار سيولة', 'No liquidity route'],
       NO_WALLET: ['لا توجد محفظة متصفح — ثبّت MetaMask أو OKX', 'No browser wallet — install MetaMask or OKX'],
-      COOLDOWN: ['الصنبور في فترة انتظار (ساعة)', 'Faucet cooling down (1 hour)'],
+      COOLDOWN: ['الصنبور في فترة انتظار (24 ساعة)', 'Faucet cooling down (24 hours)'],
       FAUCET_PAUSED: ['الصنبور متوقف مؤقتًا', 'Faucet is paused'],
       ALREADY_CHECKED_IN: ['سجلت دخولك اليوم بالفعل', 'Already checked in today'],
       CODE_INVALID: ['الكود غير صحيح', 'Invalid code'],

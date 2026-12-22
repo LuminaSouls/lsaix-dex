@@ -300,6 +300,10 @@ export const awardPointsOnChain = (a: LocalAccount, user: Address, amount: numbe
   write(a, CONTRACTS.points, PA, 'awardPoints', [user, BigInt(amount)]);
 export const faucetPauseOnChain = (a: LocalAccount, pause: boolean) =>
   write(a, CONTRACTS.faucet, faucetAbi, pause ? 'pause' : 'unpause');
+export const faucetSetAmountsOnChain = (a: LocalAccount, soulWei: bigint, usdcRaw: bigint) =>
+  write(a, CONTRACTS.faucet, faucetAbi, 'setAmounts', [soulWei, usdcRaw]);
+export const faucetSetCooldownOnChain = (a: LocalAccount, cooldownSec: number) =>
+  write(a, CONTRACTS.faucet, faucetAbi, 'setCooldown', [BigInt(cooldownSec)]);
 export const setFeeToOnChain = (a: LocalAccount, feeTo: Address) =>
   write(a, CONTRACTS.factory, factoryAbi, 'setFeeTo', [feeTo]);
 export const setFeeBpsOnChain = (a: LocalAccount, bps: number) => {

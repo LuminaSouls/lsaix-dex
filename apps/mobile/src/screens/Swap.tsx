@@ -5,7 +5,7 @@ import { ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, 
 import { PriceChart, simulatedSeries } from '../components/PriceChart';
 import { findPool } from '../chain/demo';
 import { tokenBySymbol, type TokenSymbol } from '../config/tokens';
-import { fmt, parseAmount } from '../utils/format';
+import { fmt, fmtCompact, parseAmount } from '../utils/format';
 import { demoQuote } from '../chain/demo';
 import { onChainQuote, ensureAllowance, fetchSyncPrices } from '../chain/client';
 import { CONTRACTS } from '../config/contracts';
@@ -93,7 +93,7 @@ export default function Swap() {
       <Row>
         <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '700' }}>{label}</Text>
         <Text style={{ color: colors.muted, fontSize: 12.5 }}>
-          {t.balance}: {fmt(bal, tokenBySymbol(sym).decimals)} {sym}
+          {t.balance}: {fmtCompact(bal, tokenBySymbol(sym).decimals)} {sym}
         </Text>
       </Row>
       {children}
@@ -136,7 +136,7 @@ export default function Swap() {
             {swapBox(t.youPay, balance, from, (<>
               <Row>
                 <Field value={amount} onChangeText={setAmount} placeholder="0.0" keyboardType="decimal-pad"
-                  style={{ flex: 1, fontSize: 30, fontWeight: '800', backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 0, minHeight: 44 }} />
+                  style={{ flex: 1, minWidth: 0, fontSize: 30, fontWeight: '800', backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 0, minHeight: 44 }} />
                 <TokenPicker value={from} exclude={to} onChange={setFrom} />
               </Row>
               <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -165,7 +165,7 @@ export default function Swap() {
             </View>
             {swapBox(t.youReceive, app.balances[to] ?? 0n, to, (
               <Row>
-                <Text style={{ flex: 1, color: amountOut > 0n ? colors.text : colors.muted2, fontSize: 30, fontWeight: '800' }} numberOfLines={1}>
+                <Text style={{ flex: 1, minWidth: 0, color: amountOut > 0n ? colors.text : colors.muted2, fontSize: 30, fontWeight: '800', writingDirection: 'ltr' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}>
                   {amountOut > 0n ? fmt(amountOut, tokenBySymbol(to).decimals) : '0.0'}
                 </Text>
                 <TokenPicker value={to} exclude={from} onChange={setTo} />
@@ -226,7 +226,7 @@ export default function Swap() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                   <TokenIcon symbol={from} size={34} />
                   <View>
-                    <Text style={{ color: colors.text, fontSize: 20, fontWeight: '900' }}>{fmt(amountIn, tokenBySymbol(from).decimals)} {from}</Text>
+                    <Text style={{ color: colors.text, fontSize: 20, fontWeight: '900', flexShrink: 1, writingDirection: 'ltr' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{fmt(amountIn, tokenBySymbol(from).decimals)} {from}</Text>
                     <Text style={s.label}>{t.youPay}</Text>
                   </View>
                 </View>

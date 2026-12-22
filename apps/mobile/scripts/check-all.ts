@@ -89,6 +89,14 @@ check('faucet claims test tokens', () => {
   s = demoFaucet(s);
   assert(bal(s, 'SOUL') > before);
 });
+check('faucet cooldown is exactly 24h per wallet', () => {
+  let threw = false;
+  try { demoFaucet(s, s.lastFaucetAt + 23 * 3600_000); } catch { threw = true; }
+  assert(threw, 'second claim before 24h must be rejected');
+  const before = bal(s, 'SOUL');
+  s = demoFaucet(s, s.lastFaucetAt + 24 * 3600_000);
+  assert(bal(s, 'SOUL') > before, 'claim at 24h must be accepted');
+});
 
 /* ---- Staking / points / check-in ---- */
 check('stake flexible + claim rewards + claim points + unstake', () => {

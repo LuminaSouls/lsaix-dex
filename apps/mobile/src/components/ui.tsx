@@ -26,19 +26,23 @@ export function Sub({ children }: { children: React.ReactNode }) {
 }
 export function Row({ children, style }: { children: React.ReactNode; style?: object }) {
   const { rtl } = useApp();
-  return <View style={[{ flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, style]}>{children}</View>;
+  return <View style={[{ flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', maxWidth: '100%' }, style]}>{children}</View>;
+}
+/** Numbers/symbols always render LTR, even inside Arabic RTL text. */
+export function Num({ children, style }: { children: React.ReactNode; style?: object }) {
+  return <Text style={[{ writingDirection: 'ltr', textAlign: 'left' }, style]}>{children}</Text>;
 }
 export function GoldButton({ label, onPress, disabled, busy, danger }: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean; danger?: boolean }) {
   return (
     <Pressable onPress={onPress} disabled={disabled || busy} style={({ pressed }) => [s.goldBtn, glow, danger && s.dangerBtn, (disabled || busy) && s.disabled, pressed && { opacity: 0.85 }]}>
-      {busy ? <ActivityIndicator color={colors.goldText} /> : <Text style={s.goldBtnText}>{label}</Text>}
+      {busy ? <ActivityIndicator color={colors.goldText} /> : <Text style={s.goldBtnText} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{label}</Text>}
     </Pressable>
   );
 }
-export function GhostButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+export function GhostButton({ label, onPress, disabled, grow }: { label: string; onPress: () => void; disabled?: boolean; grow?: boolean }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [s.ghostBtn, disabled && s.disabled, pressed && { opacity: 0.8 }]}>
-      <Text style={s.ghostText}>{label}</Text>
+    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [s.ghostBtn, grow && { flex: 1, minWidth: 0 }, disabled && s.disabled, pressed && { opacity: 0.8 }]}>
+      <Text style={s.ghostText} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{label}</Text>
     </Pressable>
   );
 }
@@ -49,26 +53,25 @@ export function Field(props: React.ComponentProps<typeof TextInput>) {
 export function DemoBanner() {
   const { t, demoMode } = useApp();
   if (!demoMode) return null;
-  return <View style={s.demo}><Text style={s.demoTitle}>✦ {t.demo}</Text><Text style={s.demoText}>{t.demoNote}</Text></View>;
+  return <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>✦ {t.demo}</Text>;
 }
 export function MainnetBanner() {
   const { t, chainId } = useApp();
   if (chainId !== 1) return null;
   return <View style={s.locked}><Text style={s.lockedText}>🔒 {t.mainnetLocked}</Text></View>;
 }
-// Images are required inside the components so cold start never decodes
-// banner art that is not on the first screen.
-/** Official promo/testnet banner image (About header + trade banner). */
-export function PromoBanner({ height = 150 }: { height?: number }) {
-  return <Image source={require('../../assets/testnet-promo.jpg')} style={{ width: '100%', height, borderRadius: radius, borderColor: colors.goldDark, borderWidth: 1 }} resizeMode="cover" />;
-}
-/** Glowing TESTNET badge: generated badge art + bilingual warning text. */
-export function TestnetBadge({ compact }: { compact?: boolean }) {
-  const { t } = useApp();
+/** One slim Sepolia Testnet pill — no banner art, no stacked warning boxes. */
+export function TestnetBadge({ compact: _compact }: { compact?: boolean }) {
   return (
-    <View style={s.testnet}>
-      <Image source={require('../../assets/testnet-badge.png')} style={{ width: compact ? 92 : 132, height: compact ? 48 : 69, borderRadius: 8 }} resizeMode="cover" />
-      <Text style={s.testnetText}>{t.testnetBadge}</Text>
+    <View style={{ alignItems: 'center' }}>
+      <View style={{
+        flexDirection: 'row', alignItems: 'center', gap: 8,
+        borderWidth: 1, borderColor: 'rgba(245,196,81,0.55)', borderRadius: 999,
+        paddingVertical: 6, paddingHorizontal: 14, backgroundColor: 'rgba(245,196,81,0.08)',
+      }}>
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.gold }} />
+        <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 13 }}>Sepolia Testnet</Text>
+      </View>
     </View>
   );
 }
@@ -161,7 +164,7 @@ export function TokenPicker({ value, onChange, exclude }: { value: TokenSymbol; 
                 <TokenBadge symbol={tok.symbol} />
                 <View style={{ flex: 1 }}>
                   <Text style={s.tokenName}>{tok.name}{tok.custom ? ` · ${t.customToken}` : ` · ${t.testToken}`}</Text>
-                  <Text style={s.sub}>{t.balance}: {fmt(balances[tok.symbol] ?? 0n, tok.decimals)}</Text>
+                  <Text style={s.sub}>{t.balance}: {fmt(balances[tok.symbol] ?? 0n, tok.decimals, 4)}</Text>
                 </View>
                 <Pressable onPress={() => toggleFav(tok.symbol)} style={{ padding: 6 }}>
                   <Text style={{ color: favs.includes(tok.symbol) ? colors.gold : colors.muted, fontSize: 18 }}>{favs.includes(tok.symbol) ? '★' : '☆'}</Text>
@@ -191,15 +194,15 @@ export function TokenPicker({ value, onChange, exclude }: { value: TokenSymbol; 
   );
 }
 export const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg, padding: 18, gap: 14, width: '100%', maxWidth: 760, alignSelf: 'center' },
-  card: { backgroundColor: colors.card, borderColor: 'rgba(155,107,255,0.38)', borderWidth: 1, borderRadius: 24, padding: 20, gap: 12, shadowColor: '#050210', shadowOpacity: 0.5, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
-  title: { color: colors.text, fontSize: 23, fontWeight: '900', letterSpacing: 0.2 },
-  sub: { color: colors.muted, fontSize: 13.5, lineHeight: 20 },
+  screen: { flex: 1, backgroundColor: colors.bg, padding: 16, gap: 14, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  card: { maxWidth: '100%', backgroundColor: colors.card, borderColor: 'rgba(155,107,255,0.38)', borderWidth: 1, borderRadius: 24, padding: 16, gap: 12, shadowColor: '#050210', shadowOpacity: 0.5, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
+  title: { flexShrink: 1, color: colors.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.2 },
+  sub: { color: colors.muted, fontSize: 13.5, lineHeight: 20, flexShrink: 1 },
   goldBtn: { backgroundColor: colors.gold, borderRadius: 18, paddingVertical: 15, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', minHeight: 56 },
   dangerBtn: { backgroundColor: colors.danger },
-  goldBtnText: { color: colors.goldText, fontWeight: '900', fontSize: 16, letterSpacing: 0.2 },
+  goldBtnText: { color: colors.goldText, fontWeight: '900', fontSize: 16, letterSpacing: 0.2, textAlign: 'center', flexShrink: 1 },
   ghostBtn: { borderColor: 'rgba(245,196,81,0.65)', borderWidth: 1, borderRadius: 999, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg2, minHeight: 48 },
-  ghostText: { color: colors.gold, fontWeight: '700', fontSize: 15 },
+  ghostText: { color: colors.gold, fontWeight: '700', fontSize: 15, textAlign: 'center', flexShrink: 1 },
   disabled: { opacity: 0.45 },
   input: { backgroundColor: colors.bg2, borderColor: 'rgba(155,107,255,0.45)', borderWidth: 1, borderRadius: 16, color: colors.text, paddingVertical: 14, paddingHorizontal: 16, fontSize: 16, minHeight: 52 },
   demo: { backgroundColor: '#3a2a08', borderColor: colors.goldDark, borderWidth: 1, borderRadius: 12, padding: 10, gap: 2 },
@@ -218,11 +221,11 @@ export const s = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(10,4,24,0.7)', justifyContent: 'flex-end' },
   sheet: { backgroundColor: colors.bg2, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, gap: 10, borderColor: colors.border, borderWidth: 1, width: '100%', maxWidth: 520, alignSelf: 'center' },
   tokenRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
-  tokenName: { color: colors.text, fontWeight: '700' },
+  tokenName: { color: colors.text, fontWeight: '700', flexShrink: 1 },
   testnet: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#2a1a05', borderColor: colors.gold, borderWidth: 1, borderRadius: 12, padding: 8 },
   testnetText: { color: colors.gold, fontWeight: '800', fontSize: 12, lineHeight: 17, flex: 1 },
-  label: { color: colors.muted, fontSize: 13 },
-  value: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  label: { color: colors.muted, fontSize: 13, flexShrink: 1 },
+  value: { color: colors.text, fontSize: 15, fontWeight: '700', flexShrink: 1, writingDirection: 'ltr' },
   bigAmount: { color: colors.text, fontSize: 26, fontWeight: '800' },
 });
 

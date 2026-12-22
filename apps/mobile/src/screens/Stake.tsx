@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, View } fr
 import { useApp } from '../state/AppContext';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { colors } from '../theme';
-import { fmt, fmtCountdown, fmtDate, parseAmount } from '../utils/format';
+import { fmt, fmtCompact, fmtCountdown, fmtDate, parseAmount } from '../utils/format';
 import { STAKE_TIERS, DEMO_REWARDS_POOL_SOUL, demoPendingPoints, demoPendingRewards, demoTotalStaked } from '../chain/demo';
 import { fetchStaking, type StakeData } from '../chain/rewards';
 import { stakingDeployed, CONTRACTS } from '../config/contracts';
@@ -66,14 +66,14 @@ export default function Stake() {
         <DemoBanner /><MainnetBanner /><ErrorText text={err} />
         <Sub>{t.stakeNote}</Sub>
         <Card>
-          <Row><Text style={s.label}>{t.totalStaked}</Text><Text style={s.value}>{fmt(totalStaked, 18)} SOUL{app.demoMode ? ` (${t.simulated})` : ''}</Text></Row>
-          <Row><Text style={s.label}>{t.rewardsPool}</Text><Text style={s.value}>{fmt(rewardsPool, 18)} SOUL</Text></Row>
-          <Row><Text style={s.label}>{t.balance} SOUL</Text><Text style={s.value}>{fmt(soulBal, 18)}</Text></Row>
+          <Row><Text style={s.label}>{t.totalStaked}</Text><Text style={s.value}>{fmtCompact(totalStaked, 18)} SOUL{app.demoMode ? ` (${t.simulated})` : ''}</Text></Row>
+          <Row><Text style={s.label}>{t.rewardsPool}</Text><Text style={s.value}>{fmtCompact(rewardsPool, 18)} SOUL</Text></Row>
+          <Row><Text style={s.label}>{t.balance} SOUL</Text><Text style={s.value}>{fmtCompact(soulBal, 18)}</Text></Row>
         </Card>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {tiers.map((x) => (
             <Pressable key={x.tier} onPress={() => setTier(x.tier)}
-              style={{ flexGrow: 1, flexBasis: '30%', backgroundColor: tier === x.tier ? colors.card2 : colors.card, borderColor: tier === x.tier ? colors.gold : colors.border, borderWidth: tier === x.tier ? 2 : 1, borderRadius: 14, padding: 12, gap: 4 }}>
+              style={{ flexGrow: 1, flexBasis: '30%', minWidth: 0, backgroundColor: tier === x.tier ? colors.card2 : colors.card, borderColor: tier === x.tier ? colors.gold : colors.border, borderWidth: tier === x.tier ? 2 : 1, borderRadius: 14, padding: 12, gap: 4 }}>
               <Text style={{ color: colors.gold, fontWeight: '900', fontSize: 16 }}>{tierLabel(x)}</Text>
               <Text style={s.label}>{t.apr}: {(x.aprBps / 100).toFixed(0)}%</Text>
               <Text style={s.label}>{t.pointsMultiplier}: ×{(x.multiplierBps / 10000).toString()}</Text>
@@ -83,9 +83,9 @@ export default function Stake() {
         <Card>
           <Text style={s.label}>{t.stakeAmount}</Text>
           <Field value={amount} onChangeText={(v) => { setAmount(v); setApproved(false); }} placeholder="0.0" keyboardType="decimal-pad" />
-          <Row>{[25, 50, 100].map((p) => (
-            <GhostButton key={p} label={`${p}%`} onPress={() => setAmount(fmt(soulBal * BigInt(p) / 100n, 18, 18))} />
-          ))}</Row>
+          <View style={{ flexDirection: 'row', gap: 8 }}>{[25, 50, 100].map((p) => (
+            <GhostButton grow key={p} label={`${p}%`} onPress={() => setAmount(fmt(soulBal * BigInt(p) / 100n, 18, 18))} />
+          ))}</View>
           {onChain && !approved && (
             <GhostButton label={t.approveSoul} disabled={locked || busy || amountWei === 0n} onPress={() => run(async () => {
               if (!app.account) throw new Error('WALLET_LOCKED_OR_EXTERNAL');
@@ -114,10 +114,10 @@ export default function Stake() {
                 </Text></Row>
               <Row><Text style={s.label}>{t.pendingRewards}</Text><Text style={s.value}>{fmt(p.pendingRewards, 18, 8)} SOUL</Text></Row>
               <Row><Text style={s.label}>{t.pendingPoints}</Text><Text style={s.value}>{p.pendingPoints.toString()} {t.pts}</Text></Row>
-              <Row>
-                <GhostButton label={t.claimRewards} disabled={locked || busy || p.pendingRewards === 0n} onPress={() => run(() => app.doClaimRewards(p.id))} />
-                <GhostButton label={t.claimPoints} disabled={locked || busy || p.pendingPoints === 0n} onPress={() => run(() => app.doClaimStakingPoints(p.id))} />
-              </Row>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <GhostButton grow label={t.claimRewards} disabled={locked || busy || p.pendingRewards === 0n} onPress={() => run(() => app.doClaimRewards(p.id))} />
+                <GhostButton grow label={t.claimPoints} disabled={locked || busy || p.pendingPoints === 0n} onPress={() => run(() => app.doClaimStakingPoints(p.id))} />
+              </View>
               <GoldButton danger={early} busy={busy} disabled={locked} label={t.unstake}
                 onPress={() => (early ? setConfirmPos(p) : run(() => app.doUnstake(p.id, false)))} />
             </Card>

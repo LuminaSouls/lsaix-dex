@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { OWNER_ADDRESS, PROMO_IMAGE, type TokenSymbol } from '../config';
+import { OWNER_ADDRESS, type TokenSymbol } from '../config';
 import { useApp } from '../state/AppContext';
 import { DemoBadge, Empty, PriceChart, Stat, TestnetBadge, TokenIcon, TokenPicker, useBalance } from '../components/ui';
 import { demoQuote, demoSwap, demoValueTusdc, soulPriceTusdc } from '../lib/demo';
@@ -10,7 +10,6 @@ export function Hero({ compact = false }: { compact?: boolean }) {
   const { t, go } = useApp();
   return (
     <section className="hero">
-      <img src={PROMO_IMAGE} alt="LuminaSouls DEX — Sepolia Testnet" />
       <div className="hero-overlay">
         <div className="row wrap"><TestnetBadge /><DemoBadge /></div>
         <h1>{t('heroTitle')}</h1>

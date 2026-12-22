@@ -20,6 +20,21 @@ export const parseAmount = (s: string, decimals: number): bigint => {
   if (frac && frac.length > decimals) return 0n;
   try { return parseUnits(clean as `${number}`, decimals); } catch { return 0n; }
 };
+/** Compact number for cards: 1.23K / 4.5M / 6.7B — never overflows 360px. */
+export const fmtCompactNum = (n: number): string => {
+  if (!Number.isFinite(n)) return '—';
+  const abs = Math.abs(n);
+  const trim = (v: number) => v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2).replace(/\.0+$|(\.\d)0$/, '$1');
+  if (abs >= 1e9) return `${trim(n / 1e9)}B`;
+  if (abs >= 1e6) return `${trim(n / 1e6)}M`;
+  if (abs >= 1e3) return `${trim(n / 1e3)}K`;
+  return trim(n);
+};
+/** Compact token amount from bigint base units (reserves, balances in cards). */
+export const fmtCompact = (v: bigint, decimals: number): string =>
+  fmtCompactNum(Number(v) / 10 ** decimals);
+/** Compact USD: $1.23M instead of $1,234,567. */
+export const fmtUsdCompact = (n: number): string => (n > 0 ? `$${fmtCompactNum(n)}` : '—');
 export const shortAddr = (a?: string | null) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : '—');
 export const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 20 * 60);
 export const fmtCountdown = (ms: number): string => {

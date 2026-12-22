@@ -53,7 +53,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   website: 'https://luminasouls.xyz', xUrl: 'https://x.com/LuminaSoulsNFT',
   discordUrl: '', supportEmail: 'support@luminasouls.xyz',
   features: { trade: true, stake: true, launch: true, checkin: true },
-  pointsPer10k: 100, socialPoints: 50, faucetSoul: 1000, faucetCooldownHours: 24,
+  pointsPer10k: 10, socialPoints: 50, faucetSoul: 1000, faucetCooldownHours: 24,
 };
 export interface Activity { id: string; kind: string; label: string; at: number; hash?: string; simulated: boolean; status: 'pending' | 'success' | 'failed'; }
 interface Ctx {
@@ -95,6 +95,7 @@ interface Ctx {
   doReviewSocial: (user: Address, approve: boolean) => Promise<void>;
   doAwardPoints: (user: Address, amount: number) => Promise<void>;
   doFaucetPause: (pause: boolean) => Promise<void>;
+  doFaucetConfig: (soul: number, usdc: number, cooldownHours: number) => Promise<void>;
   doSetFeeTo: (feeTo: Address) => Promise<void>;
   doSetFeeBps: (bps: number) => Promise<void>;
   doSetSchedule: (base: number, milestone: number, cycleEnd: number) => Promise<void>;
@@ -504,7 +505,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     doFaucet: async () => {
       requireTrading();
-      if (demoMode && stateRef.current.demo && Date.now() - stateRef.current.demo.lastFaucetAt < 3600_000
+      if (demoMode && stateRef.current.demo && Date.now() - stateRef.current.demo.lastFaucetAt < 24 * 3600_000
         && stateRef.current.demo.lastFaucetAt > 0) throw new Error('FAUCET_ABUSE');
       if (demoMode) { await applyDemo(demoFaucet(stateRef.current.demo!)); await logActivity('faucet', 'test tokens', true); }
       else await runTx('faucet', 'claim', async () => faucetOnChain(requireAccount()));
@@ -607,6 +608,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       requireAdmin();
       if (demoMode) await demoAction(pause ? 'faucetPause' : 'faucetUnpause', '', (s) => { const c = JSON.parse(JSON.stringify(s)) as DemoState; c.rewards.faucetPaused = pause; return c; });
       else { requireTrading(); await runTx(pause ? 'faucetPause' : 'faucetUnpause', '', async () => R.faucetPauseOnChain(requireAccount(), pause)); }
+    },
+    doFaucetConfig: async (soul, usdc, cooldownHours) => {
+      requireAdmin();
+      if (!(soul >= 0) || !(usdc >= 0) || !(cooldownHours >= 0)) throw new Error('INVALID_AMOUNT');
+      if (demoMode) await logActivity('faucetConfig', `${soul} SOUL · ${usdc} tUSDC · ${cooldownHours}h`, true);
+      else {
+        requireTrading();
+        await runTx('faucetAmounts', `${soul} SOUL · ${usdc} tUSDC`, async () =>
+          R.faucetSetAmountsOnChain(requireAccount(), BigInt(Math.round(soul * 1e6)) * 10n ** 12n, BigInt(Math.round(usdc * 1e6))));
+        await runTx('faucetCooldown', `${cooldownHours}h`, async () =>
+          R.faucetSetCooldownOnChain(requireAccount(), Math.round(cooldownHours * 3600)));
+      }
     },
     doSetFeeTo: async (feeTo) => {
       requireAdmin();

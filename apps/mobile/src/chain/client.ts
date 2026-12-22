@@ -153,6 +153,18 @@ export async function faucetOnChain(account: LocalAccount): Promise<Hash> {
   if (CONTRACTS.faucet === ZERO) throw new Error('FAUCET_NOT_DEPLOYED');
   return walletClient(account).writeContract({ address: CONTRACTS.faucet, abi: faucetAbi, functionName: 'claim' });
 }
+/** Estimated network fee (wei) for a faucet claim tx on Sepolia. */
+export async function estimateFaucetFeeWei(account: Address): Promise<bigint | null> {
+  if (CONTRACTS.faucet === ZERO) return null;
+  try {
+    const c = publicClient(11155111);
+    const [gas, gasPrice] = await Promise.all([
+      c.estimateContractGas({ address: CONTRACTS.faucet, abi: faucetAbi, functionName: 'claim', account }),
+      c.getGasPrice(),
+    ]);
+    return gas * gasPrice;
+  } catch { return null; }
+}
 export async function faucetStatus(address: Address): Promise<{ cooldownSec: bigint; lastClaimSec: bigint } | null> {
   if (CONTRACTS.faucet === ZERO) return null;
   const c = publicClient(11155111);

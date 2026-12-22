@@ -210,7 +210,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
                 <div className="kv"><span className="k">{t('badgePrice')}</span>
                   <span className="v" style={{ color: 'var(--gold)' }}>{priceText(t, b)}</span></div>
                 <div className="kv"><span className="k">{t('badgeSupply')}</span>
-                  <span className="v num">{t('badgeMinted')}: {b.minted.toString()} / {b.maxSupply === 0n ? `∞ ${t('badgeUnlimited')}` : b.maxSupply.toString()}</span></div>
+                  <span className="v num">{t('badgeMinted')}: {b.minted.toString()} / {b.maxSupply === 0n ? `∞ ${t('badgeUnlimited')}` : b.maxSupply.toString()}{b.maxSupply > 0n ? ` · ${t('badgeRemaining')}: ${(b.maxSupply > b.minted ? b.maxSupply - b.minted : 0n).toString()}` : ''}</span></div>
                 <div className="kv"><span className="k">{t('badgeWindow')}</span>
                   <span className="v">{windowText(t, b, lang)}</span></div>
                 <p className="xs muted">⬟ {t('badgeSoulbound')}</p>

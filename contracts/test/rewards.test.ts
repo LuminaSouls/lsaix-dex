@@ -128,10 +128,10 @@ async function rewardsFixture() {
 }
 
 describe("LuminaPoints: trading volume", () => {
-  it("defaults: 10,000 tUSDC threshold, 100 points, partial progress carries over", async () => {
+  it("defaults: 10,000 tUSDC threshold, 10 points, partial progress carries over", async () => {
     const { alice, points } = await loadFixture(rewardsFixture);
     expect(await points.volumeThreshold()).to.equal(USDC("10000"));
-    expect(await points.pointsPerThreshold()).to.equal(100);
+    expect(await points.pointsPerThreshold()).to.equal(10);
 
     await expect(points.reportTrade(alice.address, USDC("6000")))
       .to.emit(points, "TradeReported")
@@ -141,15 +141,15 @@ describe("LuminaPoints: trading volume", () => {
 
     await expect(points.reportTrade(alice.address, USDC("4000")))
       .to.emit(points, "PointsAwarded")
-      .withArgs(alice.address, 100, "trade");
-    expect(await points.points(alice.address)).to.equal(100);
+      .withArgs(alice.address, 10, "trade");
+    expect(await points.points(alice.address)).to.equal(10);
 
     // Crossing two thresholds in one trade awards twice.
     await points.reportTrade(alice.address, USDC("25000"));
-    expect(await points.points(alice.address)).to.equal(300);
+    expect(await points.points(alice.address)).to.equal(30);
     expect(await points.cumulativeVolume(alice.address)).to.equal(USDC("35000"));
     expect(await points.totalVolume()).to.equal(USDC("35000"));
-    expect(await points.totalPointsIssued()).to.equal(300);
+    expect(await points.totalPointsIssued()).to.equal(30);
   });
 
   it("reportTrade is reporter-only; setReporter is owner-only", async () => {
@@ -165,7 +165,7 @@ describe("LuminaPoints: trading volume", () => {
     await points.setReporter(bob.address, true);
     expect(await points.isReporter(bob.address)).to.equal(true);
     await points.connect(bob).reportTrade(alice.address, USDC("10000"));
-    expect(await points.points(alice.address)).to.equal(100);
+    expect(await points.points(alice.address)).to.equal(10);
     await points.setReporter(bob.address, false);
     await expect(points.connect(bob).reportTrade(alice.address, USDC("1"))).to.be.revertedWithCustomError(
       points,
@@ -218,10 +218,10 @@ describe("LuminaPoints: trading volume", () => {
     // Swaps/staking/check-in must never break because points are paused.
     await points.reportTrade(alice.address, USDC("10000"));
     await points.awardPoints(alice.address, 3, "admin");
-    expect(await points.points(alice.address)).to.equal(103);
+    expect(await points.points(alice.address)).to.equal(13);
     await points.unpause();
     await points.connect(alice).redeemCode("PAUSED");
-    expect(await points.points(alice.address)).to.equal(113);
+    expect(await points.points(alice.address)).to.equal(23);
   });
 });
 
@@ -761,7 +761,7 @@ describe("Router points reporting", () => {
       .connect(alice)
       .swapExactTokensForTokens(USDC("20000"), 0, [addrs.usdc, addrs.soul], alice.address, DEADLINE());
     expect(await points.cumulativeVolume(alice.address)).to.equal(USDC("20000"));
-    expect(await points.points(alice.address)).to.equal(200);
+    expect(await points.points(alice.address)).to.equal(20);
   });
 
   it("swap not starting with tUSDC reports no volume (spot conversion removed: manipulable)", async () => {

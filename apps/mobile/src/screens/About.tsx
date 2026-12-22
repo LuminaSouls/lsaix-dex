@@ -1,7 +1,7 @@
 import React from 'react';
-import { Image, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
-import { Card, DemoBanner, PromoBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
+import { Card, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { OFFICIAL_LINKS, SUPPORT_EMAIL } from '../config/contracts';
 import { colors } from '../theme';
 
@@ -19,11 +19,7 @@ export default function About() {
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>♛ {t.aboutUs}</Title>
-        <PromoBanner height={170} />
-        <Image source={require('../../assets/app-preview.jpg')}
-          style={{ width: '100%', height: 320, borderRadius: 16 }} resizeMode="cover" />
-        <TestnetBadge />
-        <DemoBanner />
+        <TestnetBadge compact />
         <Title>{t.ecosystem}</Title>
         <Card>
           <Row><Text style={{ fontSize: 26 }}>✦</Text><Text style={[s.value, { flex: 1 }]}>{t.nftTitle}</Text>

@@ -4,7 +4,7 @@ import { useRoute } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { colors } from '../theme';
-import { fmt, fmtCountdown, shortAddr } from '../utils/format';
+import { fmt, fmtCompact, fmtCountdown, shortAddr } from '../utils/format';
 import {
   POINTS_PER_THRESHOLD, SOCIAL_POINTS, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
   pointsForCycleDay, utcDay,
@@ -127,8 +127,8 @@ export default function Rewards() {
         <Card>
           <Row><Text style={s.label}>{t.myPoints}{app.demoMode ? ` (${t.simulated})` : ''}</Text>
             <Text style={{ color: colors.gold, fontSize: 30, fontWeight: '900' }}>{points.toString()} {t.pts}</Text></Row>
-          <Row><Text style={s.label}>{t.tradeVolume}</Text><Text style={s.value}>{fmt(volumeRaw, 6, 2)} tUSDC</Text></Row>
-          <Text style={s.label}>{t.volumeProgress}: {fmt(intoThreshold, 6, 0)} / {fmt(thresholdRaw, 6, 0)} tUSDC → +{perThreshold} {t.pts}</Text>
+          <Row><Text style={s.label}>{t.tradeVolume}</Text><Text style={s.value}>{fmtCompact(volumeRaw, 6)} tUSDC</Text></Row>
+          <Text style={s.label}>{t.volumeProgress}: {fmtCompact(intoThreshold, 6)} / {fmtCompact(thresholdRaw, 6)} tUSDC → +{perThreshold} {t.pts}</Text>
           <View style={{ height: 12, borderRadius: 999, backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1, overflow: 'hidden' }}>
             <View style={{ width: `${Math.min(100, progress)}%`, height: '100%', backgroundColor: colors.gold }} />
           </View>

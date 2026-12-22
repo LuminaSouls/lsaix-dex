@@ -621,18 +621,18 @@ describe("Security: presale manipulation", () => {
 });
 
 describe("Security: points farming", () => {
-  it("wash trading cost: 100 points costs >=250 tUSDC fee; sell-back earns no volume", async () => {
+  it("wash trading cost: 10 points costs >=250 tUSDC fee; sell-back earns no volume", async () => {
     const ctx = await loadFixture(fixture);
     const { alice, feeWallet, router, points, usdc, soul, addrs } = ctx;
     const feeBefore = await usdc.balanceOf(feeWallet.address);
     await router.connect(alice).swapExactTokensForTokens(USDC("10000"), 0, [addrs.usdc, addrs.soul], alice.address, DEADLINE());
-    expect(await points.points(alice.address)).to.equal(100);
+    expect(await points.points(alice.address)).to.equal(10);
     expect((await usdc.balanceOf(feeWallet.address)) - feeBefore).to.equal(USDC("250")); // 2.5%
     // Sell the SOUL back: path[0] != tUSDC, no volume, another 2.5% fee in SOUL.
     const soulOut = await soul.balanceOf(alice.address);
     await router.connect(alice).swapExactTokensForTokens(SOUL("100"), 0, [addrs.soul, addrs.usdc], alice.address, DEADLINE());
     expect(await points.cumulativeVolume(alice.address)).to.equal(USDC("10000"));
-    expect(await points.points(alice.address)).to.equal(100);
+    expect(await points.points(alice.address)).to.equal(10);
     void soulOut;
   });
 
@@ -669,7 +669,7 @@ describe("Security: points farming", () => {
     await router.connect(attacker).addLiquidity(xAddr, addrs.usdc, TOK("100000"), USDC("50000"), 0, 0, attacker.address, DEADLINE());
     const feeBefore = await usdc.balanceOf(feeWallet.address);
     await router.connect(attacker).swapExactTokensForTokens(USDC("10000"), 0, [addrs.usdc, xAddr], attacker.address, DEADLINE());
-    expect(await points.points(attacker.address)).to.equal(100);
+    expect(await points.points(attacker.address)).to.equal(10);
     // Fee left to the project wallet even though attacker is sole LP.
     expect((await usdc.balanceOf(feeWallet.address)) - feeBefore).to.equal(USDC("250"));
   });
@@ -705,7 +705,7 @@ describe("Security: points farming", () => {
     expect(await points.points(alice.address)).to.equal(0);
     await router.connect(alice).swapExactTokensForTokens(USDC("1"), 0, [addrs.usdc, addrs.soul], alice.address, DEADLINE());
     expect(await points.cumulativeVolume(alice.address)).to.equal(USDC("10000"));
-    expect(await points.points(alice.address)).to.equal(100);
+    expect(await points.points(alice.address)).to.equal(10);
   });
 });
 

@@ -81,7 +81,7 @@ export const STAKE_TIERS = [
   { tier: 4, days: 120, aprBps: 4500, multiplierBps: 40000 },
 ] as const;
 export const VOLUME_THRESHOLD_TUSDC = 10000; // tUSDC (human units)
-export const POINTS_PER_THRESHOLD = 100;
+export const POINTS_PER_THRESHOLD = 10;
 export const SOCIAL_POINTS = 50;
 export const seedRewards = (): DemoRewards => ({
   points: 0, volumeTusdc: '0', pointsLog: [], positions: [], codes: [],
@@ -319,17 +319,20 @@ export function demoRemoveLiquidity(s0: DemoState, a: TokenSymbol, b: TokenSymbo
   s.balances[b] = (BigInt(s.balances[b] ?? '0') + outB).toString();
   return { state: s, outA, outB };
 }
-export const FAUCET_COOLDOWN_MS = 60 * 60 * 1000;
-export function demoFaucet(s0: DemoState): DemoState {
+export const FAUCET_COOLDOWN_MS = 24 * 60 * 60 * 1000; // exactly 24h per wallet
+/** Simulated network fee shown/deducted for a faucet claim (Sepolia ETH). */
+export const FAUCET_EST_FEE_ETH = '0.00021';
+export function demoFaucet(s0: DemoState, now = Date.now()): DemoState {
   if (s0.rewards.faucetPaused) throw new Error('FAUCET_PAUSED');
-  if (Date.now() - s0.lastFaucetAt < FAUCET_COOLDOWN_MS) throw new Error('COOLDOWN');
+  if (s0.lastFaucetAt > 0 && now - s0.lastFaucetAt < FAUCET_COOLDOWN_MS) throw new Error('COOLDOWN');
   const s = clone(s0);
   for (const f of FAUCET_AMOUNTS) {
     const amt = BigInt(U(parseFloat(f.amount), f.symbol));
     s.balances[f.symbol] = (BigInt(s.balances[f.symbol] ?? '0') + amt).toString();
   }
   s.balances.ETH = (BigInt(s.balances.ETH ?? '0') + BigInt(U(0.05, 'ETH'))).toString();
-  s.lastFaucetAt = Date.now(); return s;
+  s.balances.ETH = (BigInt(s.balances.ETH ?? '0') - BigInt(U(parseFloat(FAUCET_EST_FEE_ETH), 'ETH'))).toString();
+  s.lastFaucetAt = now; return s;
 }
 export function demoSend(s0: DemoState, sym: TokenSymbol, amount: bigint): DemoState {
   if (BigInt(s0.balances[sym] ?? '0') < amount) throw new Error('INSUFFICIENT');
@@ -819,7 +822,7 @@ export function demoBadgeProgress(s: DemoState, b: DemoBadge): { current: bigint
     case 2: return { current: BigInt(s.rewards.volumeTusdc || '0'), target };
     case 3: return { current: demoTotalStaked(s), target };
     case 4: return { current: BigInt(demoPresaleCount(s)), target: target === 0n ? 1n : target };
-    case 7: return { current: BigInt(s.rewards.checkin.total), target: 1n };
+    case 7: return { current: BigInt(Math.max(1, s.rewards.checkin.total)), target: 1n }; // open from first sign-in
     default: return null; // leaderboard / manual: whitelist decides
   }
 }

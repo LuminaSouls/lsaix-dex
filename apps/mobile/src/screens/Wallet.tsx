@@ -7,9 +7,9 @@ import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, TokenBadge, TokenPicker, localizeError, s } from '../components/ui';
 import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, type TokenSymbol } from '../config/tokens';
-import { fmt, parseAmount, shortAddr } from '../utils/format';
-import { FAUCET_COOLDOWN_MS } from '../chain/demo';
-import { faucetStatus, fetchFaucetTokens } from '../chain/client';
+import { fmt, fmtCompact, parseAmount, shortAddr } from '../utils/format';
+import { FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH } from '../chain/demo';
+import { estimateFaucetFeeWei, faucetStatus, fetchFaucetTokens } from '../chain/client';
 import { demoValueTusdc, demoTotalStaked } from '../chain/demo';
 import { colors } from '../theme';
 import { ConnectWalletButton } from '../components/ConnectWallet';
@@ -51,7 +51,28 @@ export default function Wallet() {
       if (st && st.lastClaimSec > 0n) setFaucetReadyAt(Number(st.lastClaimSec + st.cooldownSec) * 1000);
     }).catch(() => undefined);
   }, [app.demoMode, app.demo, app.address]);
-  const faucetWait = faucetReadyAt > Date.now();
+  const [nowTick, setNowTick] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const faucetWait = faucetReadyAt > nowTick;
+  const faucetLeftMs = Math.max(0, faucetReadyAt - nowTick);
+  const faucetLeftText = `${String(Math.floor(faucetLeftMs / 3600000)).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 60000) % 60).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 1000) % 60).padStart(2, '0')}`;
+  const confirmFaucet = async () => {
+    let feeText = `~${FAUCET_EST_FEE_ETH} Sepolia ETH`;
+    if (!app.demoMode && app.address) {
+      const wei = await estimateFaucetFeeWei(app.address).catch(() => null);
+      if (wei !== null) feeText = `~${fmt(wei, 18, 6)} Sepolia ETH`;
+    }
+    const amounts = faucetList.map((f) => `+${f.amount} ${f.symbol}`).join('\n');
+    Alert.alert(t.faucetClaim,
+      `${amounts}${app.demoMode ? '\n+0.05 ETH' : ''}\n\n${t.faucetEstFee}: ${feeText}${app.demoMode ? ` (${t.simulated})` : ''}\n${t.faucetEvery24}\n${app.external ? t.faucetConfirmInWallet : t.faucetConfirmInApp}`,
+      [
+        { text: t.cancel, style: 'cancel' },
+        { text: t.confirm, onPress: () => run(app.doFaucet) },
+      ]);
+  };
   const run = (fn: () => Promise<void>) => {
     setBusy(true); setErr(null);
     fn().then(() => Alert.alert(t.success, app.demoMode ? t.simulated : t.txSent))
@@ -79,7 +100,7 @@ export default function Wallet() {
         <Card>
           <Title>{t.balance}{app.demoMode ? ` (${t.simulated})` : ''}</Title>
           {app.tokens.map((tok) => (
-            <Row key={tok.symbol}><TokenBadge symbol={tok.symbol} /><Text style={s.value}>{fmt(app.balances[tok.symbol] ?? 0n, tok.decimals)} {tok.symbol}</Text></Row>
+            <Row key={tok.symbol}><TokenBadge symbol={tok.symbol} /><Text style={s.value}>{fmtCompact(app.balances[tok.symbol] ?? 0n, tok.decimals)} {tok.symbol}</Text></Row>
           ))}
         </Card>
         <Card>
@@ -123,8 +144,11 @@ export default function Wallet() {
             <Row key={f.symbol}><TokenBadge symbol={f.symbol} /><Text style={s.value}>+{f.amount} {f.symbol}</Text></Row>
           ))}
           {app.demoMode && <Sub>+0.05 ETH</Sub>}
-          {faucetWait && <Sub>{t.faucetWait}: {new Date(faucetReadyAt).toLocaleTimeString()}</Sub>}
-          <GoldButton busy={busy} disabled={locked || faucetWait} label={t.faucetClaim} onPress={() => run(app.doFaucet)} />
+          <Sub>{t.faucetEvery24} · {t.faucetEstFee}: ~{FAUCET_EST_FEE_ETH} Sepolia ETH{app.demoMode ? ` (${t.simulated})` : ''}</Sub>
+          {faucetWait && <Sub>⏳ {t.faucetWait} {faucetLeftText}</Sub>}
+          <GoldButton busy={busy} disabled={locked || faucetWait}
+            label={faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
+            onPress={() => void confirmFaucet()} />
         </Card>
         </View>
         <Card>

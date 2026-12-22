@@ -424,3 +424,6 @@ button.wallet-row:hover:not(:disabled) { border-color: var(--gold); background: 
   .pool-grid { grid-template-columns: minmax(0,1fr); }
   .amount-input { font-size: 26px; }
 }
+
+/* Numbers/symbols always LTR, even in Arabic RTL */
+.num, .kv .v, .stat .v { direction: ltr; unicode-bidi: embed; }
