@@ -3,18 +3,12 @@ import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { Card, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { OFFICIAL_LINKS, SUPPORT_EMAIL } from '../config/contracts';
+import { OfficialLinksList } from '../components/OfficialLinks';
 import { colors } from '../theme';
 
 export default function About() {
   const { t } = useApp();
   const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
-  const links: [string, string][] = [
-    [t.website, OFFICIAL_LINKS.website],
-    [t.chatTitle, OFFICIAL_LINKS.lsAiXChat],
-    [t.xAccount, OFFICIAL_LINKS.x],
-    [t.discord, OFFICIAL_LINKS.discord],
-    [t.github, OFFICIAL_LINKS.github],
-  ];
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
@@ -41,15 +35,7 @@ export default function About() {
         </Card>
         <Card>
           <Title>{t.officialLinks}</Title>
-          {links.map(([label, url]) => (
-            <Pressable key={url} onPress={() => open(url)} style={{ paddingVertical: 8, borderBottomColor: colors.border, borderBottomWidth: 1 }}>
-              <Row>
-                <Text style={s.value}>{label}</Text>
-                <Text style={{ color: colors.gold, fontWeight: '700' }}>{t.openLink} ↗</Text>
-              </Row>
-              <Text style={s.label}>{url}</Text>
-            </Pressable>
-          ))}
+          <OfficialLinksList />
         </Card>
         <Card>
           <Title>🔎 {t.transparency}</Title>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { OfficialLinksList } from '../components/OfficialLinks';
 import {
   ALL_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, SEPOLIA_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
   OWNER_ADDRESS, PREVIEW_IMAGE, PROMO_IMAGE, SUPPORT_EMAIL, ZERO, type ContractKey,
@@ -178,11 +179,6 @@ export function WalletPage() {
 
 export function AboutPage() {
   const { t, lang } = useApp();
-  const links: [string, string][] = [
-    [t('website'), OFFICIAL_LINKS.website], [t('chatApp'), OFFICIAL_LINKS.lsAiXChat],
-    ['X — @LuminaSoulsNFT', OFFICIAL_LINKS.x], [t('discord'), OFFICIAL_LINKS.discord],
-    [t('github'), OFFICIAL_LINKS.github],
-  ];
   return (
     <>
       <Hero compact />
@@ -200,14 +196,7 @@ export function AboutPage() {
       <div className="grid cols-2">
         <div className="card">
           <h2>{t('officialLinks')}</h2>
-          <div className="list">
-            {links.map(([label, url]) => (
-              <div key={url} className="list-item">
-                <span className="grow"><b>{label}</b><br /><span className="xs muted mono">{url}</span></span>
-                <a className="btn sm" href={url} target="_blank" rel="noopener noreferrer">↗</a>
-              </div>
-            ))}
-          </div>
+          <OfficialLinksList />
         </div>
         <div className="card">
           <h2>{t('testnetBadge')}</h2>

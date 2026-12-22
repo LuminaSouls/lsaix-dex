@@ -2,6 +2,7 @@ import { CONTRACTS, OFFICIAL_LINKS, SUPPORT_EMAIL, ZERO, type ContractKey } from
 import { infoSections, REPO_URL } from '../content/info';
 import { useApp } from '../state/AppContext';
 import { DemoBadge, TestnetBadge } from '../components/ui';
+import { OfficialLinksList } from '../components/OfficialLinks';
 import { shortAddr } from '../lib/format';
 
 /** Shared Info page: How to Use / Project Links & Accounts /
@@ -9,14 +10,6 @@ import { shortAddr } from '../lib/format';
  *  Drawer deep-links via #/info?section=howto (Shell scrolls to #sec-howto). */
 export function InfoPage() {
   const { t, lang, section } = useApp();
-  const links: [string, string][] = [
-    [t('website'), OFFICIAL_LINKS.website],
-    [t('chatApp'), OFFICIAL_LINKS.lsAiXChat],
-    ['X — @LuminaSoulsNFT', OFFICIAL_LINKS.x],
-    [t('discord'), OFFICIAL_LINKS.discord],
-    [t('github'), OFFICIAL_LINKS.github],
-    [t('repoLink'), REPO_URL],
-  ];
   const deployedContracts = (Object.keys(CONTRACTS) as ContractKey[])
     .filter((k) => CONTRACTS[k] !== ZERO);
   const linkList = (rows: [string, string][]) => (
@@ -50,7 +43,8 @@ export function InfoPage() {
             ))}
             {sec.id === 'links' && (
               <>
-                {linkList(links)}
+                <OfficialLinksList />
+                {linkList([[t('repoLink'), REPO_URL]])}
                 <div className="list">
                   <div className="list-item">
                     <span className="grow"><b>{t('supportEmail')}</b><br />

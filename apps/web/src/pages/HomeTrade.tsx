@@ -123,6 +123,16 @@ export function HomePage() {
         </p>
       </button>
       <div style={{ height: 16 }} />
+      <button className="card glow" style={{ textAlign: 'start', color: 'inherit', width: '100%' }} onClick={() => go('referral')}>
+        <div style={{ fontSize: 26 }} aria-hidden>🎁</div>
+        <b>{lang === 'ar' ? 'دعوة صديق — رابطك وكودك وإحالاتك' : 'Invite a friend — your link, code and referrals'}</b>
+        <p className="small muted" style={{ lineHeight: 1.7 }}>
+          {lang === 'ar'
+            ? 'ادعُ أصحابك للمنصة وخد نقاط، وهم كمان ياخدوا نقاط بعد اعتماد الأدمن.'
+            : 'Invite friends to the platform and earn points — they earn points too after admin approval.'}
+        </p>
+      </button>
+      <div style={{ height: 16 }} />
       <RecentTrades />
     </>
   );

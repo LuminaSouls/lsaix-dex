@@ -1,9 +1,9 @@
 import React from 'react';
-import { Linking, Pressable, ScrollView, Text } from 'react-native';
+import { Pressable, ScrollView, Text } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
 import { Card, DemoBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
-import { OFFICIAL_LINKS } from '../config/contracts';
+import { OfficialLinksList } from '../components/OfficialLinks';
 import { colors } from '../theme';
 
 export default function More() {
@@ -23,6 +23,7 @@ export default function More() {
         <TestnetBadge compact />
         <DemoBanner />
         <Card>
+          {item('🎁', app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', app.lang === 'ar' ? 'رابط الدعوة والكود وإحالاتك' : 'Your invite link, code and referrals', () => nav.navigate('Referral'))}
           {item('♛', t.aboutUs, t.ecosystem, () => nav.navigate('About'))}
           {item('◎', t.howToUse, t.info, () => nav.navigate('Info', { section: 'howto', nonce: Date.now() }))}
           {item('⬡', t.projectLinks, t.officialLinks, () => nav.navigate('Info', { section: 'links', nonce: Date.now() }))}
@@ -35,15 +36,7 @@ export default function More() {
         </Card>
         <Card>
           <Title>{t.officialLinks}</Title>
-          {([
-            [t.website, OFFICIAL_LINKS.website], [t.chatTitle, OFFICIAL_LINKS.lsAiXChat],
-            [t.xAccount, OFFICIAL_LINKS.x], [t.discord, OFFICIAL_LINKS.discord], [t.github, OFFICIAL_LINKS.github],
-          ] as [string, string][]).map(([label, url]) => (
-            <Pressable key={url} onPress={() => void Linking.openURL(url)} style={{ paddingVertical: 8, borderBottomColor: colors.border, borderBottomWidth: 1 }}>
-              <Row><Text style={s.value}>{label}</Text><Text style={{ color: colors.gold, fontWeight: '700' }}>↗</Text></Row>
-              <Text style={s.label}>{url}</Text>
-            </Pressable>
-          ))}
+          <OfficialLinksList />
         </Card>
         <Sub>{t.disclaimer}</Sub>
       </ScrollView>

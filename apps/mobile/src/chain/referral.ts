@@ -42,6 +42,6 @@ export function referrerFromCode(input: string): Address | null {
   return isAddress(address) ? address : null;
 }
 export const referralLinkFor = (address: string): string =>
-  `https://luminasouls.github.io/lsaix-dex/web-preview/#/rewards?section=referral&ref=${encodeURIComponent(referralCodeFor(address))}`;
+  `https://dex.luminasouls.xyz/#/referral?ref=${encodeURIComponent(referralCodeFor(address))}`;
 export const referralReason = (invitee: string, side: 'referrer' | 'invitee'): string =>
   `referral:${side}:${invitee.toLowerCase()}`;

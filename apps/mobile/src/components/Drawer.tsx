@@ -8,6 +8,7 @@ import { shortAddr } from '../utils/format';
 import { LanguagePicker, TestnetBadge } from './ui';
 import type { InfoSection } from '../content/info';
 import { OFFICIAL_LINKS } from '../config/contracts';
+import { OfficialLinksList } from './OfficialLinks';
 
 const logoImg = require('../../assets/logo.webp');
 
@@ -122,6 +123,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     { key: 'stake', icon: '♛', label: t.stake, route: 'Stake', action: () => go('stake', 'Stake') },
     { key: 'launch', icon: '↗', label: `${t.launch} / ${t.presales}`, route: 'Launch', action: () => go('launch', 'Launch') },
     { key: 'rewards', icon: '★', label: t.rewards, route: 'Rewards', action: () => go('rewards', 'Rewards') },
+    { key: 'referral', icon: '🎁', label: app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', route: 'Referral', action: () => go('referral', 'More', { screen: 'Referral' }) },
     { key: 'badges', icon: '⬟', label: t.badges, route: 'Rewards', action: () => tabSection('badges', 'Rewards', 'badges') },
     { key: 'leaderboard', icon: '♜', label: t.leaderboard, route: 'Rewards', action: () => tabSection('leaderboard', 'Rewards', 'leaderboard') },
     { key: 'checkin', icon: '✓', label: t.checkinTitle, route: 'Rewards', action: () => tabSection('checkin', 'Rewards', 'checkin') },
@@ -235,6 +237,13 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
               {OFFICIAL_LINKS.lsAiXChat}
             </Text>
           </Pressable>
+          <View style={{ gap: 2 }}>
+            <Text style={{
+              color: colors.violet, fontSize: 12, fontWeight: '800', marginTop: 10, marginBottom: 4,
+              textAlign: rtl ? 'right' : 'left',
+            }}>{t.officialLinks}</Text>
+            <OfficialLinksList onOpen={() => close()} />
+          </View>
           {groups.map(([title, items]) => (
             <View key={title} style={{ gap: 2 }}>
               <Text style={{

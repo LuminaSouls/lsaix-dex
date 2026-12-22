@@ -4,6 +4,7 @@ import { DemoBadge, LanguageSelect, TestnetBadge } from './ui';
 import { shortAddr } from '../lib/format';
 import type { InfoSection } from '../content/info';
 import { OFFICIAL_LINKS } from '../config';
+import { OfficialLinksList } from './OfficialLinks';
 
 interface DrawerItem {
   key: string; icon: string; label: string; route: Route | '';
@@ -64,6 +65,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     { key: 'stake', icon: '♛', label: t('navStake'), route: 'stake', action: () => nav('stake', 'stake') },
     { key: 'launch', icon: '↗', label: `${t('navLaunch')} / ${t('presales')}`, route: 'launch', action: () => nav('launch', 'launch') },
     { key: 'rewards', icon: '★', label: t('navRewards'), route: 'rewards', action: () => nav('rewards', 'rewards') },
+    { key: 'referral', icon: '🎁', label: lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', route: 'referral', action: () => nav('referral', 'referral') },
     { key: 'badges', icon: '⬟', label: t('badges'), route: 'rewards', section: 'badges', action: () => nav('badges', 'rewards', 'badges') },
     { key: 'leaderboard', icon: '♜', label: t('leaderboard'), route: 'rewards', section: 'leaderboard', action: () => nav('leaderboard', 'rewards', 'leaderboard') },
     { key: 'checkin', icon: '✓', label: t('dailyCheckin'), route: 'rewards', section: 'checkin', action: () => nav('checkin', 'rewards', 'checkin') },
@@ -142,6 +144,8 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
             {OFFICIAL_LINKS.lsAiXChat}
           </span>
         </a>
+        <div className="drawer-group">{t('officialLinks')}</div>
+        <OfficialLinksList onOpen={onClose} />
         <nav aria-label={t('menu')}>
           {groups.map(([title, items]) => (
             <div key={title}>

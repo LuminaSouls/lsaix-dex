@@ -28,6 +28,7 @@ const Wallet = lazyScreen(() => require('./src/screens/Wallet'));
 const More = lazyScreen(() => require('./src/screens/More'));
 const About = lazyScreen(() => require('./src/screens/About'));
 const NftMint = lazyScreen(() => require('./src/screens/NftMint'));
+const Referral = lazyScreen(() => require('./src/screens/Referral'));
 const Admin = lazyScreen(() => require('./src/screens/Admin'));
 const Settings = lazyScreen(() => require('./src/screens/Settings'));
 const Info = lazyScreen(() => require('./src/screens/Info'));
@@ -48,6 +49,7 @@ function MoreStack() {
     }}>
       <Stack.Screen name="MoreHome" component={More} options={{ headerShown: false }} />
       <Stack.Screen name="About" component={About} options={{ title: app.t.aboutUs }} />
+      <Stack.Screen name="Referral" component={Referral} options={{ title: app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend' }} />
       <Stack.Screen name="NftMint" component={NftMint} options={{ title: app.lang === 'ar' ? 'سك الـNFT' : 'NFT Mint' }} />
       <Stack.Screen name="Admin" component={Admin} options={{ title: app.t.adminTitle }} />
       <Stack.Screen name="Settings" component={Settings} options={{ title: app.t.settings }} />

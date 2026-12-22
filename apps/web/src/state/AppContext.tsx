@@ -25,8 +25,8 @@ import {
 } from '../lib/google';
 import { readBalances, readPoints } from '../lib/onchain';
 
-export type Route = 'home' | 'trade' | 'pools' | 'stake' | 'launch' | 'rewards' | 'wallet' | 'about' | 'admin' | 'settings' | 'info' | 'nft';
-export const ROUTES: Route[] = ['home', 'trade', 'pools', 'stake', 'launch', 'rewards', 'wallet', 'about', 'admin', 'settings', 'info', 'nft'];
+export type Route = 'home' | 'trade' | 'pools' | 'stake' | 'launch' | 'rewards' | 'referral' | 'wallet' | 'about' | 'admin' | 'settings' | 'info' | 'nft';
+export const ROUTES: Route[] = ['home', 'trade', 'pools', 'stake', 'launch', 'rewards', 'referral', 'wallet', 'about', 'admin', 'settings', 'info', 'nft'];
 const routeFromHash = (): Route => {
   const h = window.location.hash.replace(/^#\/?/, '').split('?')[0] as Route;
   return ROUTES.includes(h) ? h : 'home';

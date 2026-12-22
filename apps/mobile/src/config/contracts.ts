@@ -82,11 +82,18 @@ export const SUPPORT_EMAIL: string =
 /** Verified official LuminaSouls ecosystem links. */
 export const OFFICIAL_LINKS = {
   website: 'https://luminasouls.xyz',
+  dex: 'https://dex.luminasouls.xyz',
   lsAiXChat: 'https://app.lsaix.luminasouls.xyz',
   x: 'https://x.com/LuminaSoulsNFT',
+  instagram: 'https://www.instagram.com/luminasoulsnft/',
   discord: 'https://discord.gg/6QXdVPdpK6',
+  ai: 'https://ai.luminasouls.xyz',
+  telegramBot: 'https://t.me/LuminaSoulsAI_bot',
+  lsChat: 'https://chat.luminasouls.xyz',
+  lsChatApk: 'https://chat.luminasouls.xyz/download/LSChat.apk',
   github: 'https://github.com/LuminaSouls',
   opensea: 'https://opensea.io/collection/lumina-souls-283552440/overview',
+  supportPage: 'https://luminasouls.xyz/support',
 } as const;
 
 /** Live Sepolia pair addresses. */

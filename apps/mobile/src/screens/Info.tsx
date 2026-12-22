@@ -4,6 +4,7 @@ import { useRoute } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
 import { Card, DemoBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { OFFICIAL_LINKS, SUPPORT_EMAIL } from '../config/contracts';
+import { OfficialLinksList } from '../components/OfficialLinks';
 import { infoSections, REPO_URL, type InfoSection } from '../content/info';
 import { colors } from '../theme';
 
@@ -27,14 +28,6 @@ export default function Info() {
   }, [section, nonce]);
 
   const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
-  const links: [string, string][] = [
-    [t.website, OFFICIAL_LINKS.website],
-    [t.chatTitle, OFFICIAL_LINKS.lsAiXChat],
-    [t.xAccount, OFFICIAL_LINKS.x],
-    [t.discord, OFFICIAL_LINKS.discord],
-    [t.github, OFFICIAL_LINKS.github],
-    [t.repoLink, REPO_URL],
-  ];
   const linkRow = (label: string, url: string) => (
     <Pressable key={url} onPress={() => open(url)}
       style={{ paddingVertical: 8, borderBottomColor: colors.border, borderBottomWidth: 1 }}>
@@ -63,8 +56,8 @@ export default function Info() {
               ))}
               {sec.id === 'links' && (
                 <View>
-                  {links.map(([label, url]) => linkRow(label, url))}
-                  {linkRow(`${t.supportEmail}: ${SUPPORT_EMAIL}`, `mailto:${SUPPORT_EMAIL}`)}
+                  <OfficialLinksList />
+                  {linkRow(t.repoLink, REPO_URL)}
                   <Text style={[s.value, { color: colors.gold, marginTop: 8 }]}>{t.contractsOnExplorer}</Text>
                   <Sub>{t.contractsAfterDeploy}</Sub>
                   <Pressable onPress={() => open('https://sepolia.etherscan.io')}

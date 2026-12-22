@@ -11,6 +11,8 @@ import { LaunchPage, RewardsPage } from './pages/LaunchRewards';
 import { AboutPage, AdminPage, SettingsPage, WalletPage } from './pages/Misc';
 import { InfoPage } from './pages/Info';
 import { NftMintPage } from './pages/NftMint';
+import { ReferralPage } from './pages/Referral';
+import { OfficialFooterLinks } from './components/OfficialLinks';
 import { Drawer, HamburgerButton } from './components/Drawer';
 
 const NAV: { route: Route; key: MsgKey; icon: NavIconName | string; tab?: boolean; primary?: boolean }[] = [
@@ -92,6 +94,7 @@ function Shell() {
         {route === 'settings' && <SettingsPage />}
         {route === 'info' && <InfoPage />}
         {route === 'nft' && <NftMintPage />}
+        {route === 'referral' && <ReferralPage />}
         </>}
       </main>
       <footer className="footer">
@@ -101,11 +104,7 @@ function Shell() {
             <p className="small muted" style={{ margin: '6px 0 0' }}>{t('footerNote')}</p>
           </div>
           <div className="footer-links">
-            <a href={OFFICIAL_LINKS.website} target="_blank" rel="noreferrer">{t('website')}</a>
-            <a href={OFFICIAL_LINKS.lsAiXChat} target="_blank" rel="noreferrer">{t('chatApp')}</a>
-            <a href={OFFICIAL_LINKS.x} target="_blank" rel="noreferrer">X</a>
-            <a href={OFFICIAL_LINKS.discord} target="_blank" rel="noreferrer">{t('discord')}</a>
-            <a href={OFFICIAL_LINKS.github} target="_blank" rel="noreferrer">{t('github')}</a>
+            <OfficialFooterLinks />
             <a href="#terms" onClick={(e) => { e.preventDefault(); setLegal('terms'); }}>{t('termsTitle')}</a>
             <a href="#privacy" onClick={(e) => { e.preventDefault(); setLegal('privacy'); }}>{t('privacyTitle')}</a>
           </div>
