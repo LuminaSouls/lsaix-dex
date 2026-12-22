@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LuminaSouls DEX — نشر العقود على Sepolia</title>
+<style>
+  :root{--bg:#120826;--card:#1e0f3d;--gold:#f5c542;--gold2:#ffdf8e;--txt:#f4efff;--mut:#b9a8e8;--ok:#3ddc84;--err:#ff6b6b;--warn:#ffb020}
+  *{box-sizing:border-box} body{margin:0;background:radial-gradient(1000px 600px at 50% -10%,#3b1a7a,var(--bg));color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
+  .wrap{max-width:760px;margin:0 auto}
+  h1{font-size:24px;margin:8px 0 2px;color:var(--gold2)} .sub{color:var(--mut);margin:0 0 16px;font-size:14px;line-height:1.7}
+  .card{background:var(--card);border:1px solid #432a7d;border-radius:16px;padding:16px;margin-bottom:14px}
+  button{background:linear-gradient(180deg,var(--gold2),var(--gold));color:#2a1a00;border:0;border-radius:12px;padding:14px 18px;font-size:16px;font-weight:700;width:100%;cursor:pointer}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:transparent;color:var(--mut);border:1px solid #432a7d;font-weight:400;font-size:13px;padding:9px}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:14px;flex-wrap:wrap}
+  .row b{color:var(--gold2)} .mono{font-family:ui-monospace,Menlo,monospace;direction:ltr;unicode-bidi:embed;word-break:break-all;font-size:12.5px}
+  .warn{background:#3d2a00;border:1px solid var(--warn);color:#ffe1a8;border-radius:12px;padding:12px;font-size:14px;line-height:1.7;display:none;margin-bottom:12px}
+  .err{background:#3d0a0a;border:1px solid var(--err);color:#ffc9c9;border-radius:12px;padding:12px;font-size:14px;line-height:1.7;display:none;margin-bottom:12px;white-space:pre-wrap}
+  #steps{list-style:none;margin:0;padding:0;font-size:13.5px}
+  #steps li{padding:7px 4px;border-bottom:1px solid #2c1857;display:flex;gap:8px;align-items:baseline}
+  #steps .st{flex:0 0 22px;text-align:center}
+  #steps a{color:var(--gold);direction:ltr;unicode-bidi:embed}
+  #steps .done{color:var(--mut)} #steps .run{color:var(--gold2);font-weight:700} #steps .fail{color:var(--err)}
+  textarea{width:100%;min-height:220px;background:#0d0520;color:#c9f7d4;border:1px solid #432a7d;border-radius:12px;padding:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;direction:ltr}
+  label.chk{display:none;gap:8px;align-items:flex-start;font-size:14px;line-height:1.6;margin-bottom:12px}
+  .pill{display:inline-block;border:1px solid var(--gold);color:var(--gold2);border-radius:999px;padding:2px 10px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>✨ LuminaSouls DEX — نشر العقود</h1>
+  <p class="sub">صفحة النشر الرسمية على شبكة <b>Ethereum Sepolia</b> التجريبية فقط.
+  افتحها من متصفح محفظتك (MetaMask / OKX)، وصّل محفظة المشروع، واضغط «انشر الكل».
+  كل معاملة هتظهر في محفظتك للموافقة — الصفحة <b>لا تطلب أبدًا</b> كلمات الاسترداد أو المفتاح الخاص.</p>
+
+  <div class="card">
+    <div class="row"><span>الشبكة المطلوبة</span><b>Ethereum Sepolia (11155111)</b></div>
+    <div class="row"><span>محفظة المشروع</span><span class="mono">0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6</span></div>
+    <div class="row"><span>المحفظة المتصلة</span><span class="mono" id="acct">—</span></div>
+    <div class="row"><span>الرصيد</span><b id="bal">—</b></div>
+    <div class="row"><span>الحالة</span><span id="netstat" class="pill">غير متصل</span></div>
+  </div>
+
+  <div class="warn" id="warn"></div>
+  <div class="err" id="err"></div>
+  <label class="chk" id="ackwrap"><input type="checkbox" id="ack">
+    <span>أنا فاهم إن المحفظة المتصلة مش محفظة المشروع، وإن الملكية والرسوم هتروح للمحفظة المتصلة دي.</span></label>
+
+  <div class="card">
+    <button id="connect">🔗 توصيل المحفظة</button>
+    <div style="height:10px"></div>
+    <button id="deploy" disabled>🚀 انشر الكل (Deploy All)</button>
+    <p class="sub" style="margin:10px 0 0">النشر حوالي 70 معاملة (عقود + ربط + مجمعات + سيولة أولية 0.1 ETH).
+    وافق على كل واحدة في محفظتك. لو وقفت في النص، ارجع واضغط تاني وهيكمل من مكان ما وقف.</p>
+    <div style="height:10px"></div>
+    <button class="ghost" id="reset">مسح تقدم النشر المحفوظ على الجهاز ده</button>
+  </div>
+
+  <div class="card"><h3 style="margin:0 0 8px">خطوات النشر</h3><ul id="steps"></ul></div>
+
+  <div class="card" id="resultcard" style="display:none">
+    <h3 style="margin:0 0 8px">🎉 العناوين — انسخها وابعتها</h3>
+    <textarea id="result" readonly></textarea>
+    <div style="height:10px"></div>
+    <button id="copy">📋 نسخ JSON العناوين</button>
+  </div>
+</div>
+
+<script id="app">
+"use strict";
+/* ===== Embedded contract bytecode + function selectors (build-time) ===== */
+var BYTECODE = /*__BYTECODE__*/{};
+var SELECTORS = /*__SELECTORS__*/{};
+
+var PROJECT_WALLET = "0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6";
+var SEPOLIA = 11155111;
+
+/* Same defaults as contracts/scripts/deploy.ts:
+   SOUL 1:1 with Sepolia ETH (1 ETH = 3,000 tUSDC ref), platform fee 2.5%
+   collected in SOUL (router default), faucet 0.01 SOUL / 24h, seed liquidity
+   uses 0.1 ETH total so it fits a 0.2 Sepolia ETH deployer. */
+function e18(x){ return (BigInt(Math.round(x*1e6)) * 10n**12n).toString(); } // x ether -> wei string
+var CFG = {
+  seed: {
+    soulWethSoul: e18(0.08), soulWethEth: e18(0.08),
+    wethUsdcEth: e18(0.02), wethUsdcUsdc: "60000000",
+    soulUsdcSoul: e18(10), soulUsdcUsdc: "30000000000",
+    soulUsdtSoul: e18(10), soulUsdtUsdt: "30000000000",
+    usdcUsdtUsdc: "10000000000", usdcUsdtUsdt: "10000000000",
+    soulWbtcSoul: e18(10), soulWbtcWbtc: "30000000",
+    soulLinkSoul: e18(10), soulLinkLink: e18(1500)
+  },
+  faucetClaim: { soul: e18(0.01), usdc: "0", usdt: "1000000000", dai: e18(1000), wbtc: "1000000", link: e18(50) },
+  faucetFund: { soul: e18(50000), usdc: "1000000000000", usdt: "1000000000000", dai: e18(1000000), wbtc: "1000000000", link: e18(50000) },
+  faucetCooldown: "86400",
+  stakingRewards: e18(100000),
+  badgeClaimPrice: e18(0.001)
+};
+
+/* ===== Minimal ABI encoder (address, uint*, bool, bytes32, string) ===== */
+function pad32(hex){ while (hex.length < 64) hex = "0" + hex; return hex; }
+function encWord(type, v){
+  if (type === "address") return pad32(String(v).toLowerCase().replace(/^0x/, ""));
+  if (type === "bool") return pad32(v ? "1" : "0");
+  if (type === "bytes32") return pad32(String(v).replace(/^0x/, ""));
+  if (/^uint/.test(type)) return pad32(BigInt(v).toString(16));
+  throw new Error("unsupported type " + type);
+}
+function encString(s){
+  var bytes = new TextEncoder().encode(s);
+  var hex = "";
+  bytes.forEach(function(b){ hex += b.toString(16).padStart(2, "0"); });
+  while (hex.length % 64) hex += "0";
+  return pad32(bytes.length.toString(16)) + hex;
+}
+function encode(types, values){
+  var head = "", tail = "", offset = types.length * 32;
+  for (var i = 0; i < types.length; i++){
+    if (types[i] === "string"){
+      var t = encString(values[i]);
+      head += pad32(offset.toString(16));
+      tail += t; offset += t.length / 2;
+    } else head += encWord(types[i], values[i]);
+  }
+  return head + tail;
+}
+function callData(sig, types, values){
+  var sel = SELECTORS[sig];
+  if (!sel) throw new Error("missing selector " + sig);
+  return sel + encode(types, values);
+}
+function deployData(name, types, values){
+  var bc = BYTECODE[name];
+  if (!bc) throw new Error("missing bytecode " + name);
+  return bc + (types && types.length ? encode(types, values) : "");
+}
+
+/* ===== Deployment plan (mirrors contracts/scripts/deploy.ts) ===== */
+function buildSteps(me){
+  var S = [], A = function(k){ return function(c){ return c.addr[k]; }; };
+  function dep(id, label, name, types, vals, saveAs){
+    S.push({ id:id, label:label, deploy:name, saveAs:saveAs,
+      data:function(c){ return deployData(name, types, vals.map(function(v){ return typeof v === "function" ? v(c) : v; })); } });
+  }
+  function call(id, label, to, sig, types, vals, value){
+    S.push({ id:id, label:label, to:to, value:value || "0",
+      data:function(c){ return callData(sig, types, vals.map(function(v){ return typeof v === "function" ? v(c) : v; })); } });
+  }
+  var D = function(){ return Math.floor(Date.now()/1000) + 3600; };
+
+  dep("dep-weth","نشر WETH","WETH",[],[],"weth");
+  dep("dep-soul","نشر SOUL","SoulToken",["address"],[me],"soul");
+  dep("dep-usdc","نشر tUSDC","TestUSDC",["address"],[me],"usdc");
+  dep("dep-usdt","نشر tUSDT","TestToken",["string","string","uint8","uint256","address"],["Test Tether USD","tUSDT",6,"100000000000000",me],"usdt");
+  dep("dep-dai","نشر tDAI","TestToken",["string","string","uint8","uint256","address"],["Test Dai","tDAI",18,e18(100000000),me],"dai");
+  dep("dep-wbtc","نشر tWBTC","TestToken",["string","string","uint8","uint256","address"],["Test Wrapped Bitcoin","tWBTC",8,"2100000000000000",me],"wbtc");
+  dep("dep-link","نشر tLINK","TestToken",["string","string","uint8","uint256","address"],["Test Chainlink","tLINK",18,e18(100000000),me],"link");
+  dep("dep-factory","نشر LuminaFactory","LuminaFactory",["address"],[me],"factory");
+  dep("dep-router","نشر LuminaRouter","LuminaRouter",["address","address"],[A("factory"),A("weth")],"router");
+  dep("dep-points","نشر LuminaPoints","LuminaPoints",["address"],[me],"points");
+  dep("dep-staking","نشر LuminaStaking","LuminaStaking",["address","address","address"],[A("soul"),A("points"),me],"staking");
+  dep("dep-checkin","نشر DailyCheckIn","DailyCheckIn",["address","address"],[A("points"),me],"checkIn");
+  dep("dep-faucet","نشر Faucet (0.01 SOUL كل 24 ساعة)","Faucet",
+      ["address","address","address","uint256","uint256","uint256"],
+      [me,A("soul"),A("usdc"),CFG.faucetClaim.soul,CFG.faucetClaim.usdc,CFG.faucetCooldown],"faucet");
+  dep("dep-tokenfactory","نشر TokenFactory","TokenFactory",["address","address"],[me,me],"tokenFactory");
+  dep("dep-lplocker","نشر LpLocker","LpLocker",[],[],"lpLocker");
+  dep("dep-launchpad","نشر Launchpad","Launchpad",
+      ["address","address","address","address","address","address"],
+      [A("factory"),A("router"),A("weth"),A("lpLocker"),me,me],"launchpad");
+  dep("dep-moderation","نشر Moderation","Moderation",["address"],[me],"moderation");
+  dep("dep-escrow","نشر ConfiscationEscrow","ConfiscationEscrow",
+      ["address","address","address","address","address"],
+      [me,me,A("points"),A("moderation"),A("soul")],"escrow");
+  dep("dep-badges","نشر LuminaBadges","LuminaBadges",["address","address"],[me,me],"badges");
+
+  /* Wiring: feeTo + SOUL fee token (2.5% in SOUL), points reporters/minters */
+  call("wire-feeto","ربط رسوم المنصة بمحفظة المشروع",A("factory"),"setFeeTo(address)",["address"],[me]);
+  call("wire-soultoken","تفعيل تحصيل الرسوم بـSOUL",A("router"),"setSoulToken(address)",["address"],[A("soul")]);
+  call("wire-reporter","ربط نقاط التداول",A("points"),"setReporter(address,bool)",["address","bool"],[A("router"),true]);
+  call("wire-minter-staking","ربط نقاط الستيك",A("points"),"setMinter(address,bool)",["address","bool"],[A("staking"),true]);
+  call("wire-minter-checkin","ربط نقاط التسجيل اليومي",A("points"),"setMinter(address,bool)",["address","bool"],[A("checkIn"),true]);
+  call("wire-pointsconfig","ضبط حساب حجم التداول",A("router"),"setPointsConfig(address,address)",["address","address"],[A("points"),A("usdc")]);
+
+  /* Moderation + escrow */
+  ["router","points","staking","checkIn","faucet","tokenFactory","launchpad"].forEach(function(k){
+    call("mod-"+k,"تفعيل الإشراف على "+k,A(k),"setModeration(address)",["address"],[A("moderation")]);
+  });
+  ["points","staking","launchpad"].forEach(function(k){
+    call("esc-"+k,"ربط escrow بـ"+k,A(k),"setEscrow(address)",["address"],[A("escrow")]);
+    call("seizor-"+k,"تفويض مصادرة "+k,A("escrow"),"setSeizor(address,bool)",["address","bool"],[A(k),true]);
+  });
+  call("flag-points","علم إساءة النقاط",A("moderation"),"setFlagger(address,bool)",["address","bool"],[A("points"),true]);
+  call("flag-faucet","علم إساءة الصنبور",A("moderation"),"setFlagger(address,bool)",["address","bool"],[A("faucet"),true]);
+  call("unbanner","فك الحظر عند قبول الاستئناف",A("moderation"),"setUnbanner(address,bool)",["address","bool"],[A("escrow"),true]);
+
+  /* Badges + First Day */
+  call("badges-config","ربط الشارات",A("badges"),
+    "setConfig(address,address,address,address,address,address)",
+    ["address","address","address","address","address","address"],
+    [A("points"),A("checkIn"),A("staking"),A("launchpad"),A("moderation"),me]);
+  call("badges-firstday","إنشاء شارة اليوم الأول",A("badges"),
+    "createBadge(string,string,string,bytes32,uint8,uint256,uint256,uint256,uint256,uint256,bool)",
+    ["string","string","string","bytes32","uint8","uint256","uint256","uint256","uint256","uint256","bool"],
+    ["First Day / اليوم الأول",
+     "Checked in for the first time on LuminaSouls DEX. / أول تسجيل دخول يومي في منصة LuminaSouls.",
+     "https://luminasouls.xyz/badges/first-day.webp",
+     "0x0000000000000000000000000000000000000000000000000000000000000000",
+     7,1,CFG.badgeClaimPrice,0,0,0,true]);
+
+  /* Faucet multi-token amounts */
+  call("faucet-usdt","صنبور tUSDT",A("faucet"),"setTokenAmount(address,uint256)",["address","uint256"],[A("usdt"),CFG.faucetClaim.usdt]);
+  call("faucet-dai","صنبور tDAI",A("faucet"),"setTokenAmount(address,uint256)",["address","uint256"],[A("dai"),CFG.faucetClaim.dai]);
+  call("faucet-wbtc","صنبور tWBTC",A("faucet"),"setTokenAmount(address,uint256)",["address","uint256"],[A("wbtc"),CFG.faucetClaim.wbtc]);
+  call("faucet-link","صنبور tLINK",A("faucet"),"setTokenAmount(address,uint256)",["address","uint256"],[A("link"),CFG.faucetClaim.link]);
+
+  /* Pairs */
+  var pairDefs = [["SOUL/WETH","soul","weth"],["SOUL/tUSDC","soul","usdc"],["SOUL/tUSDT","soul","usdt"],
+    ["tUSDC/tUSDT","usdc","usdt"],["WETH/tUSDC","weth","usdc"],["SOUL/tWBTC","soul","wbtc"],["SOUL/tLINK","soul","link"]];
+  pairDefs.forEach(function(p){
+    S.push({ id:"pair-"+p[0], label:"إنشاء مجمع "+p[0], pair:p,
+      to:A("factory"), value:"0",
+      data:function(c){ return callData("createPair(address,address)",["address","address"],[c.addr[p[1]],c.addr[p[2]]]); } });
+  });
+
+  /* Approvals for seed liquidity */
+  var soulSeed = (BigInt(CFG.seed.soulWethSoul)+BigInt(CFG.seed.soulUsdcSoul)+BigInt(CFG.seed.soulUsdtSoul)
+    +BigInt(CFG.seed.soulWbtcSoul)+BigInt(CFG.seed.soulLinkSoul)).toString();
+  call("appr-soul","موافقة SOUL للسيولة",A("soul"),"approve(address,uint256)",["address","uint256"],[A("router"),soulSeed]);
+  call("appr-usdc","موافقة tUSDC للسيولة",A("usdc"),"approve(address,uint256)",["address","uint256"],
+    [A("router"),(BigInt(CFG.seed.wethUsdcUsdc)+BigInt(CFG.seed.soulUsdcUsdc)+BigInt(CFG.seed.usdcUsdtUsdc)).toString()]);
+  call("appr-usdt","موافقة tUSDT للسيولة",A("usdt"),"approve(address,uint256)",["address","uint256"],
+    [A("router"),(BigInt(CFG.seed.soulUsdtUsdt)+BigInt(CFG.seed.usdcUsdtUsdt)).toString()]);
+  call("appr-wbtc","موافقة tWBTC للسيولة",A("wbtc"),"approve(address,uint256)",["address","uint256"],[A("router"),CFG.seed.soulWbtcWbtc]);
+  call("appr-link","موافقة tLINK للسيولة",A("link"),"approve(address,uint256)",["address","uint256"],[A("router"),CFG.seed.soulLinkLink]);
+
+  /* Seed liquidity: SOUL 1:1 with ETH */
+  call("liq-soulweth","سيولة SOUL/WETH (0.08 + 0.08 ETH)",A("router"),
+    "addLiquidityETH(address,uint256,uint256,uint256,address,uint256)",
+    ["address","uint256","uint256","uint256","address","uint256"],
+    [A("soul"),CFG.seed.soulWethSoul,0,0,me,D], CFG.seed.soulWethEth);
+  call("liq-wethusdc","سيولة WETH/tUSDC (0.02 ETH + 60)",A("router"),
+    "addLiquidityETH(address,uint256,uint256,uint256,address,uint256)",
+    ["address","uint256","uint256","uint256","address","uint256"],
+    [A("usdc"),CFG.seed.wethUsdcUsdc,0,0,me,D], CFG.seed.wethUsdcEth);
+  function liq(id,label,a,b,amtA,amtB){
+    call(id,label,A("router"),
+      "addLiquidity(address,address,uint256,uint256,uint256,uint256,address,uint256)",
+      ["address","address","uint256","uint256","uint256","uint256","address","uint256"],
+      [A(a),A(b),amtA,amtB,0,0,me,D]);
+  }
+  liq("liq-soulusdc","سيولة SOUL/tUSDC (10 + 30,000)","soul","usdc",CFG.seed.soulUsdcSoul,CFG.seed.soulUsdcUsdc);
+  liq("liq-soulusdt","سيولة SOUL/tUSDT (10 + 30,000)","soul","usdt",CFG.seed.soulUsdtSoul,CFG.seed.soulUsdtUsdt);
+  liq("liq-usdcusdt","سيولة tUSDC/tUSDT (10,000 + 10,000)","usdc","usdt",CFG.seed.usdcUsdtUsdc,CFG.seed.usdcUsdtUsdt);
+  liq("liq-soulwbtc","سيولة SOUL/tWBTC (10 + 0.3)","soul","wbtc",CFG.seed.soulWbtcSoul,CFG.seed.soulWbtcWbtc);
+  liq("liq-soullink","سيولة SOUL/tLINK (10 + 1,500)","soul","link",CFG.seed.soulLinkSoul,CFG.seed.soulLinkLink);
+
+  /* Fund faucet + staking rewards */
+  [["soul",CFG.faucetFund.soul],["usdc",CFG.faucetFund.usdc],["usdt",CFG.faucetFund.usdt],
+   ["dai",CFG.faucetFund.dai],["wbtc",CFG.faucetFund.wbtc],["link",CFG.faucetFund.link]].forEach(function(f){
+    call("fund-faucet-"+f[0],"تمويل الصنبور "+f[0],A(f[0]),"transfer(address,uint256)",["address","uint256"],[A("faucet"),f[1]]);
+  });
+  call("appr-staking","موافقة SOUL لمكافآت الستيك",A("soul"),"approve(address,uint256)",["address","uint256"],[A("staking"),CFG.stakingRewards]);
+  call("fund-staking","تمويل مكافآت الستيك (100,000 SOUL)",A("staking"),"fundRewards(uint256)",["uint256"],[CFG.stakingRewards]);
+
+  return S;
+}
+
+/* ===== Runner (EIP-1193 raw JSON-RPC) ===== */
+function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+async function waitReceipt(provider, hash){
+  for (var i = 0; i < 240; i++){
+    var rc = await provider.request({ method:"eth_getTransactionReceipt", params:[hash] });
+    if (rc) return rc;
+    await sleep(2500);
+  }
+  throw new Error("timeout waiting for receipt " + hash);
+}
+async function ethCall(provider, to, sig, types, values){
+  var data = callData(sig, types || [], values || []);
+  return provider.request({ method:"eth_call", params:[{ to:to, data:data }, "latest"] });
+}
+function wordToAddress(w){ return "0x" + String(w).replace(/^0x/,"").slice(-40); }
+function wordToBig(w){ return BigInt(w && w !== "0x" ? w : "0x0"); }
+
+async function runAll(provider, me, opts){
+  opts = opts || {};
+  var state = opts.state || { addr:{}, pairs:{}, done:{} };
+  var onStep = opts.onStep || function(){};
+  var save = opts.save || function(){};
+  if (!state.deploymentBlock){
+    state.deploymentBlock = Number(BigInt(await provider.request({ method:"eth_blockNumber", params:[] })));
+  }
+  var steps = buildSteps(me);
+  var ctx = { addr: state.addr };
+  for (var i = 0; i < steps.length; i++){
+    var step = steps[i];
+    if (state.done[step.id]){ onStep(step, "done", state.done[step.id]); continue; }
+    onStep(step, "run");
+    var tx = { from: me, data: step.data(ctx), value: "0x" + BigInt(step.value || "0").toString(16) };
+    if (!step.deploy) tx.to = typeof step.to === "function" ? step.to(ctx) : step.to;
+    var hash = await provider.request({ method:"eth_sendTransaction", params:[tx] });
+    onStep(step, "sent", hash);
+    var rc = await waitReceipt(provider, hash);
+    if (!rc || rc.status !== "0x1") throw new Error("المعاملة فشلت: " + step.label + " (" + hash + ")");
+    if (step.deploy){
+      if (!rc.contractAddress) throw new Error("لا يوجد عنوان عقد في الإيصال: " + step.label);
+      state.addr[step.saveAs] = rc.contractAddress;
+    }
+    if (step.pair){
+      var p = await ethCall(provider, state.addr.factory, "getPair(address,address)",
+        ["address","address"], [state.addr[step.pair[1]], state.addr[step.pair[2]]]);
+      state.pairs[step.pair[0]] = wordToAddress(p);
+    }
+    state.done[step.id] = hash;
+    save(state);
+    onStep(step, "done", hash);
+  }
+  return buildDeployment(provider, me, state, opts.chainId || SEPOLIA);
+}
+
+async function buildDeployment(provider, me, state, chainId){
+  var a = state.addr;
+  async function num(to, sig){ try { return Number(wordToBig(await ethCall(provider, to, sig))); } catch(e){ return null; } }
+  async function eth(to, sig){ var v = await num(to, sig); return v === null ? null : (v / 1e18).toString(); }
+  var deployment = {
+    network: chainId === SEPOLIA ? "sepolia" : "local",
+    chainId: chainId,
+    deployer: me,
+    deploymentBlock: state.deploymentBlock,
+    timestamp: new Date().toISOString(),
+    contracts: {
+      WETH:a.weth, SoulToken:a.soul, TestUSDC:a.usdc, TestUSDT:a.usdt, TestDAI:a.dai,
+      TestWBTC:a.wbtc, TestLINK:a.link, LuminaFactory:a.factory, LuminaRouter:a.router,
+      Faucet:a.faucet, LuminaPoints:a.points, LuminaStaking:a.staking, DailyCheckIn:a.checkIn,
+      TokenFactory:a.tokenFactory, LpLocker:a.lpLocker, Launchpad:a.launchpad,
+      Moderation:a.moderation, ConfiscationEscrow:a.escrow, LuminaBadges:a.badges
+    },
+    pairs: state.pairs,
+    feeTo: me,
+    feeBps: await num(a.router, "feeBps()"),
+    seed: {
+      "SOUL/WETH":"0.08 SOUL + 0.08 ETH", "WETH/tUSDC":"0.02 ETH + 60 tUSDC",
+      "SOUL/tUSDC":"10 SOUL + 30000 tUSDC", "SOUL/tUSDT":"10 SOUL + 30000 tUSDT",
+      "tUSDC/tUSDT":"10000 tUSDC + 10000 tUSDT", "SOUL/tWBTC":"10 SOUL + 0.3 tWBTC",
+      "SOUL/tLINK":"10 SOUL + 1500 tLINK"
+    },
+    faucet: {
+      claim: { SOUL:"0.01", tUSDC:"0", tUSDT:"1000", tDAI:"1000", tWBTC:"0.01", tLINK:"50" },
+      cooldownSeconds: 86400,
+      funded: { SOUL:"50000", tUSDC:"1000000", tUSDT:"1000000", tDAI:"1000000", tWBTC:"10", tLINK:"50000" }
+    },
+    staking: { rewardsFundedSoul: "100000" },
+    launchpad: {
+      tokenCreationFeeEth: await eth(a.tokenFactory, "creationFee()"),
+      presaleProjectFeeBps: await num(a.launchpad, "projectFeeBps()")
+    },
+    badges: {
+      firstDayBadgeId: await num(a.badges, "badgeCount()"),
+      firstDayClaimPriceEth: "0.001",
+      firstDayImageURI: "https://luminasouls.xyz/badges/first-day.webp"
+    },
+    moderation: {
+      autoBanEnabled: (await num(a.moderation, "autoBanEnabled()")) === 1,
+      escrowAppealWindowSeconds: await num(a.escrow, "appealWindow()"),
+      escrowGracePeriodSeconds: await num(a.escrow, "gracePeriod()")
+    }
+  };
+  return deployment;
+}
+
+var LuminaDeploy = { CFG:CFG, encode:encode, callData:callData, deployData:deployData,
+  buildSteps:buildSteps, runAll:runAll, PROJECT_WALLET:PROJECT_WALLET, SEPOLIA:SEPOLIA };
+if (typeof window !== "undefined") window.LuminaDeploy = LuminaDeploy;
+if (typeof module !== "undefined" && module.exports) module.exports = LuminaDeploy;
+
+/* ===== Browser UI ===== */
+if (typeof document !== "undefined" && document.getElementById && document.getElementById("connect")){
+  (function(){
+    var $ = function(id){ return document.getElementById(id); };
+    var provider = (typeof window !== "undefined" && window.ethereum) || null;
+    var me = null, chainId = null;
+    var LS_KEY = "lsaix-deploy-v1";
+
+    function showErr(m){ var e = $("err"); e.style.display = m ? "block" : "none"; e.textContent = m || ""; }
+    function fmtEth(weiHex){
+      var v = BigInt(weiHex); var whole = v / 10n**18n;
+      var frac = (v % 10n**18n).toString().padStart(18,"0").slice(0,6).replace(/0+$/,"");
+      return whole.toString() + (frac ? "." + frac : "") + " Sepolia ETH";
+    }
+    function loadState(){
+      try { var s = JSON.parse(localStorage.getItem(LS_KEY) || "null");
+        if (s && s.account && me && s.account.toLowerCase() === me.toLowerCase()) return s.state; } catch(e){}
+      return { addr:{}, pairs:{}, done:{} };
+    }
+    function saveState(state){
+      try { localStorage.setItem(LS_KEY, JSON.stringify({ account: me, state: state })); } catch(e){}
+    }
+    function renderSteps(state){
+      var ul = $("steps"); ul.innerHTML = "";
+      buildSteps(me || PROJECT_WALLET).forEach(function(step){
+        var li = document.createElement("li"); li.id = "li-" + step.id;
+        var done = state && state.done[step.id];
+        li.className = done ? "done" : "";
+        li.innerHTML = "<span class='st'>" + (done ? "✅" : "⬜") + "</span><span>" + step.label + "</span>" +
+          (done ? " <a target='_blank' rel='noopener' href='https://sepolia.etherscan.io/tx/" + done + "'>Etherscan</a>" : "");
+        ul.appendChild(li);
+      });
+    }
+    function markStep(step, status, hash){
+      var li = $("li-" + step.id); if (!li) return;
+      li.className = status === "done" ? "done" : status === "fail" ? "fail" : "run";
+      li.querySelector(".st").textContent = status === "done" ? "✅" : status === "fail" ? "❌" : "⏳";
+      if (hash && !li.querySelector("a")){
+        var a = document.createElement("a");
+        a.target = "_blank"; a.rel = "noopener";
+        a.href = "https://sepolia.etherscan.io/tx/" + hash; a.textContent = "Etherscan";
+        li.appendChild(a);
+      }
+      li.scrollIntoView({ block:"nearest" });
+    }
+    function refreshDeployBtn(){
+      var isProject = me && me.toLowerCase() === PROJECT_WALLET;
+      $("deploy").disabled = !(me && chainId === SEPOLIA && (isProject || $("ack").checked));
+    }
+    async function refresh(){
+      if (!provider || !me) return;
+      chainId = Number(BigInt(await provider.request({ method:"eth_chainId", params:[] })));
+      var bal = await provider.request({ method:"eth_getBalance", params:[me, "latest"] });
+      $("acct").textContent = me;
+      $("bal").textContent = fmtEth(bal);
+      var ok = chainId === SEPOLIA;
+      $("netstat").textContent = ok ? "Sepolia ✅" : "شبكة غلط (" + chainId + ") — لازم Sepolia";
+      var isProject = me.toLowerCase() === PROJECT_WALLET;
+      var warn = $("warn");
+      if (!isProject){
+        warn.style.display = "block";
+        warn.textContent = "⚠️ دي مش محفظة المشروع! محفظة المشروع هي " + PROJECT_WALLET +
+          ". لو نشرت بالمحفظة دي، الملكية والرسوم هتروح لها هي.";
+        $("ackwrap").style.display = "flex";
+      } else { warn.style.display = "none"; $("ackwrap").style.display = "none"; }
+      if (ok && BigInt(bal) < 150000000000000000n){
+        warn.style.display = "block";
+        warn.textContent += " ⚠️ الرصيد أقل من 0.15 Sepolia ETH — النشر محتاج 0.1 للسيولة + رسوم غاز. اشحن من صنبور Sepolia الأول.";
+      }
+      renderSteps(loadState());
+      refreshDeployBtn();
+    }
+    $("ack").addEventListener("change", refreshDeployBtn);
+    $("reset").addEventListener("click", function(){
+      localStorage.removeItem(LS_KEY); renderSteps(null); showErr("");
+    });
+    $("connect").addEventListener("click", async function(){
+      showErr("");
+      if (!provider){
+        showErr("مش لاقي محفظة. افتح الصفحة دي من متصفح MetaMask أو OKX Wallet (قسم Browser / Discover) وبعدين وصّل.");
+        return;
+      }
+      try {
+        var accts = await provider.request({ method:"eth_requestAccounts", params:[] });
+        me = accts[0];
+        var cid = Number(BigInt(await provider.request({ method:"eth_chainId", params:[] })));
+        if (cid !== SEPOLIA){
+          try {
+            await provider.request({ method:"wallet_switchEthereumChain",
+              params:[{ chainId:"0x" + SEPOLIA.toString(16) }] });
+          } catch(e){
+            if (e && e.code === 4902){
+              await provider.request({ method:"wallet_addEthereumChain", params:[{
+                chainId:"0x" + SEPOLIA.toString(16), chainName:"Ethereum Sepolia",
+                nativeCurrency:{ name:"Sepolia ETH", symbol:"ETH", decimals:18 },
+                rpcUrls:["https://ethereum-sepolia-rpc.publicnode.com"],
+                blockExplorerUrls:["https://sepolia.etherscan.io"] }] });
+            } else throw e;
+          }
+        }
+        await refresh();
+      } catch(e){ showErr("التوصيل فشل: " + (e && e.message ? e.message : e)); }
+    });
+    $("deploy").addEventListener("click", async function(){
+      showErr(""); $("deploy").disabled = true; $("connect").disabled = true;
+      var state = loadState();
+      renderSteps(state);
+      var current = null;
+      try {
+        var deployment = await runAll(provider, me, {
+          state: state, chainId: chainId, save: saveState,
+          onStep: function(step, status, hash){ current = step; markStep(step, status, hash); }
+        });
+        $("result").value = JSON.stringify(deployment, null, 2);
+        $("resultcard").style.display = "block";
+        $("resultcard").scrollIntoView();
+        await refresh();
+      } catch(e){
+        if (current) markStep(current, "fail");
+        showErr("النشر وقف: " + (e && e.message ? e.message : e) +
+          "\nالتقدم محفوظ على الجهاز — اضغط «انشر الكل» تاني وهيكمل من مكان ما وقف (مش هيعيد اللي خلص).");
+      } finally {
+        $("connect").disabled = false; refreshDeployBtn();
+      }
+    });
+    $("copy").addEventListener("click", async function(){
+      var t = $("result"); t.select();
+      try { await navigator.clipboard.writeText(t.value); $("copy").textContent = "✅ اتنسخ"; }
+      catch(e){ document.execCommand("copy"); $("copy").textContent = "✅ اتنسخ"; }
+    });
+    if (provider && provider.on){
+      provider.on("accountsChanged", function(a){ me = a && a[0]; refresh(); });
+      provider.on("chainChanged", function(){ refresh(); });
+    }
+    renderSteps(null);
+  })();
+}
+</script>
+</body>
+</html>
