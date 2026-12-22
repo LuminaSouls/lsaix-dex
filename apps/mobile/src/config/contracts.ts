@@ -2,27 +2,51 @@ import type { Address } from 'viem';
 export const ZERO = '0x0000000000000000000000000000000000000000' as Address;
 const envAddr = (v: string | undefined): Address =>
   v && /^0x[0-9a-fA-F]{40}$/.test(v) ? (v as Address) : ZERO;
-/** Fill via EXPO_PUBLIC_* env vars after Sepolia deployment. Zero = Demo Mode. */
+/** Live Sepolia deployment (block 12391590, 2026-12-22). EXPO_PUBLIC_* env vars override. */
+const DEPLOYED = {
+  "weth": "0x07ec1690f9caa59b525612dc23d8407e3b5db061",
+  "soul": "0x1a0b384566ecfcca6b155e5485f8ea368dce333a",
+  "tusdc": "0x097041a10d64af2e9ce726f5b4a07e4f73bd945b",
+  "tusdt": "0xa6a4ce50e5940ae45eadc2525d0243e198d00e34",
+  "tdai": "0x86c693c92b1f30991d214e734329da82ceac0b38",
+  "twbtc": "0x671914a0f6d3376846edf93b628ae1b9d45067ab",
+  "tlink": "0xd31fe3f33686bc202b244b64e5a11e1a8abda838",
+  "factory": "0xcd1b0c2149b666ac0f3fe7d6d8691d567cd61f8a",
+  "router": "0xa929cfec0bc4a4d99644c5b6d08536aecb2aebf5",
+  "faucet": "0xae33da00b188cd4809558caf52566d4278b61bc7",
+  "points": "0x7dd620131e02c56b3d46a5c318d5df9f890d2d09",
+  "staking": "0xc566db31f9a89c91f5b7da4a52ec69c0f7617f47",
+  "dailyCheckIn": "0xb6586f11f522551c483c18d1b7c51fd5c3df9d86",
+  "tokenFactory": "0xd641ace8b8a4bbe47919b4e45756163f1fe544bb",
+  "lpLocker": "0x1b9528ccb4c590fee8984a70f5df0f0b4df41977",
+  "launchpad": "0x421fb94857da93592ec5fdfe790cad92d060894c",
+  "moderation": "0x03bcac6e3204b9f7abd4d44830d959c902db6447",
+  "confiscationEscrow": "0x4bc89c1daaebc71f1fe873221dfbd0b71ebc11c6",
+  "badges": "0xafd9feb6122ea93f0c730867db80a571e21f75b4",
+  "checkin": "0xb6586f11f522551c483c18d1b7c51fd5c3df9d86",
+  "locker": "0x1b9528ccb4c590fee8984a70f5df0f0b4df41977",
+  "escrow": "0x4bc89c1daaebc71f1fe873221dfbd0b71ebc11c6"
+} as const;
 export const CONTRACTS = {
-  factory: envAddr(process.env.EXPO_PUBLIC_FACTORY_ADDRESS),
-  router: envAddr(process.env.EXPO_PUBLIC_ROUTER_ADDRESS),
-  faucet: envAddr(process.env.EXPO_PUBLIC_FAUCET_ADDRESS),
-  soul: envAddr(process.env.EXPO_PUBLIC_SOUL_ADDRESS),
-  tusdc: envAddr(process.env.EXPO_PUBLIC_TUSDC_ADDRESS),
-  weth: envAddr(process.env.EXPO_PUBLIC_WETH_ADDRESS),
-  tusdt: envAddr(process.env.EXPO_PUBLIC_TUSDT_ADDRESS),
-  tdai: envAddr(process.env.EXPO_PUBLIC_TDAI_ADDRESS),
-  twbtc: envAddr(process.env.EXPO_PUBLIC_TWBTC_ADDRESS),
-  tlink: envAddr(process.env.EXPO_PUBLIC_TLINK_ADDRESS),
-  points: envAddr(process.env.EXPO_PUBLIC_POINTS_ADDRESS),
-  staking: envAddr(process.env.EXPO_PUBLIC_STAKING_ADDRESS),
-  checkin: envAddr(process.env.EXPO_PUBLIC_CHECKIN_ADDRESS),
-  tokenFactory: envAddr(process.env.EXPO_PUBLIC_TOKEN_FACTORY_ADDRESS),
-  launchpad: envAddr(process.env.EXPO_PUBLIC_LAUNCHPAD_ADDRESS),
-  locker: envAddr(process.env.EXPO_PUBLIC_LOCKER_ADDRESS),
-  moderation: envAddr(process.env.EXPO_PUBLIC_MODERATION_ADDRESS),
-  escrow: envAddr(process.env.EXPO_PUBLIC_ESCROW_ADDRESS),
-  badges: envAddr(process.env.EXPO_PUBLIC_BADGES_ADDRESS),
+  factory: envAddr(process.env.EXPO_PUBLIC_FACTORY_ADDRESS || DEPLOYED.factory),
+  router: envAddr(process.env.EXPO_PUBLIC_ROUTER_ADDRESS || DEPLOYED.router),
+  faucet: envAddr(process.env.EXPO_PUBLIC_FAUCET_ADDRESS || DEPLOYED.faucet),
+  soul: envAddr(process.env.EXPO_PUBLIC_SOUL_ADDRESS || DEPLOYED.soul),
+  tusdc: envAddr(process.env.EXPO_PUBLIC_TUSDC_ADDRESS || DEPLOYED.tusdc),
+  weth: envAddr(process.env.EXPO_PUBLIC_WETH_ADDRESS || DEPLOYED.weth),
+  tusdt: envAddr(process.env.EXPO_PUBLIC_TUSDT_ADDRESS || DEPLOYED.tusdt),
+  tdai: envAddr(process.env.EXPO_PUBLIC_TDAI_ADDRESS || DEPLOYED.tdai),
+  twbtc: envAddr(process.env.EXPO_PUBLIC_TWBTC_ADDRESS || DEPLOYED.twbtc),
+  tlink: envAddr(process.env.EXPO_PUBLIC_TLINK_ADDRESS || DEPLOYED.tlink),
+  points: envAddr(process.env.EXPO_PUBLIC_POINTS_ADDRESS || DEPLOYED.points),
+  staking: envAddr(process.env.EXPO_PUBLIC_STAKING_ADDRESS || DEPLOYED.staking),
+  checkin: envAddr(process.env.EXPO_PUBLIC_CHECKIN_ADDRESS || DEPLOYED.checkin),
+  tokenFactory: envAddr(process.env.EXPO_PUBLIC_TOKEN_FACTORY_ADDRESS || DEPLOYED.tokenFactory),
+  launchpad: envAddr(process.env.EXPO_PUBLIC_LAUNCHPAD_ADDRESS || DEPLOYED.launchpad),
+  locker: envAddr(process.env.EXPO_PUBLIC_LOCKER_ADDRESS || DEPLOYED.locker),
+  moderation: envAddr(process.env.EXPO_PUBLIC_MODERATION_ADDRESS || DEPLOYED.moderation),
+  escrow: envAddr(process.env.EXPO_PUBLIC_ESCROW_ADDRESS || DEPLOYED.escrow),
+  badges: envAddr(process.env.EXPO_PUBLIC_BADGES_ADDRESS || DEPLOYED.badges),
 };
 export const isDeployed = CONTRACTS.factory !== ZERO && CONTRACTS.router !== ZERO;
 /** Rewards/staking/check-in are on-chain only when their own addresses are set. */
@@ -46,7 +70,7 @@ export const isOwnerAddress = (a?: string | null): boolean =>
 /** First block to scan for event aggregation (admin stats / points history). */
 export const DEPLOYMENT_BLOCK: bigint = (() => {
   const v = process.env.EXPO_PUBLIC_DEPLOYMENT_BLOCK;
-  return v && /^\d+$/.test(v.trim()) ? BigInt(v.trim()) : 0n;
+  return v && /^\d+$/.test(v.trim()) ? BigInt(v.trim()) : 12391590n;
 })();
 export const walletConnectProjectId = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID || '';
 
@@ -62,4 +86,15 @@ export const OFFICIAL_LINKS = {
   x: 'https://x.com/LuminaSoulsNFT',
   discord: 'https://discord.gg/6QXdVPdpK6',
   github: 'https://github.com/LuminaSouls',
+} as const;
+
+/** Live Sepolia pair addresses. */
+export const PAIRS = {
+  "SOUL_WETH": "0x838ceaad408c46c5e35c6adc106bc4481fbada78",
+  "SOUL_tUSDC": "0x73f2259ad9a69e2d9bea60e5c3ec1694b6f1e000",
+  "SOUL_tUSDT": "0x10f2877a0800c53122e7830e7f27af4f2907eb97",
+  "tUSDC_tUSDT": "0xb59393a1586af1bba981afb606c7e35460ef1085",
+  "WETH_tUSDC": "0x57db32911b7f2e67b439d30139b142cd4b84a4d0",
+  "SOUL_tWBTC": "0xf49fa8126e41db912e6056eec8c4fe1ff5714444",
+  "SOUL_tLINK": "0x7775c56944e5fdf826e938ca6e8e8744d74049da"
 } as const;
