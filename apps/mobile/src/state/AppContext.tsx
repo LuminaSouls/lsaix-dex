@@ -53,7 +53,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   website: 'https://luminasouls.xyz', xUrl: 'https://x.com/LuminaSoulsNFT',
   discordUrl: '', supportEmail: 'support@luminasouls.xyz',
   features: { trade: true, stake: true, launch: true, checkin: true },
-  pointsPer10k: 10, socialPoints: 50, faucetSoul: 1000, faucetCooldownHours: 24,
+  pointsPer10k: 10, socialPoints: 50, faucetSoul: 0.01, faucetCooldownHours: 24,
 };
 export interface Activity { id: string; kind: string; label: string; at: number; hash?: string; simulated: boolean; status: 'pending' | 'success' | 'failed'; }
 interface Ctx {

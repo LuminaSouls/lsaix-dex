@@ -189,6 +189,7 @@ export default function Swap() {
                 {detailRow(t.feeToProject, `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeAmount, tokenBySymbol(from).decimals, 6)} ${from}`)}
                 {detailRow(t.slippage, `${slippage}%`)}
                 {detailRow(t.route, route.join(' → '))}
+                {detailRow(t.faucetEstFee, app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth)}
                 {(from === 'SOUL' || to === 'SOUL') && <Sub>{t.soulRefPrice}. {t.soulPriceNote}</Sub>}
                 {impact !== undefined && impact > 5 && <Text style={{ color: colors.danger, fontWeight: '800' }}>{t.highImpact} ({impact.toFixed(2)}%)</Text>}
               </View>
@@ -247,6 +248,7 @@ export default function Swap() {
             {detailRow(t.minReceived, `${fmt(minOut, tokenBySymbol(to).decimals)} ${to}`)}
             {detailRow(t.feeToProject, `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeAmount, tokenBySymbol(from).decimals, 6)} ${from}`)}
             {detailRow(t.route, route.join(' → '))}
+            {detailRow(t.faucetEstFee, app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth)}
             <ErrorText text={err} />
             <GoldButton busy={busy} disabled={!canSwap} label={t.confirmSwap} onPress={executeSwap} />
             <GhostButton label={t.cancel} onPress={() => setReview(false)} />

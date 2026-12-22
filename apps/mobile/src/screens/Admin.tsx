@@ -43,7 +43,7 @@ export default function Admin() {
   const [newCode, setNewCode] = useState<string | null>(null);
   const [codePoints, setCodePoints] = useState('100'); const [codeMax, setCodeMax] = useState('10'); const [codeExpiry, setCodeExpiry] = useState('30');
   const [feeTo, setFeeTo] = useState(''); const [feeBpsInput, setFeeBpsInput] = useState(String(app.feeBps));
-  const [faucetSoul, setFaucetSoul] = useState('1000'); const [faucetUsdc, setFaucetUsdc] = useState('1000'); const [faucetHours, setFaucetHours] = useState('24');
+  const [faucetSoul, setFaucetSoul] = useState('0.01'); const [faucetUsdc, setFaucetUsdc] = useState('0'); const [faucetHours, setFaucetHours] = useState('24');
   const [awardAddr, setAwardAddr] = useState(''); const [awardAmt, setAwardAmt] = useState('50');
   const [sched, setSched] = useState<[string, string, string]>(['10', '50', '100']);
   const [aprInputs, setAprInputs] = useState<string[]>(STAKE_TIERS.map((x) => String(x.aprBps / 100)));

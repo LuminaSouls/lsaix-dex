@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  ALL_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, MAX_FEE_BPS, OFFICIAL_LINKS,
+  ALL_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, SEPOLIA_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
   OWNER_ADDRESS, PREVIEW_IMAGE, PROMO_IMAGE, SUPPORT_EMAIL, ZERO, type ContractKey,
 } from '../config';
 import type { Address } from 'viem';
@@ -45,7 +45,7 @@ export function WalletPage() {
   const cooldownLeft = FAUCET_COOLDOWN_MS - (Date.now() - demo.lastFaucetAt);
   const claim = async () => {
     const amounts = FAUCET_AMOUNTS.map((f) => `+${f.amount} ${f.symbol}`).join('\n');
-    if (!window.confirm(`${t('claimFaucet')}\n${amounts}\n+0.05 ETH\n\n${t('faucetEstFee')}: ~${FAUCET_EST_FEE_ETH} Sepolia ETH${deployed ? '' : ` (${t('demoBadge')})`}\n${t('faucetEvery24')}\n${deployed ? t('faucetConfirmInWallet') : t('faucetConfirmInApp')}`)) return;
+    if (!window.confirm(`${t('claimFaucet')}\n${amounts}\n\n${t('faucetEstFee')}: ~${FAUCET_EST_FEE_ETH} Sepolia ETH${deployed ? '' : ` (${t('demoBadge')})`}\n${t('faucetEvery24')}\n${deployed ? t('faucetConfirmInWallet') : t('faucetConfirmInApp')}`)) return;
     setBusy(true);
     try {
       if (deployed) {
@@ -134,9 +134,15 @@ export function WalletPage() {
                   <span className="num">+{f.amount}</span>
                 </div>
               ))}
-              <div className="list-item"><TokenIcon sym="ETH" size={26} /><span className="grow"><b>ETH</b></span><span className="num">+0.05</span></div>
             </div>
-            <button className="btn violet big block" disabled={busy || (!deployed && cooldownLeft > 0)} onClick={() => void claim()}>
+            {bal('ETH') === 0n && <p className="small">⚠️ {t('needSepoliaEth')}</p>}
+            <p className="small muted">⛽ {t('getSepoliaEth')}:</p>
+            <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
+              {SEPOLIA_FAUCETS.map((f) => (
+                <a key={f.url} className="btn sm" href={f.url} target="_blank" rel="noopener noreferrer">{f.name} ↗</a>
+              ))}
+            </div>
+            <button className="btn violet big block" disabled={busy || bal('ETH') === 0n || (!deployed && cooldownLeft > 0)} onClick={() => void claim()}>
               {!deployed && cooldownLeft > 0
                 ? `${t('faucetCooldown')} (${Math.floor(cooldownLeft / 3600000)}h ${Math.floor(cooldownLeft / 60000) % 60}m)` : t('claimFaucet')}
             </button>

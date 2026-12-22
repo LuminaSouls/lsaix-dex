@@ -81,8 +81,8 @@ async function main() {
 
   // --- Faucet defaults ---------------------------------------------------------
   const faucetClaim = {
-    soul: ethers.parseEther(envAmount("FAUCET_SOUL_AMOUNT", "2")),
-    usdc: ethers.parseUnits(envAmount("FAUCET_USDC_AMOUNT", "1000"), 6),
+    soul: ethers.parseEther(envAmount("FAUCET_SOUL_AMOUNT", "0.01")),
+    usdc: ethers.parseUnits(envAmount("FAUCET_USDC_AMOUNT", "0"), 6),
     usdt: ethers.parseUnits(envAmount("FAUCET_USDT_AMOUNT", "1000"), 6),
     dai: ethers.parseEther(envAmount("FAUCET_DAI_AMOUNT", "1000")),
     wbtc: ethers.parseUnits(envAmount("FAUCET_WBTC_AMOUNT", "0.01"), 8),

@@ -160,6 +160,7 @@ export default function Rewards() {
           </View>
           <Row><Text style={s.label}>{t.totalCheckins}</Text><Text style={s.value}>{totalCheckins}</Text></Row>
           <Row><Text style={s.label}>{t.nextReward}</Text><Text style={s.value}>+{nextReward} {t.pts} ({t.day} {nextCycleDay})</Text></Row>
+          <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0002 Sepolia ETH' : t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || checkedToday}
             label={locked ? t.mainnetLocked : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
             onPress={() => run(app.doCheckIn)} />

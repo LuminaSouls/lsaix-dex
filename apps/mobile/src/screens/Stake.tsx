@@ -93,6 +93,7 @@ export default function Stake() {
               setApproved(true);
             })} />
           )}
+          <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || amountWei === 0n || amountWei > soulBal}
             label={locked ? t.mainnetLocked : amountWei > soulBal ? t.insufficient : `${t.doStake} · ${tierLabel(tiers[tier] ?? tiers[0]!)}`}
             onPress={() => run(async () => { await app.doStake(amountWei, tier); setAmount(''); setApproved(false); })} />

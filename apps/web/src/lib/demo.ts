@@ -337,8 +337,9 @@ export function demoFaucet(s0: DemoState, now = Date.now()): DemoState {
     const amt = BigInt(U(parseFloat(f.amount), f.symbol));
     s.balances[f.symbol] = (BigInt(s.balances[f.symbol] ?? '0') + amt).toString();
   }
-  s.balances.ETH = (BigInt(s.balances.ETH ?? '0') + BigInt(U(0.05, 'ETH'))).toString();
-  s.balances.ETH = (BigInt(s.balances.ETH ?? '0') - BigInt(U(parseFloat(FAUCET_EST_FEE_ETH), 'ETH'))).toString();
+  const gasFee = BigInt(U(parseFloat(FAUCET_EST_FEE_ETH), 'ETH'));
+  if (BigInt(s.balances.ETH ?? '0') < gasFee) throw new Error('NO_SEPOLIA_ETH');
+  s.balances.ETH = (BigInt(s.balances.ETH ?? '0') - gasFee).toString();
   s.lastFaucetAt = now;
   return s;
 }

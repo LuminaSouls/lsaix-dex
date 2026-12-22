@@ -84,10 +84,15 @@ check('liquidity add + remove', () => {
   const r = demoRemoveLiquidity(s, 'SOUL', 'tUSDC', 50);
   s = r.state; assert(r.outA > 0n && r.outB > 0n);
 });
-check('faucet claims test tokens', () => {
+check('faucet claims exactly 0.01 SOUL and needs Sepolia ETH for gas', () => {
   const before = bal(s, 'SOUL');
   s = demoFaucet(s);
-  assert(bal(s, 'SOUL') > before);
+  assert(bal(s, 'SOUL') === before + E18 / 100n, 'faucet must give exactly 0.01 SOUL');
+  const broke = JSON.parse(JSON.stringify(s)) as typeof s;
+  broke.balances.ETH = '0'; broke.lastFaucetAt = 0;
+  let threw = false;
+  try { demoFaucet(broke); } catch (e) { threw = e instanceof Error && e.message === 'NO_SEPOLIA_ETH'; }
+  assert(threw, 'faucet without Sepolia ETH must be rejected');
 });
 check('faucet cooldown is exactly 24h per wallet', () => {
   let threw = false;

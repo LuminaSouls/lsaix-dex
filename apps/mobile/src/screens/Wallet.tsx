@@ -5,7 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, TokenBadge, TokenPicker, localizeError, s } from '../components/ui';
+import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, SepoliaFaucetButtons, Sub, TestnetBadge, Title, TokenBadge, TokenPicker, localizeError, s } from '../components/ui';
 import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtCompact, parseAmount, shortAddr } from '../utils/format';
 import { FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH } from '../chain/demo';
@@ -67,7 +67,7 @@ export default function Wallet() {
     }
     const amounts = faucetList.map((f) => `+${f.amount} ${f.symbol}`).join('\n');
     Alert.alert(t.faucetClaim,
-      `${amounts}${app.demoMode ? '\n+0.05 ETH' : ''}\n\n${t.faucetEstFee}: ${feeText}${app.demoMode ? ` (${t.simulated})` : ''}\n${t.faucetEvery24}\n${app.external ? t.faucetConfirmInWallet : t.faucetConfirmInApp}`,
+      `${amounts}\n\n${t.faucetEstFee}: ${feeText}${app.demoMode ? ` (${t.simulated})` : ''}\n${t.faucetEvery24}\n${app.external ? t.faucetConfirmInWallet : t.faucetConfirmInApp}`,
       [
         { text: t.cancel, style: 'cancel' },
         { text: t.confirm, onPress: () => run(app.doFaucet) },
@@ -143,10 +143,11 @@ export default function Wallet() {
           {faucetList.map((f) => (
             <Row key={f.symbol}><TokenBadge symbol={f.symbol} /><Text style={s.value}>+{f.amount} {f.symbol}</Text></Row>
           ))}
-          {app.demoMode && <Sub>+0.05 ETH</Sub>}
           <Sub>{t.faucetEvery24} · {t.faucetEstFee}: ~{FAUCET_EST_FEE_ETH} Sepolia ETH{app.demoMode ? ` (${t.simulated})` : ''}</Sub>
           {faucetWait && <Sub>⏳ {t.faucetWait} {faucetLeftText}</Sub>}
-          <GoldButton busy={busy} disabled={locked || faucetWait}
+          {(app.balances.ETH ?? 0n) === 0n && <Sub>⚠️ {t.needSepoliaEth}</Sub>}
+          <SepoliaFaucetButtons />
+          <GoldButton busy={busy} disabled={locked || faucetWait || (app.balances.ETH ?? 0n) === 0n}
             label={faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
             onPress={() => void confirmFaucet()} />
         </Card>

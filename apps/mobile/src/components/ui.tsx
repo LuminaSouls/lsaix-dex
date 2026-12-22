@@ -4,7 +4,7 @@ import { isAddress, type Address } from 'viem';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, radius, glow } from '../theme';
 import { useApp } from '../state/AppContext';
-import { tokenBySymbol, type TokenSymbol } from '../config/tokens';
+import { tokenBySymbol, SEPOLIA_FAUCETS, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtCountdown, fmtDate } from '../utils/format';
 import { OFFICIAL_LINKS } from '../config/contracts';
 import { Linking } from 'react-native';
@@ -12,6 +12,18 @@ import { LANGS, type Dict } from '../i18n';
 
 export function Screen({ children }: { children: React.ReactNode }) {
   return <View style={s.screen}>{children}</View>;
+}
+/** Official Sepolia ETH faucet links (gas money for transactions). */
+export function SepoliaFaucetButtons() {
+  const { t } = useApp();
+  return (
+    <View style={{ gap: 8 }}>
+      <Sub>⛽ {t.getSepoliaEth}:</Sub>
+      {SEPOLIA_FAUCETS.map((f) => (
+        <GhostButton key={f.url} label={`${f.name} ↗`} onPress={() => void Linking.openURL(f.url)} />
+      ))}
+    </View>
+  );
 }
 export function Card({ children, style }: { children: React.ReactNode; style?: object }) {
   return <View style={[s.card, style]}>{children}</View>;
@@ -237,7 +249,7 @@ export function localizeError(t: Dict, msg: string): string {
     PIN_TOO_WEAK: t.pinTooWeak, CODE_INVALID_ATTEMPT: t.codeInvalidAttempt,
     CODE_INVALID: t.codeInvalid, CODE_INACTIVE: t.codeInactive, CODE_EXPIRED: t.codeExpired,
     CODE_FULL: t.codeFull, CODE_ALREADY: t.codeAlready, FAUCET_ABUSE: t.faucetAbuse,
-    COOLDOWN: t.faucetWait, BANNED: t.bannedTitle, INVALID_AMOUNT: t.invalidAmount,
+    COOLDOWN: t.faucetWait, NO_SEPOLIA_ETH: t.needSepoliaEth, BANNED: t.bannedTitle, INVALID_AMOUNT: t.invalidAmount,
     INVALID_LOGO_URL: t.invalidLogo, ADMIN_ONLY: t.adminLocked,
   };
   return map[msg] ?? msg;

@@ -45,13 +45,16 @@ export const POOL_PAIRS: [TokenSymbol, TokenSymbol][] = [
 export const SOUL_REF = { eth: 0.5, tusdc: 1500, twbtc: 0.015, tlink: 75 } as const;
 
 /** Faucet claim amounts (defaults; on-chain read via getFaucetTokens when deployed). */
+/** Faucet claim: 0.01 SOUL (the core token) once every 24h. The user pays
+ *  the Sepolia ETH network fee, so they need a Sepolia ETH balance first. */
 export const FAUCET_AMOUNTS: { symbol: TokenSymbol; amount: string }[] = [
-  { symbol: 'SOUL', amount: '2' },
-  { symbol: 'tUSDC', amount: '1000' },
-  { symbol: 'tUSDT', amount: '1000' },
-  { symbol: 'tDAI', amount: '1000' },
-  { symbol: 'tWBTC', amount: '0.01' },
-  { symbol: 'tLINK', amount: '50' },
+  { symbol: 'SOUL', amount: '0.01' },
+];
+
+/** Official Sepolia ETH faucets (for gas). */
+export const SEPOLIA_FAUCETS: { name: string; url: string }[] = [
+  { name: 'Google Cloud Sepolia Faucet', url: 'https://cloud.google.com/application/web3/faucet/ethereum/sepolia' },
+  { name: 'Alchemy Sepolia Faucet', url: 'https://www.alchemy.com/faucets/ethereum-sepolia' },
 ];
 
 /** Trading fee: 2.5% default to the project wallet, admin-capped at 5% (500 bps). */
