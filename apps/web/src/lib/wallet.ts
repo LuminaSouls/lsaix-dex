@@ -12,8 +12,11 @@ let autoAccount: PrivateKeyAccount | null = null;
 export function setAutoAccount(account: PrivateKeyAccount | null): void { autoAccount = account; }
 export function getAutoAccount(): PrivateKeyAccount | null { return autoAccount; }
 
+// Batched JSON-RPC + multicall + short cache: parallel reads collapse
+// into one request instead of a round-trip each.
 export const publicClient: PublicClient = createPublicClient({
-  chain: sepolia, transport: http(SEPOLIA_RPC),
+  chain: sepolia, transport: http(SEPOLIA_RPC, { batch: true }),
+  batch: { multicall: true }, cacheTime: 4_000,
 });
 export const mainnetClient: PublicClient = createPublicClient({
   chain: mainnet, transport: http('https://ethereum-rpc.publicnode.com'),

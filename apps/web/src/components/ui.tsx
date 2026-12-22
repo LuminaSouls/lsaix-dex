@@ -6,7 +6,7 @@ import { fmtRaw } from '../lib/format';
 
 /** Real token logos drawn as embedded SVG in official brand colors;
  *  SOUL uses the project logo. Unknown/custom tokens keep a glyph badge. */
-export const TokenIcon = ({ sym, size = 30 }: { sym: TokenSymbol; size?: number }) => {
+export const TokenIcon = React.memo(function TokenIcon({ sym, size = 30 }: { sym: TokenSymbol; size?: number }) {
   const tok = tokenBySymbol(sym);
   const wrap = (node: React.ReactNode) => (
     <span className="token-icon" style={{ width: size, height: size, flexBasis: size, padding: 0, overflow: 'hidden' }} aria-hidden>
@@ -62,7 +62,7 @@ export const TokenIcon = ({ sym, size = 30 }: { sym: TokenSymbol; size?: number 
       </span>
     );
   }
-};
+});
 export type NavIconName = 'swap' | 'pools' | 'stake' | 'launch' | 'rewards';
 /** Professional bottom-nav SVG icons, one consistent stroke style. */
 export const NavIcon = ({ name, size = 23 }: { name: NavIconName; size?: number }) => {

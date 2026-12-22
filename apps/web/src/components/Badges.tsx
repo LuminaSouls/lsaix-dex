@@ -3,7 +3,8 @@ import { formatUnits, parseUnits, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from './TxConfirm';
 import { DemoBadge, Empty, Progress, TestnetBadge } from './ui';
-import { badgesDeployed, FIRST_DAY_BADGE_IMAGE_LOCAL } from '../config';
+import { badgesDeployed } from '../config';
+import { FIRST_DAY_BADGE_IMAGE_LOCAL } from '../assets/images';
 import { fmtDate } from '../lib/format';
 import { boundedInt, isAddressLike, sanitizeText } from '../lib/security';
 import {

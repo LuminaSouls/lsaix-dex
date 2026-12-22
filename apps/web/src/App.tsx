@@ -1,17 +1,40 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { LOGO_IMAGE, OFFICIAL_LINKS } from './config';
-import { BannedPage, WarnedBanner } from './pages/Misc';
+
 import type { MsgKey } from './i18n';
 import { AppProvider, useApp, type Route } from './state/AppContext';
 import { DemoBadge, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './components/ui';
 import { shortAddr } from './lib/format';
 import { HomePage, TradePage } from './pages/HomeTrade';
-import { PoolsPage, StakePage } from './pages/PoolsStake';
-import { LaunchPage, RewardsPage } from './pages/LaunchRewards';
-import { AboutPage, AdminPage, SettingsPage, WalletPage } from './pages/Misc';
-import { InfoPage } from './pages/Info';
-import { NftMintPage } from './pages/NftMint';
-import { ReferralPage } from './pages/Referral';
+// Code splitting: only Home/Swap ship in the initial bundle. Every other
+// page (and its heavy data-URI images) loads on first visit, prefetched
+// on nav hover/touch so taps still feel instant.
+const loadPoolsStake = () => import('./pages/PoolsStake');
+const loadLaunchRewards = () => import('./pages/LaunchRewards');
+const loadMisc = () => import('./pages/Misc');
+const loadInfo = () => import('./pages/Info');
+const loadNft = () => import('./pages/NftMint');
+const loadReferral = () => import('./pages/Referral');
+const PoolsPage = lazy(() => loadPoolsStake().then((m) => ({ default: m.PoolsPage })));
+const StakePage = lazy(() => loadPoolsStake().then((m) => ({ default: m.StakePage })));
+const LaunchPage = lazy(() => loadLaunchRewards().then((m) => ({ default: m.LaunchPage })));
+const RewardsPage = lazy(() => loadLaunchRewards().then((m) => ({ default: m.RewardsPage })));
+const AboutPage = lazy(() => loadMisc().then((m) => ({ default: m.AboutPage })));
+const AdminPage = lazy(() => loadMisc().then((m) => ({ default: m.AdminPage })));
+const SettingsPage = lazy(() => loadMisc().then((m) => ({ default: m.SettingsPage })));
+const WalletPage = lazy(() => loadMisc().then((m) => ({ default: m.WalletPage })));
+const BannedPage = lazy(() => loadMisc().then((m) => ({ default: m.BannedPage })));
+const WarnedBanner = lazy(() => loadMisc().then((m) => ({ default: m.WarnedBanner })));
+const InfoPage = lazy(() => loadInfo().then((m) => ({ default: m.InfoPage })));
+const NftMintPage = lazy(() => loadNft().then((m) => ({ default: m.NftMintPage })));
+const ReferralPage = lazy(() => loadReferral().then((m) => ({ default: m.ReferralPage })));
+const PREFETCH: Partial<Record<Route, () => Promise<unknown>>> = {
+  pools: loadPoolsStake, stake: loadPoolsStake, launch: loadLaunchRewards,
+  rewards: loadLaunchRewards, wallet: loadMisc, about: loadMisc,
+  admin: loadMisc, settings: loadMisc, info: loadInfo, nft: loadNft,
+  referral: loadReferral,
+};
+const prefetch = (r: Route) => { void PREFETCH[r]?.(); };
 import { OfficialFooterLinks } from './components/OfficialLinks';
 import { Drawer, HamburgerButton } from './components/Drawer';
 
@@ -57,7 +80,7 @@ function Shell() {
           <nav className="topnav" aria-label="main">
             {nav.filter((n) => n.primary).map((n) => (
               <a key={n.route} href={`#/${n.route}`} className={route === n.route ? 'active' : ''}
-                onClick={(e) => { e.preventDefault(); go(n.route); }}>{t(n.key)}</a>
+                onMouseEnter={() => prefetch(n.route)} onTouchStart={() => prefetch(n.route)} onClick={(e) => { e.preventDefault(); go(n.route); }}>{t(n.key)}</a>
             ))}
           </nav>
           <div className="header-actions">
@@ -79,8 +102,9 @@ function Shell() {
           </div>
         </div>
       </header>
-      <WarnedBanner />
+      <Suspense fallback={null}><WarnedBanner /></Suspense>
       <main className="main">
+        <Suspense fallback={<div className="page-loading" aria-busy="true" />}>
         {banned && route !== 'about' && route !== 'info' && route !== 'nft' ? <BannedPage /> : <>
         {route === 'home' && <HomePage />}
         {route === 'trade' && <TradePage />}
@@ -96,6 +120,7 @@ function Shell() {
         {route === 'nft' && <NftMintPage />}
         {route === 'referral' && <ReferralPage />}
         </>}
+        </Suspense>
       </main>
       <footer className="footer">
         <div className="footer-in">
@@ -113,7 +138,7 @@ function Shell() {
       <nav className="tabbar" aria-label="mobile">
         {NAV.filter((n) => n.tab).map((n) => (
           <a key={n.route} href={`#/${n.route}`} className={route === n.route ? 'active' : ''}
-            onClick={(e) => { e.preventDefault(); go(n.route); }}>
+            onMouseEnter={() => prefetch(n.route)} onTouchStart={() => prefetch(n.route)} onClick={(e) => { e.preventDefault(); go(n.route); }}>
             <span className="ic" aria-hidden><NavIcon name={n.icon as NavIconName} /></span>{t(n.key)}
           </a>
         ))}

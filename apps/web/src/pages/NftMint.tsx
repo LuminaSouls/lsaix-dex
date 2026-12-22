@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { NFT_SOUL_IMAGE, OFFICIAL_LINKS } from '../config';
+import { OFFICIAL_LINKS } from '../config';
+import { NFT_SOUL_IMAGE } from '../assets/images';
 
 // Real collection artwork served from the official project domain; the bundled
 // soul image is only a fallback if a remote image fails to load.

@@ -8,19 +8,32 @@ import { erc20Abi, factoryAbi, pairAbi, routerAbi, faucetAbi } from '../abi';
 import { deadline } from '../utils/format';
 import { sanitizeSymbol, sanitizeText } from '../utils/security';
 
-export const publicClient = (chainId: ChainId) =>
-  createPublicClient({ chain: chainId === 1 ? mainnet : sepolia, transport: http(chainById(chainId).rpcUrl) });
+const clients = new Map<ChainId, ReturnType<typeof createPublicClient>>();
+// One cached client per chain, batched JSON-RPC + multicall + short cache:
+// parallel reads collapse into a single request.
+export const publicClient = (chainId: ChainId) => {
+  let cl = clients.get(chainId);
+  if (!cl) {
+    cl = createPublicClient({
+      chain: chainId === 1 ? mainnet : sepolia,
+      transport: http(chainById(chainId).rpcUrl, { batch: true }),
+      batch: { multicall: true }, cacheTime: 4_000,
+    });
+    clients.set(chainId, cl);
+  }
+  return cl;
+};
 
 export async function fetchBalances(chainId: ChainId, address: Address): Promise<Record<string, bigint>> {
   const client = publicClient(chainId);
-  const out: Record<string, bigint> = {};
-  for (const t of allTokens()) {
-    if (t.native) out[t.symbol] = await client.getBalance({ address });
-    else if (t.address && t.address !== ZERO && chainId === 11155111) {
-      out[t.symbol] = await client.readContract({ address: t.address, abi: erc20Abi, functionName: 'balanceOf', args: [address] });
-    } else out[t.symbol] = 0n;
-  }
-  return out;
+  const entries = await Promise.all(allTokens().map(async (t): Promise<[string, bigint]> => {
+    if (t.native) return [t.symbol, await client.getBalance({ address })];
+    if (t.address && t.address !== ZERO && chainId === 11155111) {
+      return [t.symbol, await client.readContract({ address: t.address, abi: erc20Abi, functionName: 'balanceOf', args: [address] })];
+    }
+    return [t.symbol, 0n];
+  }));
+  return Object.fromEntries(entries);
 }
 export interface OnChainPool { pair: Address; a: TokenSymbol; b: TokenSymbol; reserveA: bigint; reserveB: bigint; lpTotal: bigint; lpMine: bigint; }
 export async function fetchPools(address: Address | null): Promise<OnChainPool[]> {

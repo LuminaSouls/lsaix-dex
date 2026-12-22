@@ -177,7 +177,4 @@ export const DEFAULT_FEE_BPS = 250;
 export const MAX_FEE_BPS = 500;
 /* Brand/UI images are embedded data URIs (see ../assets/images) so they
  * render on static hosts even when binary asset files are not uploaded. */
-export {
-  LOGO_IMAGE, PROMO_IMAGE, PREVIEW_IMAGE, FIRST_DAY_BADGE_IMAGE_LOCAL,
-  NFT_SEASON0_IMAGE, NFT_SOUL_IMAGE, NFT_FIRST_DAY_IMAGE,
-} from '../assets/images';
+export { LOGO_IMAGE } from '../assets/logo';

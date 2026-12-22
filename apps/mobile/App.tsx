@@ -96,7 +96,7 @@ function Root() {
         onStateChange={syncRoute}
         theme={{ ...DarkTheme, colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg2, text: colors.text, border: colors.border, primary: colors.gold } }}>
         <Tab.Navigator initialRouteName="Trade" screenOptions={{
-          headerShown: false,
+          headerShown: false, freezeOnBlur: true, lazy: true,
           tabBarStyle: { backgroundColor: colors.bg2, borderTopColor: 'rgba(245,196,81,0.22)', height: 62 + insets.bottom, paddingTop: 6, paddingBottom: 8 + insets.bottom },
           tabBarActiveTintColor: colors.gold, tabBarInactiveTintColor: colors.muted,
           tabBarItemStyle: { paddingHorizontal: 2 },
