@@ -320,7 +320,7 @@ export { waitTx, erc20Abi };
  * Registration = 0-SOUL Transfer invitee -> referrer (claim record).
  * Owner approval awards both sides via existing awardPoints(reason). */
 import type { ReferralRecord } from './referral';
-import { referralReason } from './referral';
+import { referralReason, referrerFromCode, resolveShortReferralCode } from './referral';
 const TRANSFER_TOPIC = topicOf('Transfer(address,address,uint256)');
 function decodeReason(data: Hex): string {
   try {
@@ -346,6 +346,7 @@ export async function fetchReferrals(): Promise<ReferralRecord[]> {
     if (wordAt(l.data, 0) !== 0n) continue;
     const invitee = addrFromTopic(l.topics[1]); const referrer = addrFromTopic(l.topics[2]);
     if (!invitee || !referrer || invitee === referrer || seen.has(invitee)) continue;
+    if (referrer === CONTRACTS.points.toLowerCase()) continue; // short-code registry activation
     seen.add(invitee);
     const rp = awardMap.get(`${referrer}:${referralReason(invitee, 'referrer')}`) ?? 0;
     const ip = awardMap.get(`${invitee}:${referralReason(invitee, 'invitee')}`) ?? 0;
@@ -353,6 +354,33 @@ export async function fetchReferrals(): Promise<ReferralRecord[]> {
       status: rp > 0 && ip > 0 ? 'approved' : 'pending', referrerPoints: rp, inviteePoints: ip });
   }
   return out.reverse();
+}
+/** Short-code registry: referrers activate LS-XXXXXX once with a 0-SOUL
+ *  transfer to the points contract; senders are the candidate set. */
+export async function fetchReferralRegistry(): Promise<string[]> {
+  if (CONTRACTS.soul === ZERO || CONTRACTS.points === ZERO) return [];
+  const transfers = await getLogsChunked([CONTRACTS.soul], [TRANSFER_TOPIC]);
+  const sink = CONTRACTS.points.toLowerCase(); const out = new Set<string>();
+  for (const l of transfers) {
+    if (wordAt(l.data, 0) !== 0n) continue;
+    if (addrFromTopic(l.topics[2]) === sink) out.add(addrFromTopic(l.topics[1]));
+  }
+  return [...out];
+}
+export const registerReferralCodeOnChain = (account: LocalAccount): Promise<Hash> => {
+  need(CONTRACTS.soul, 'SOUL'); need(CONTRACTS.points, 'POINTS');
+  return write(account, CONTRACTS.soul, erc20Abi, 'transfer', [CONTRACTS.points, 0n]);
+};
+/** Resolve any referral code: legacy long / raw address offline, short
+ *  LS-XXXXXX against registry senders + known referrers. */
+export async function resolveReferrerCode(input: string): Promise<Address | null> {
+  const direct = referrerFromCode(input);
+  if (direct) return direct;
+  const [registry, records] = await Promise.all([
+    fetchReferralRegistry().catch(() => [] as string[]),
+    fetchReferrals().catch(() => [] as ReferralRecord[]),
+  ]);
+  return resolveShortReferralCode(input, [...registry, ...records.map((r) => r.referrer)]);
 }
 export async function claimReferralOnChain(account: LocalAccount, referrer: Address): Promise<Hash> {
   need(CONTRACTS.soul, 'SOUL');

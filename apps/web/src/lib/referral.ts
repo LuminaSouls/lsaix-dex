@@ -1,7 +1,13 @@
 import { keccak256, hexToBytes, bytesToHex, isAddress, type Address } from 'viem';
 
-/** Referral codes encode the referrer address (20 bytes) + 1 checksum byte
- *  in Crockford base32, so any client can resolve a code without a backend.
+/** Short referral code: LS-XXXXXX (6 Crockford base32 chars = 30 bits of
+ *  keccak256(address)). A 6-char code cannot encode a 20-byte address, so
+ *  resolution uses an on-chain registry: the referrer activates once with
+ *  a 0-SOUL transfer to the points contract (the registry sink; see
+ *  rewards/onchain fetchReferralRegistry), and clients match the code
+ *  against registered senders (+ referrers already in referral records).
+ *  Ambiguous matches (30-bit collision) are rejected; the legacy long
+ *  LSREF- code and a raw 0x address are still accepted as fallback.
  *  Live registration uses a 0-SOUL ERC20 transfer invitee -> referrer: the
  *  deployed points contract has no referral entrypoint, so the Transfer
  *  event is the on-chain claim record and the owner awards both sides via
@@ -14,6 +20,14 @@ export interface ReferralRecord {
 }
 export function referralCodeFor(address: string): string {
   if (!isAddress(address)) return '';
+  const h = hexToBytes(keccak256(hexToBytes(address as Address)));
+  let out = '';
+  for (let i = 0; i < 6; i++) out += ALPHABET[(h[i] ?? 0) & 31];
+  return `LS-${out}`;
+}
+/** Legacy long code (encodes the full address); kept for old links. */
+export function legacyReferralCodeFor(address: string): string {
+  if (!isAddress(address)) return '';
   const body = hexToBytes(address as Address);
   const check = hexToBytes(keccak256(body))[0] ?? 0;
   const bytes = new Uint8Array([...body, check]);
@@ -25,7 +39,31 @@ export function referralCodeFor(address: string): string {
   if (bits > 0) out += ALPHABET[(value << (5 - bits)) & 31];
   return `LSREF-${out.replace(/(.{4})/g, '$1-').replace(/-$/, '')}`;
 }
+/** Normalize a short LS-XXXXXX code, or null if not short-code shaped. */
+export function normalizeShortReferralCode(input: string): string | null {
+  const raw = (input ?? '').trim().toUpperCase().replace(/^LS-?/, '').replace(/[^0-9A-Z]/g, '')
+    .replace(/O/g, '0').replace(/[IL]/g, '1');
+  if (raw.length !== 6 || [...raw].some((c) => !ALPHABET.includes(c))) return null;
+  return `LS-${raw}`;
+}
+/** Resolve a short code against candidate addresses (registry senders).
+ *  Returns the unique match, or null when none/ambiguous. */
+export function resolveShortReferralCode(input: string, candidates: string[]): Address | null {
+  const code = normalizeShortReferralCode(input);
+  if (!code) return null;
+  const matches = [...new Set(candidates.map((a) => a.toLowerCase()))]
+    .filter((a) => referralCodeFor(a) === code);
+  return matches.length === 1 ? (matches[0] as Address) : null;
+}
+export const shortReferralCodeMatches = (input: string, candidates: string[]): number => {
+  const code = normalizeShortReferralCode(input);
+  if (!code) return 0;
+  return [...new Set(candidates.map((a) => a.toLowerCase()))]
+    .filter((a) => referralCodeFor(a) === code).length;
+};
 export function referrerFromCode(input: string): Address | null {
+  const trimmed = (input ?? '').trim();
+  if (isAddress(trimmed)) return trimmed as Address;
   const raw = (input ?? '').trim().toUpperCase().replace(/^LSREF-?/, '').replace(/[^0-9A-Z]/g, '')
     .replace(/O/g, '0').replace(/[IL]/g, '1');
   if (raw.length !== 34) return null;
@@ -69,4 +107,38 @@ export function findReferralBadge<T extends { name: string; description: string 
 ): T | undefined {
   return badges.find((b) => b.description.includes(referralBadgeMarker(threshold))
     || b.name.startsWith(`Referral ${threshold} `) || b.name === `Referral ${threshold}`);
+}
+
+/** Daily check-in NFT badges: First Day (condition 7 FirstCheckIn) +
+ *  Week 1..12 (condition 1 StreakDays, threshold 7/14/.../84). The
+ *  deployed LuminaBadges contract checks DailyCheckIn.currentStreak
+ *  natively, so NO admin whitelist/approval is needed: mint is locked
+ *  until the live streak reaches the tier, and missing a day resets the
+ *  streak (eligibility must be rebuilt). Soulbound ERC1155. */
+export interface CheckinBadgeTier {
+  week: number; threshold: number; conditionType: 7 | 1; nftId: number | null; image: string;
+}
+const CHECKIN_NFT_IDS = [7, 15, 42, 99, 333, 512, 1203, 1500, 2048, 3001, 5000, 3];
+export const CHECKIN_BADGE_TIERS: CheckinBadgeTier[] = [
+  { week: 0, threshold: 1, conditionType: 7, nftId: null,
+    image: 'https://luminasouls.xyz/badges/first-day.webp' },
+  ...CHECKIN_NFT_IDS.map((nftId, i) => ({
+    week: i + 1, threshold: (i + 1) * 7, conditionType: 1 as const, nftId,
+    image: `https://luminasouls.xyz/nft/${nftId}.webp`,
+  })),
+];
+export const checkinBadgeName = (week: number): string =>
+  week === 0 ? 'First Day / اليوم الأول' : `Week ${week} / شارة أسبوع ${week}`;
+export const checkinBadgeMarker = (week: number): string =>
+  week === 0 ? '[checkin:first-day]' : `[checkin:week${week}]`;
+export const checkinBadgeDescription = (week: number): string => week === 0
+  ? '[checkin:first-day] Minted for your first daily check-in on LuminaSouls DEX (Sepolia testnet). / تُسك عند أول تسجيل يومي في LuminaSouls DEX.'
+  : `${checkinBadgeMarker(week)} Minted for a ${week * 7}-day daily check-in streak (Week ${week}) on LuminaSouls DEX (Sepolia testnet). / تُسك عند سلسلة تسجيل يومي ${week * 7} يومًا متصلة (أسبوع ${week}).`;
+export function findCheckinBadge<T extends { name: string; description: string; conditionType?: number; threshold?: bigint }>(
+  badges: T[], week: number,
+): T | undefined {
+  return badges.find((b) => b.description.includes(checkinBadgeMarker(week))
+    || (week === 0 && (b.conditionType === 7 || b.name.startsWith('First Day')))
+    || (week > 0 && b.conditionType === 1 && b.threshold === BigInt(week * 7)
+      && (b.name.startsWith(`Week ${week} `) || b.name === `Week ${week}`)));
 }

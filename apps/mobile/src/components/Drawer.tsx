@@ -7,7 +7,6 @@ import { colors } from '../theme';
 import { shortAddr } from '../utils/format';
 import { LanguagePicker, TestnetBadge } from './ui';
 import type { InfoSection } from '../content/info';
-import { OfficialLinksList } from './OfficialLinks';
 
 const logoImg = require('../../assets/logo.webp');
 
@@ -253,13 +252,6 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
               })}
             </View>
           ))}
-          <View style={{ gap: 2 }}>
-            <Text style={{
-              color: colors.violet, fontSize: 12, fontWeight: '800', marginTop: 10, marginBottom: 4,
-              textAlign: rtl ? 'right' : 'left',
-            }}>{t.officialLinks}</Text>
-            <OfficialLinksList onOpen={() => close()} />
-          </View>
         </ScrollView>
       </Animated.View>
     </Modal>

@@ -100,6 +100,7 @@ interface Ctx {
   doSubmitSocial: (handle: string) => Promise<void>;
   doRedeemCode: (code: string) => Promise<void>;
   doClaimReferral: (referrer: Address) => Promise<void>;
+  doRegisterReferralCode: () => Promise<void>;
   doApproveReferral: (rec: import('../chain/referral').ReferralRecord) => Promise<void>;
   /* admin */
   doCreateCode: (code: string, points: number, maxUsers: number, expiryDays: number) => Promise<string>;
@@ -603,6 +604,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (me && referrer.toLowerCase() === me.toLowerCase()) throw new Error('REFERRAL_SELF');
       if (demoMode) await demoAction('referral', referrer.slice(0, 10), (s) => demoClaimReferral(s, me ?? '', referrer).state);
       else { requireTrading(); await runTx('referral', referrer.slice(0, 10), async () => R.claimReferralOnChain(requireAccount(), referrer)); }
+    },
+    doRegisterReferralCode: async () => {
+      if (demoMode) { await logActivity('referralCode', 'demo', true); return; }
+      requireTrading();
+      await runTx('referralCode', 'LS', async () => R.registerReferralCodeOnChain(requireAccount()));
     },
     doApproveReferral: async (rec) => {
       requireAdmin();

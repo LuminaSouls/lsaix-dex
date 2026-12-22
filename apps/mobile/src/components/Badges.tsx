@@ -15,7 +15,7 @@ import {
 } from '../chain/badges';
 import { demoBadgeEligible, demoBadgeProgress } from '../chain/demo';
 import type { Dict } from '../i18n';
-import { ReferralBadges } from './Referral';
+import { CheckinBadges, ReferralBadges } from './Referral';
 
 const firstDayImg = require('../../assets/badge-first-day.webp');
 
@@ -219,6 +219,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
           </Card>
         );
       })}
+      <CheckinBadges streak={stats.streak} totalCheckIns={stats.totalCheckIns} />
       <ReferralBadges />
     </Card>
   );

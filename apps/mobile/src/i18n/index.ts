@@ -122,7 +122,7 @@ export const isRTL = (lang: Lang) => lang === 'ar';
 
 /* ---- Stake / Rewards / Check-in / Admin / About strings ---- */
 const extraAr = {
-  trade: 'تداول', stake: 'ستيك', rewards: 'المكافآت', more: 'المزيد', admin: 'الإدارة', aboutUs: 'من نحن',
+  trade: 'تداول', stake: 'ستيك', rewards: 'التسجيل اليومي', more: 'المزيد', admin: 'الإدارة', aboutUs: 'من نحن',
   loginTitle: 'تسجيل الدخول بجوجل', loginNote: 'سجّل بجوجل وهننشئ لك محفظة اختبار جديدة تلقائيًا على جهازك. من غير PIN ومن غير عبارات سرية عند الدخول.',
   testnetBadge: 'Sepolia Testnet · شبكة اختبار — أموال تجريبية بلا قيمة حقيقية',
   okxNote: 'الدخول بجوجل فقط ومحفظتك بتتنشأ تلقائيًا؛ التوقيع من محفظتك داخل التطبيق بعد فورم التأكيد.',
@@ -180,7 +180,7 @@ const extraAr = {
   settingsNetworkLangSecurity: 'الشبكة / اللغة / الأمان',
 };
 const extraEn: typeof extraAr = {
-  trade: 'Trade', stake: 'Stake', rewards: 'Rewards', more: 'More', admin: 'Admin', aboutUs: 'About us',
+  trade: 'Trade', stake: 'Stake', rewards: 'Daily Check-in', more: 'More', admin: 'Admin', aboutUs: 'About us',
   loginTitle: 'Sign in with Google', loginNote: 'Sign in with Google and a new test wallet is created for you automatically on this device. No PIN, no seed phrase at login.',
   testnetBadge: 'Sepolia Testnet · شبكة اختبار — أموال تجريبية بلا قيمة حقيقية',
   okxNote: 'Google sign-in only and your wallet is created automatically; signing uses your in-app wallet after the confirmation form.',
@@ -510,7 +510,7 @@ const badgesAr = {
   badgeDemoNote: "وضع تجريبي: الشارات والمطالبات محاكاة محلية موسومة، وليست ملكية حقيقية على السلسلة.",
   badgeNoBadges: "لا توجد شارات بعد.",
   badgeGoGallery: "عرض شاراتي",
-  badgeWalletNote: "شارات إنجازك الروحية تظهر في معرض الشارات بقسم المكافآت.",
+  badgeWalletNote: "شارات إنجازك الروحية تظهر في معرض الشارات بقسم التسجيل اليومي.",
   badgeThresholdHintPoints: "بالنقاط",
   badgeThresholdHintDays: "بالأيام",
   badgeThresholdHintVolume: "بـ tUSDC (وحدات بشرية)",
@@ -601,7 +601,7 @@ const badgesEn: typeof badgesAr = {
   badgeDemoNote: "Demo mode: badges and claims are a labeled local simulation, not real on-chain ownership.",
   badgeNoBadges: "No badges yet.",
   badgeGoGallery: "View my badges",
-  badgeWalletNote: "Your soulbound achievement badges live in the Badges gallery in Rewards.",
+  badgeWalletNote: "Your soulbound achievement badges live in the Badges gallery in Daily Check-in.",
   badgeThresholdHintPoints: "in points",
   badgeThresholdHintDays: "in days",
   badgeThresholdHintVolume: "in tUSDC (human units)",

@@ -3,7 +3,6 @@ import { useApp, type Route } from '../state/AppContext';
 import { DemoBadge, LanguageSelect, TestnetBadge } from './ui';
 import { shortAddr } from '../lib/format';
 import type { InfoSection } from '../content/info';
-import { OfficialLinksList } from './OfficialLinks';
 
 interface DrawerItem {
   key: string; icon: string; label: string; route: Route | '';
@@ -153,8 +152,6 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
             </div>
           ))}
         </nav>
-        <div className="drawer-group">{t('officialLinks')}</div>
-        <OfficialLinksList onOpen={onClose} />
       </aside>
     </>
   );

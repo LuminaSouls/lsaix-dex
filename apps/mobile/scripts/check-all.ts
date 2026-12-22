@@ -4,7 +4,7 @@
  * Exercises the same pure functions the app screens call, in admin mode
  * (simulated Google session with the admin email) and as a normal user.
  */
-import { referralCodeFor, referrerFromCode } from '../src/chain/referral';
+import { legacyReferralCodeFor, normalizeShortReferralCode, referralCodeFor, referrerFromCode, resolveShortReferralCode, shortReferralCodeMatches, CHECKIN_BADGE_TIERS, REFERRAL_BADGE_TIERS } from '../src/chain/referral';
 import {
   seedDemo, demoQuote, demoSwap, demoAddLiquidity, demoRemoveLiquidity,
   demoFaucet, demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints,
@@ -292,11 +292,22 @@ check('leaderboard rank + deterministic random draw + CSV export', () => {
   assert(csv.includes(ranked[0]!.address));
 });
 
-check('referral code roundtrip + checksum + self/duplicate rejection', () => {
+check('short referral code LS-XXXXXX + legacy decode + registry resolve + self/duplicate rejection', () => {
   const referrer = '0x1111111111111111111111111111111111111111';
   const code = referralCodeFor(referrer);
-  assert(referrerFromCode(code)?.toLowerCase() === referrer);
-  assert(referrerFromCode(code.slice(0, -1) + (code.endsWith('0') ? '1' : '0')) === null);
+  assert(/^LS-[0-9A-Z]{6}$/.test(code), `short code shape: ${code}`);
+  assert(referralCodeFor(referrer) === code, 'deterministic');
+  assert(normalizeShortReferralCode(code.toLowerCase()) === code);
+  assert(resolveShortReferralCode(code, [referrer])?.toLowerCase() === referrer);
+  assert(resolveShortReferralCode(code, []) === null, 'unregistered short code does not resolve');
+  assert(shortReferralCodeMatches(code, [referrer, referrer]) === 1);
+  const legacy = legacyReferralCodeFor(referrer);
+  assert(referrerFromCode(legacy)?.toLowerCase() === referrer, 'legacy long code still decodes');
+  assert(referrerFromCode(legacy.slice(0, -1) + (legacy.endsWith('0') ? '1' : '0')) === null);
+  assert(referrerFromCode(referrer)?.toLowerCase() === referrer, 'raw address fallback');
+  assert(JSON.stringify(REFERRAL_BADGE_TIERS.map((t) => t.threshold)) === '[10,50,100,500]');
+  assert(CHECKIN_BADGE_TIERS.length === 13);
+  assert(JSON.stringify(CHECKIN_BADGE_TIERS.map((t) => t.threshold)) === '[1,7,14,21,28,35,42,49,56,63,70,77,84]');
   let selfThrew = false;
   try { demoClaimReferral(s, referrer, referrer); } catch { selfThrew = true; }
   assert(selfThrew);

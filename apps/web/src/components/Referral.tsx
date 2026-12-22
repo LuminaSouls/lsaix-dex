@@ -6,7 +6,7 @@ import { Empty, ErrorBox, Loading } from './ui';
 import { shortAddr } from '../lib/format';
 import {
   REFERRAL_BADGE_TIERS, findReferralBadge, referralBadgeDescription, referralBadgeName,
-  referralCodeFor, referralLinkFor, referrerFromCode, type ReferralRecord,
+  CHECKIN_BADGE_TIERS, checkinBadgeName, findCheckinBadge, normalizeShortReferralCode, referralCodeFor, referralLinkFor, referrerFromCode, type ReferralRecord,
 } from '../lib/referral';
 import {
   claimBadgeOnchain, createBadgeOnchain, demoBadgeView, fetchBadges,
@@ -14,7 +14,7 @@ import {
 } from '../lib/badges';
 import { badgesDeployed } from '../config';
 import { demoBadgeEligible, demoClaimBadge, demoCreateBadge, demoSetBadgeWhitelist } from '../lib/demo';
-import { approveReferralOnchain, claimReferralOnchain, readReferrals } from '../lib/onchain';
+import { approveReferralOnchain, claimReferralOnchain, readReferralRegistry, readReferrals, registerReferralCodeOnchain, resolveReferrerCode } from '../lib/onchain';
 import { demoClaimReferral, demoSetReferralPoints } from '../lib/demo';
 import { loadSettings, saveSettings } from '../lib/settings';
 
@@ -33,11 +33,11 @@ const STR = {
     pointsIssued: 'نقاط إحالات مُنحت', approve: 'اعتماد ومنح النقاط', referrer: 'المُحيل', invitee: 'المدعو',
     refPts: 'نقاط المُحيل', invPts: 'نقاط المدعو', savePts: 'حفظ إعدادات النقاط', refresh: 'تحديث',
     loadErr: 'تعذر تحميل الإحالات من السلسلة', empty: 'لا توجد إحالات مسجلة بعد',
-    badgeTitle: 'شارات الإحالات NFT', badgeDesc: 'عند 10 و50 و100 و500 إحالة معتمدة تسك شارة NFT (ERC1155) بصورة من المجموعة.',
+    checkinBadgeTitle: 'شارات التسجيل اليومي NFT', checkinBadgeDesc: 'شارة اليوم الأول + شارة كل أسبوع لمدة 12 أسبوعًا: لازم تسجل كل يوم، والسلسلة المتصلة هي الشرط (7/14/…/84 يوم). لو فوتّ يوم السلسلة بترجع من الأول.', checkinStreak: 'سلسلتك الحالية', checkinDay: 'يوم', checkinFirstDay: 'أول تسجيل يومي', badgeTitle: 'شارات الإحالات NFT', badgeDesc: 'عند 10 و50 و100 و500 إحالة معتمدة تسك شارة NFT (ERC1155) بصورة من المجموعة.',
     badgeProgress: 'إحالات معتمدة', badgeMint: 'سك الشارة NFT', badgeOwned: 'مسكوكة ✓',
     badgeWaitAdmin: 'وصلت للعدد — بانتظار اعتماد الأدمن عشان تقدر تسك',
     badgeNotCreated: 'الشارة لسه ما اتنشأتش من الأدمن', badgePrice: 'سعر السك',
-    badgeFree: 'مجاني', badgeAdminTitle: 'شارات الإحالات (أدمن)',
+    badgeFree: 'مجاني', badgeLocked: '🔒 مقفولة — أكمل الإحالات عشان تفتح', badgeRemaining: 'باقي', badgeSoulbound: 'Soulbound: مرتبطة بمحفظتك ولا يمكن نقلها أو بيعها أبدًا', codeActivate: 'فعّل كودك القصير (معاملة واحدة)', codeActive: '✓ كودك القصير مفعّل', codeActivating: 'جارٍ التفعيل…', badgeAdminTitle: 'شارات الإحالات (أدمن)',
     badgeCreate: 'إنشاء شارة', badgeWhitelist: 'اعتماد المستحقين للسك', badgeEligible: 'مستحقون',
     badgeNote: 'عقد الشارات الحالي لا يعرف عدد الإحالات، فالشارة ManualWhitelist: الأدمن ينشئها ويعتمد المستحقين، والمستخدم يسكّها بنفسه بمعاملة Sepolia.',
     settingsNote: 'الإعدادات محفوظة على هذا الجهاز وتُستخدم عند الاعتماد من هنا؛ المنح نفسه على السلسلة.',
@@ -56,11 +56,11 @@ const STR = {
     pointsIssued: 'Referral points issued', approve: 'Approve & award points', referrer: 'Referrer', invitee: 'Invitee',
     refPts: 'Referrer points', invPts: 'Invitee points', savePts: 'Save points settings', refresh: 'Refresh',
     loadErr: 'Could not load referrals from chain', empty: 'No referrals registered yet',
-    badgeTitle: 'Referral NFT badges', badgeDesc: 'At 10, 50, 100 and 500 approved referrals you mint an NFT badge (ERC1155) with collection artwork.',
+    checkinBadgeTitle: 'Daily check-in NFT badges', checkinBadgeDesc: 'First Day badge + a badge every week for 12 weeks: check in every day — the live streak is the condition (7/14/…/84 days). Missing a day resets the streak.', checkinStreak: 'Your current streak', checkinDay: 'days', checkinFirstDay: 'first daily check-in', badgeTitle: 'Referral NFT badges', badgeDesc: 'At 10, 50, 100 and 500 approved referrals you mint an NFT badge (ERC1155) with collection artwork.',
     badgeProgress: 'approved referrals', badgeMint: 'Mint NFT badge', badgeOwned: 'Minted ✓',
     badgeWaitAdmin: 'Tier reached — waiting for admin approval to mint',
     badgeNotCreated: 'Badge not created by admin yet', badgePrice: 'Mint price',
-    badgeFree: 'Free', badgeAdminTitle: 'Referral badges (admin)',
+    badgeFree: 'Free', badgeLocked: '🔒 Locked — complete the referrals to unlock', badgeRemaining: 'remaining', badgeSoulbound: 'Soulbound: tied to your wallet, can never be transferred or sold', codeActivate: 'Activate your short code (one transaction)', codeActive: '✓ Your short code is active', codeActivating: 'Activating…', badgeAdminTitle: 'Referral badges (admin)',
     badgeCreate: 'Create badge', badgeWhitelist: 'Approve eligible to mint', badgeEligible: 'eligible',
     badgeNote: 'The deployed badges contract cannot count referrals, so badges are ManualWhitelist: admin creates them and approves eligible referrers; the user mints with a Sepolia transaction.',
     settingsNote: 'Settings are saved on this device and used when approving from here; the award itself is on-chain.',
@@ -97,6 +97,27 @@ export function ReferralCard() {
     } catch { return ''; }
   });
   const [msg, setMsg] = useState<string | null>(null);
+  const [codeActive, setCodeActive] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!deployed || !address) { setCodeActive(!deployed ? true : null); return; }
+    readReferralRegistry()
+      .then((reg) => setCodeActive(reg.includes(address.toLowerCase())))
+      .catch(() => setCodeActive(null));
+  }, [deployed, address]);
+  const activateCode = () => {
+    tx.confirm({
+      title: L.codeActivate, rows: [[L.myCode, code]],
+      platformFeeSoul: null,
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      action: async () => {
+        if (!deployed) { setCodeActive(true); return; }
+        const h = await registerReferralCodeOnchain();
+        addTx(L.codeActivate, h); toast(t('txSent'), 'ok');
+        return h;
+      },
+      after: () => setCodeActive(true),
+    });
+  };
   useEffect(() => {
     const q = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
     const ref = q.get('ref');
@@ -121,9 +142,12 @@ export function ReferralCard() {
     if (navigator.share) { try { await navigator.share({ title: 'LuminaSouls DEX', text, url: link }); return; } catch { /* fall through */ } }
     copy(text);
   };
-  const claim = () => {
+  const claim = async () => {
     setMsg(null);
-    const referrer = referrerFromCode(input);
+    const referrer = !deployed
+      ? (referrerFromCode(input)
+        ?? (normalizeShortReferralCode(input) === code && address ? address : null))
+      : await resolveReferrerCode(input).catch(() => null);
     if (!referrer) { setMsg(L.invalid); return; }
     if (me && referrer.toLowerCase() === me) { setMsg(L.self); return; }
     if (myClaim || demoBound) { setMsg(L.already); return; }
@@ -158,7 +182,12 @@ export function ReferralCard() {
       <div className="kv"><span className="k">{L.theyGet}</span><span className="v num" style={{ color: 'var(--gold)' }}>+{invPts}</span></div>
       {!address && <div className="notice info">{L.signIn}</div>}
       <label className="field"><span>{L.myCode}</span>
-        <input className="input mono" dir="ltr" readOnly value={code || '—'} onFocus={(e) => e.target.select()} /></label>
+        <input className="input mono" dir="ltr" readOnly value={code || '—'} onFocus={(e) => e.target.select()}
+          style={{ fontSize: 26, fontWeight: 900, letterSpacing: 2, color: 'var(--gold)' }} /></label>
+      {codeActive === true
+        ? <div className="notice ok">{L.codeActive}</div>
+        : codeActive === false && (
+          <button className="btn primary" disabled={!code} onClick={activateCode}>{L.codeActivate}</button>)}
       <label className="field"><span>{L.myLink}</span>
         <input className="input mono" dir="ltr" readOnly value={link || '—'} onFocus={(e) => e.target.select()} /></label>
       <div className="row wrap">
@@ -173,7 +202,7 @@ export function ReferralCard() {
           <div className="row wrap">
             <input className="input grow mono" dir="ltr" maxLength={80} placeholder={L.enter}
               value={input} onChange={(e) => { setInput(e.target.value.toUpperCase()); setMsg(null); }} />
-            <button className="btn primary" disabled={!input.trim()} onClick={claim}>{L.claim}</button>
+            <button className="btn primary" disabled={!input.trim()} onClick={() => void claim()}>{L.claim}</button>
           </div>
           {msg && <div className="notice danger">{msg}</div>}
         </>
@@ -319,6 +348,7 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
   const approvedCount = given ?? records.filter(
     (r) => r.referrer === me && r.status === 'approved').length;
   const mint = (threshold: number, b: BadgeView) => {
+    if (approvedCount < threshold) return; // locked until tier completed
     tx.confirm({
       title: `${L.badgeMint} — ${threshold}`,
       rows: [[L.badgeProgress, `${approvedCount} / ${threshold}`],
@@ -352,10 +382,15 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
             && (b.canClaim === true || b.eligible === true || b.whitelisted === true);
           return (
             <div key={tier.threshold} className="list-item" style={{ alignItems: 'flex-start' }}>
-              <img src={b?.imageURI || tier.image} alt={`Lumina Souls #${tier.nftId}`}
-                width={64} height={64} loading="lazy"
-                style={{ borderRadius: 12, objectFit: 'cover' }}
-                onError={(e) => { e.currentTarget.src = tier.image; }} />
+              <span style={{ position: 'relative', display: 'inline-block' }}>
+                <img src={b?.imageURI || tier.image} alt={`Lumina Souls #${tier.nftId}`}
+                  width={144} height={144} loading="lazy"
+                  style={{ borderRadius: 16, objectFit: 'cover', maxWidth: '100%',
+                    opacity: reached || b?.owned ? 1 : 0.45, filter: reached || b?.owned ? 'none' : 'grayscale(0.6)' }}
+                  onError={(e) => { e.currentTarget.src = tier.image; }} />
+                {!reached && !b?.owned && (
+                  <span style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 26 }}>🔒</span>)}
+              </span>
               <span className="grow small">
                 <b>{referralBadgeName(tier.threshold)} · NFT #{tier.nftId}</b><br />
                 {L.badgeProgress}: <span className="num">{Math.min(approvedCount, tier.threshold)} / {tier.threshold}</span>
@@ -363,12 +398,21 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
                   background: 'var(--card2, #241543)', overflow: 'hidden' }}>
                   <span style={{ display: 'block', width: `${pct}%`, height: '100%', background: 'var(--gold)' }} />
                 </span>
+                <span className="xs muted" style={{ display: 'block' }}>{L.badgeSoulbound}</span>
                 {b?.owned ? <b style={{ color: 'var(--gold)' }}>{L.badgeOwned}</b>
-                  : mintable ? (
+                  : !reached ? (
+                    <>
+                      <b style={{ display: 'block' }}>{L.badgeLocked}</b>
+                      <span className="xs muted" style={{ display: 'block' }}>
+                        {L.badgeRemaining}: <span className="num">{tier.threshold - approvedCount}</span>
+                        {' '}· <span className="num">{approvedCount} / {tier.threshold}</span>
+                      </span>
+                      <button className="btn sm primary" disabled>🔒 {L.badgeMint}</button>
+                    </>
+                  ) : mintable ? (
                     <button className="btn sm primary" onClick={() => mint(tier.threshold, b)}>{L.badgeMint}</button>
                   ) : (
-                    <span className="xs muted">{!b ? L.badgeNotCreated
-                      : reached ? L.badgeWaitAdmin : `${approvedCount} / ${tier.threshold}`}</span>
+                    <span className="xs muted">{!b ? L.badgeNotCreated : L.badgeWaitAdmin}</span>
                   )}
               </span>
             </div>
@@ -446,6 +490,99 @@ export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
                 <button className="btn sm" disabled={!eligible.length}
                   onClick={() => whitelist(tier.threshold, b, eligible)}>{L.badgeWhitelist}</button>
               )}
+            </div>
+          );
+        })}
+      </div>
+      {tx.element}
+    </div>
+  );
+}
+
+/** Daily check-in NFT badges: First Day + Week 1..12 (streak 7..84).
+ *  Contract checks the live streak natively — no admin approval needed.
+ *  Locked (big artwork + lock + remaining) until the streak completes. */
+export function CheckinBadges({ streak, totalCheckIns }: { streak: number; totalCheckIns: number }) {
+  const app = useApp();
+  const { t, lang, deployed, demo, setDemo, toast, addTx } = app;
+  const L = lang === 'ar' ? STR.ar : STR.en;
+  const tx = useTxConfirm();
+  const { badges, load } = useChainBadges();
+  const progressOf = (week: number, threshold: number) =>
+    week === 0 ? Math.min(totalCheckIns, 1) : Math.min(streak, threshold);
+  const mint = (week: number, threshold: number, b: BadgeView) => {
+    if (progressOf(week, threshold) < threshold) return; // locked
+    tx.confirm({
+      title: `${L.badgeMint} — ${checkinBadgeName(week)}`,
+      rows: [[L.checkinStreak, `${streak} / ${threshold}`],
+        [L.badgePrice, badgePriceText(b.claimPriceWei, L.badgeFree)]],
+      platformFeeSoul: null,
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      total: badgePriceText(b.claimPriceWei, L.badgeFree),
+      action: async () => {
+        if (!deployed) {
+          setDemo(demoClaimBadge(demo, b.id, app.address));
+          addTx(`${L.badgeMint}: ${checkinBadgeName(week)} (${t('demoBadge')})`);
+          return;
+        }
+        const h = await claimBadgeOnchain(b.id, b.claimPriceWei);
+        addTx(`${L.badgeMint}: ${checkinBadgeName(week)}`, h); toast(t('txSent'), 'ok');
+        return h;
+      },
+      after: () => void load(),
+    });
+  };
+  return (
+    <div>
+      <h3>⬟ {L.checkinBadgeTitle}</h3>
+      <p className="small muted">{L.checkinBadgeDesc}</p>
+      <div className="kv"><span className="k">{L.checkinStreak}</span>
+        <span className="v num" style={{ color: 'var(--gold)' }}>{streak} {L.checkinDay}</span></div>
+      <div className="grid cols-2">
+        {CHECKIN_BADGE_TIERS.map((tier) => {
+          const b = findCheckinBadge(badges, tier.week);
+          const prog = progressOf(tier.week, tier.threshold);
+          const reached = prog >= tier.threshold;
+          const pct = Math.min(100, (prog / tier.threshold) * 100);
+          const mintable = !!b && !b.owned && reached && b.active
+            && (b.canClaim === true || b.eligible === true);
+          return (
+            <div key={tier.week} className="list-item" style={{ alignItems: 'flex-start' }}>
+              <span style={{ position: 'relative', display: 'inline-block' }}>
+                <img src={b?.imageURI || tier.image}
+                  alt={tier.nftId ? `Lumina Souls #${tier.nftId}` : 'First Day'}
+                  width={144} height={144} loading="lazy"
+                  style={{ borderRadius: 16, objectFit: 'cover', maxWidth: '100%',
+                    opacity: reached || b?.owned ? 1 : 0.45,
+                    filter: reached || b?.owned ? 'none' : 'grayscale(0.6)' }}
+                  onError={(e) => { e.currentTarget.src = tier.image; }} />
+                {!reached && !b?.owned && (
+                  <span style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 26 }}>🔒</span>)}
+              </span>
+              <span className="grow small">
+                <b>{checkinBadgeName(tier.week)}{tier.nftId ? ` · NFT #${tier.nftId}` : ''}</b><br />
+                {tier.week === 0 ? L.checkinFirstDay : `${tier.threshold} ${L.checkinDay}`}:
+                {' '}<span className="num">{prog} / {tier.threshold}</span>
+                <span style={{ display: 'block', height: 8, borderRadius: 999, margin: '6px 0',
+                  background: 'var(--card2, #241543)', overflow: 'hidden' }}>
+                  <span style={{ display: 'block', width: `${pct}%`, height: '100%', background: 'var(--gold)' }} />
+                </span>
+                <span className="xs muted" style={{ display: 'block' }}>{L.badgeSoulbound}</span>
+                {b?.owned ? <b style={{ color: 'var(--gold)' }}>{L.badgeOwned}</b>
+                  : !reached ? (
+                    <>
+                      <b style={{ display: 'block' }}>{L.badgeLocked}</b>
+                      <span className="xs muted" style={{ display: 'block' }}>
+                        {L.badgeRemaining}: <span className="num">{tier.threshold - prog}</span> {L.checkinDay}
+                      </span>
+                      <button className="btn sm primary" disabled>🔒 {L.badgeMint}</button>
+                    </>
+                  ) : mintable ? (
+                    <button className="btn sm primary" onClick={() => mint(tier.week, tier.threshold, b)}>{L.badgeMint}</button>
+                  ) : (
+                    <span className="xs muted">{!b ? L.badgeNotCreated : L.badgeWaitAdmin}</span>
+                  )}
+              </span>
             </div>
           );
         })}

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LuminaSouls DEX — إعداد شارات الإحالات والتسجيل اليومي NFT (Sepolia)</title>
+<style>
+  :root{color-scheme:dark}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#14092e;color:#f5eedd}
+  main{max-width:860px;margin:0 auto;padding:24px 16px 64px}
+  h1{color:#f5c451;font-size:26px;margin:8px 0}
+  .card{background:#1e0f45;border:1px solid #4a2d8f;border-radius:16px;padding:16px;margin:14px 0}
+  .gold{color:#f5c451}.muted{color:#b9a8d9}.small{font-size:13px}
+  button{background:#f5c451;color:#241543;border:0;border-radius:12px;padding:12px 18px;font-weight:900;font-size:16px;cursor:pointer}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:transparent;color:#f5c451;border:1px solid #f5c451}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+  .badge{background:#170b38;border:1px solid #4a2d8f;border-radius:14px;padding:12px;text-align:center}
+  .badge img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px}
+  .mono{font-family:ui-monospace,monospace;direction:ltr;unicode-bidi:embed;word-break:break-all}
+  a{color:#7ac7ff}
+  .warn{border-color:#f5c451;background:#2a1a05}
+  .ok{color:#4fd8b0}.err{color:#ff7a7a}
+  #log{white-space:pre-wrap;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <h1>⬟ إعداد شارات الإحالات والتسجيل اليومي NFT — LuminaSouls DEX</h1>
+  <p class="muted">صفحة رسمية لإنشاء شارات الإحالات الأربع (10 / 50 / 100 / 500 إحالة معتمدة)
+  وشارات التسجيل اليومي: اليوم الأول + أسبوع 1..12 بسلسلة متصلة (7/14/…/84 يوم)
+  على عقد الشارات المنشور على <b>Ethereum Sepolia</b>، بتوقيع محفظة المشروع نفسها.
+  الصفحة لا تطلب أبدًا كلمات استرداد أو مفتاحًا خاصًا؛ كل معاملة تُوقَّع من محفظتك.</p>
+
+  <div class="card">
+    <div>عقد الشارات (LuminaBadges):<br>
+      <span class="mono">0xafd9feb6122ea93f0c730867db80a571e21f75b4</span>
+      (<a target="_blank" rel="noopener" href="https://sepolia.etherscan.io/address/0xafd9feb6122ea93f0c730867db80a571e21f75b4">Etherscan Sepolia</a>)
+    </div>
+    <div style="margin-top:8px">محفظة المشروع (مالك العقد):<br>
+      <span class="mono">0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6</span>
+    </div>
+    <p class="small gold">🔒 الشارات Soulbound: مرتبطة بمحفظة من يسكّها ولا يمكن نقلها أو بيعها أبدًا —
+    عقد ERC1155 يرفض أي تحويل (safeTransferFrom) أو موافقة (setApprovalForAll) دائمًا.</p>
+  </div>
+
+  <div class="card">
+    <button id="connect">توصيل المحفظة</button>
+    <span id="account" class="mono small"></span>
+    <div id="status" class="small muted" style="margin-top:8px">افتح الصفحة من متصفح محفظة المشروع (MetaMask / OKX) على Sepolia.</div>
+  </div>
+
+  <div class="grid" id="badges"></div>
+
+  <div class="card">
+    <button id="create" disabled>إنشاء الشارات الناقصة (معاملة لكل شارة)</button>
+    <button id="refresh" class="ghost">تحديث الحالة</button>
+    <p class="small muted">شارات الإحالات: سكّ مجاني، شرط ManualWhitelist — بعد الإنشاء يعتمد الأدمن
+    المستحقين (whitelist) من صفحة الأدمن بعد بلوغهم عدد الإحالات المعتمدة.
+    شارات التسجيل اليومي: العقد يتحقق من السلسلة المتصلة بنفسه (StreakDays/FirstCheckIn)
+    فلا تحتاج اعتماد أدمن؛ اليوم الأول بسعر 0.001 Sepolia ETH (كما نُشرت)، والأسابيع مجانية.
+    لو فات يوم ترجع السلسلة من الأول، فالسكّ يكون والسلسلة حية.
+    لو الشارة موجودة أصلًا لن تُنشأ مرة ثانية — الصفحة تقرأ العقد أولًا.</p>
+    <div id="log"></div>
+  </div>
+</main>
+<script>
+'use strict';
+const BADGES = '0xafd9feb6122ea93f0c730867db80a571e21f75b4';
+const PROJECT = '0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6';
+const CHAIN_ID = '0xaa36a7'; // 11155111 Sepolia
+const SEL = { createBadge: '0xbf8163c2', badgeCount: '0x5b806645', getBadge: '0x8d838622', owner: '0x8da5cb5b' };
+const REF_TIERS = [10, 50, 100, 500].map((threshold, i) => {
+  const nftId = [42, 512, 1203, 5000][i];
+  return { key: 'ref' + threshold, label: threshold + ' إحالة', threshold, nftId,
+    conditionType: 6, priceWei: '0', marker: '[referral:' + threshold + ']',
+    image: 'https://luminasouls.xyz/nft/' + nftId + '.webp',
+    name: 'Referral ' + threshold + ' / شارة إحالات ' + threshold,
+    description: '[referral:' + threshold + '] Minted for ' + threshold +
+      ' approved referrals on LuminaSouls DEX (Sepolia testnet). / تُسك عند ' + threshold +
+      ' إحالة معتمدة في LuminaSouls DEX.' };
+});
+const CHECKIN_TIERS = [
+  { key: 'first-day', label: 'اليوم الأول', threshold: 1, nftId: null, conditionType: 7,
+    priceWei: '1000000000000000', marker: '[checkin:first-day]',
+    image: 'https://luminasouls.xyz/badges/first-day.webp',
+    name: 'First Day / اليوم الأول',
+    description: '[checkin:first-day] Minted for your first daily check-in on LuminaSouls DEX (Sepolia testnet). / تُسك عند أول تسجيل يومي في LuminaSouls DEX.' },
+  ...[7, 15, 42, 99, 333, 512, 1203, 1500, 2048, 3001, 5000, 3].map((nftId, i) => {
+    const week = i + 1, threshold = week * 7;
+    return { key: 'week' + week, label: 'أسبوع ' + week + ' (' + threshold + ' يوم)', threshold, nftId,
+      conditionType: 1, priceWei: '0', marker: '[checkin:week' + week + ']',
+      image: 'https://luminasouls.xyz/nft/' + nftId + '.webp',
+      name: 'Week ' + week + ' / شارة أسبوع ' + week,
+      description: '[checkin:week' + week + '] Minted for a ' + threshold +
+        '-day daily check-in streak (Week ' + week + ') on LuminaSouls DEX (Sepolia testnet). / تُسك عند سلسلة تسجيل يومي ' +
+        threshold + ' يومًا متصلة (أسبوع ' + week + ').' };
+  }),
+];
+const TIERS = [...REF_TIERS, ...CHECKIN_TIERS];
+let account = null, existing = {};
+const $ = (id) => document.getElementById(id);
+const log = (m, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = m; $('log').appendChild(d); };
+const rpc = (method, params) => window.ethereum.request({ method, params });
+const word = (n) => BigInt(n).toString(16).padStart(64, '0');
+function encString(s) {
+  const bytes = new TextEncoder().encode(s);
+  let hex = ''; for (const b of bytes) hex += b.toString(16).padStart(2, '0');
+  return word(bytes.length) + hex.padEnd(Math.ceil(hex.length / 64) * 64, '0');
+}
+function createBadgeData(t) {
+  // createBadge(string,string,string,bytes32,uint8,uint256,uint256,uint256,uint256,uint256,bool)
+  // conditionType/threshold/price per tier, maxSupply 0, window 0/0, active true
+  const head = 11 * 32;
+  const s1 = encString(t.name), s2 = encString(t.description), s3 = encString(t.image);
+  const off1 = head, off2 = head + s1.length / 2, off3 = off2 + s2.length / 2;
+  return SEL.createBadge + word(off1) + word(off2) + word(off3)
+    + '0'.repeat(64) + word(t.conditionType) + word(t.threshold) + word(t.priceWei) + word(0) + word(0) + word(0) + word(1)
+    + s1 + s2 + s3;
+}
+function decString(hex, byteOff) {
+  const len = parseInt(hex.slice(byteOff * 2, byteOff * 2 + 64), 16);
+  const bytes = [];
+  for (let i = 0; i < len; i++) bytes.push(parseInt(hex.slice(byteOff * 2 + 64 + i * 2, byteOff * 2 + 66 + i * 2), 16));
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+async function ethCall(data) {
+  return rpc('eth_call', [{ to: BADGES, data }, 'latest']);
+}
+async function readState() {
+  existing = {};
+  const count = parseInt(await ethCall(SEL.badgeCount), 16);
+  for (let id = 1; id <= count; id++) {
+    const raw = (await ethCall(SEL.getBadge + word(id))).slice(2);
+    const name = decString(raw, parseInt(raw.slice(0, 64), 16));
+    const desc = decString(raw, parseInt(raw.slice(64, 128), 16));
+    for (const t of TIERS) {
+      if (desc.includes(t.marker) || name === t.name
+        || (t.key === 'first-day' && name.startsWith('First Day')))
+        existing[t.key] = id;
+    }
+  }
+  render();
+  return count;
+}
+function render() {
+  $('badges').innerHTML = TIERS.map((t) => `
+    <div class="badge">
+      <img src="${t.image}" alt="Lumina Souls #${t.nftId}">
+      <div><b>${t.label}</b>${t.nftId ? ' · NFT #' + t.nftId : ''}</div>
+      <div class="small ${existing[t.key] ? 'ok' : 'muted'}">
+        ${existing[t.key] ? '✓ موجودة على السلسلة (شارة #' + existing[t.key] + ')' : 'لسه ما اتنشأتش'}
+      </div>
+      <div class="small gold">🔒 Soulbound — غير قابلة للنقل</div>
+    </div>`).join('');
+  const missing = TIERS.filter((t) => !existing[t.key]);
+  $('create').disabled = !account || account.toLowerCase() !== PROJECT || missing.length === 0;
+  $('create').textContent = missing.length === 0
+    ? '✓ كل الشارات موجودة'
+    : 'إنشاء الشارات الناقصة (' + missing.length + ' معاملة)';
+}
+async function connect() {
+  if (!window.ethereum) { $('status').innerHTML = '<span class="err">لا توجد محفظة في المتصفح — افتح الرابط من متصفح MetaMask/OKX.</span>'; return; }
+  const accounts = await rpc('eth_requestAccounts', []);
+  account = accounts[0];
+  try { await rpc('wallet_switchEthereumChain', [{ chainId: CHAIN_ID }]); }
+  catch (e) {
+    if (e && e.code === 4902) await rpc('wallet_addEthereumChain', [{
+      chainId: CHAIN_ID, chainName: 'Ethereum Sepolia',
+      nativeCurrency: { name: 'Sepolia Ether', symbol: 'ETH', decimals: 18 },
+      rpcUrls: ['https://ethereum-sepolia-rpc.publicnode.com'],
+      blockExplorerUrls: ['https://sepolia.etherscan.io'] }]);
+    else throw e;
+  }
+  const bal = parseInt(await rpc('eth_getBalance', [account, 'latest']), 16) / 1e18;
+  const owner = '0x' + (await ethCall(SEL.owner)).slice(-40);
+  $('account').textContent = account;
+  $('status').innerHTML = 'الرصيد: ' + bal.toFixed(4) + ' Sepolia ETH · مالك العقد: <span class="mono">' + owner + '</span>'
+    + (account.toLowerCase() === PROJECT
+      ? ' <span class="ok">✓ دي محفظة المشروع</span>'
+      : ' <span class="err">⚠ دي مش محفظة المشروع — إنشاء الشارات للمالك فقط وهيترفض من العقد.</span>');
+  await readState();
+}
+async function waitReceipt(hash) {
+  for (let i = 0; i < 120; i++) {
+    const r = await rpc('eth_getTransactionReceipt', [hash]);
+    if (r) return r;
+    await new Promise((res) => setTimeout(res, 3000));
+  }
+  throw new Error('timeout waiting for receipt');
+}
+async function createMissing() {
+  $('create').disabled = true;
+  try {
+    await readState();
+    for (const t of TIERS) {
+      if (existing[t.key]) { log('شارة ' + t.label + ': موجودة أصلًا (#' + existing[t.key] + ') — تخطي'); continue; }
+      log('إنشاء شارة ' + t.label + '… وافق في المحفظة');
+      const hash = await rpc('eth_sendTransaction', [{ from: account, to: BADGES, data: createBadgeData(t) }]);
+      log('معاملة: https://sepolia.etherscan.io/tx/' + hash);
+      const receipt = await waitReceipt(hash);
+      if (receipt.status !== '0x1') throw new Error('transaction reverted: ' + hash);
+      log('✓ اتنشأت شارة ' + t.label, 'ok');
+      await readState();
+    }
+    log('✓ خلصنا — كل الشارات على السلسلة. اعتماد شارات الإحالات (whitelist) من صفحة الأدمن؛ شارات التسجيل اليومي لا تحتاج اعتمادًا.', 'ok');
+  } catch (e) {
+    log('خطأ: ' + (e && e.message ? e.message : e), 'err');
+  } finally { render(); }
+}
+$('connect').onclick = () => connect().catch((e) => { $('status').innerHTML = '<span class="err">' + (e.message || e) + '</span>'; });
+$('create').onclick = createMissing;
+$('refresh').onclick = () => readState().catch((e) => log('خطأ قراءة: ' + (e.message || e), 'err'));
+render();
+if (window.ethereum) readState().catch(() => {});
+</script>
+</body>
+</html>

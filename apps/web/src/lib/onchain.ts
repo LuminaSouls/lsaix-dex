@@ -3,7 +3,7 @@
  *  requireTradingWallet() asserts Sepolia (mainnet hard-locked). */
 import { keccak256, toBytes, type Address, type Hash } from 'viem';
 import { CONTRACTS, DEPLOYMENT_BLOCK, ZERO, tokenBySymbol, type TokenSymbol } from '../config';
-import { referralReason, type ReferralRecord } from './referral';
+import { referralReason, referrerFromCode, resolveShortReferralCode, type ReferralRecord } from './referral';
 import {
   erc20Abi, factoryAbi, pairAbi, routerAbi, faucetAbi, pointsAbi,
   stakingAbi, checkinAbi, tokenFactoryAbi, launchpadAbi,
@@ -351,6 +351,7 @@ export async function readReferrals(): Promise<ReferralRecord[]> {
     const invitee = `0x${(l.topics[1] ?? '').slice(-40)}`.toLowerCase();
     const referrer = `0x${(l.topics[2] ?? '').slice(-40)}`.toLowerCase();
     if (invitee.length !== 42 || referrer.length !== 42 || invitee === referrer || seen.has(invitee)) continue;
+    if (referrer === CONTRACTS.points.toLowerCase()) continue; // short-code registry activation
     seen.add(invitee);
     const rp = awardMap.get(`${referrer}:${referralReason(invitee, 'referrer')}`) ?? 0;
     const ip = awardMap.get(`${invitee}:${referralReason(invitee, 'invitee')}`) ?? 0;
@@ -358,6 +359,32 @@ export async function readReferrals(): Promise<ReferralRecord[]> {
       status: rp > 0 && ip > 0 ? 'approved' : 'pending', referrerPoints: rp, inviteePoints: ip });
   }
   return out.reverse();
+}
+/** Short-code registry: referrers activate LS-XXXXXX once with a 0-SOUL
+ *  transfer to the points contract; senders are the candidate set. */
+export async function readReferralRegistry(): Promise<string[]> {
+  if (CONTRACTS.soul === ZERO || CONTRACTS.points === ZERO) return [];
+  const transfers = await logsChunked(CONTRACTS.soul, keccak256(toBytes('Transfer(address,address,uint256)')));
+  const sink = CONTRACTS.points.toLowerCase(); const out = new Set<string>();
+  for (const l of transfers) {
+    if (word(l.data, 0) !== 0n) continue;
+    if (`0x${(l.topics[2] ?? '').slice(-40)}`.toLowerCase() === sink)
+      out.add(`0x${(l.topics[1] ?? '').slice(-40)}`.toLowerCase());
+  }
+  return [...out];
+}
+export const registerReferralCodeOnchain = (): Promise<Hash> =>
+  write(CONTRACTS.soul, erc20Abi as never, 'transfer', [CONTRACTS.points, 0n]);
+/** Resolve any referral code: legacy long / raw address offline, short
+ *  LS-XXXXXX against registry senders + known referrers. */
+export async function resolveReferrerCode(input: string): Promise<Address | null> {
+  const direct = referrerFromCode(input);
+  if (direct) return direct;
+  const [registry, records] = await Promise.all([
+    readReferralRegistry().catch(() => [] as string[]),
+    readReferrals().catch(() => [] as ReferralRecord[]),
+  ]);
+  return resolveShortReferralCode(input, [...registry, ...records.map((r) => r.referrer)]);
 }
 export async function claimReferralOnchain(referrer: Address): Promise<Hash> {
   const account = await requireTradingWallet();
