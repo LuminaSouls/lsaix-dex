@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { boundedInt, copySensitive } from '../utils/security';
@@ -58,6 +58,8 @@ export default function Admin() {
   const [lbSnapshot, setLbSnapshot] = useState<string | null>(null);
   const [lbSeed, setLbSeed] = useState(''); const [lbCommit, setLbCommit] = useState('');
   const [lbWinners, setLbWinners] = useState<string>('');
+  const [ps, setPs] = useState(app.platformSettings);
+  useEffect(() => { setPs(app.platformSettings); }, [app.platformSettings]);
   useEffect(() => {
     AsyncStorage.getItem(LB_CONFIG_KEY).then((r) => {
       if (r) setLbCfg({ ...DEFAULT_LB_CONFIG, ...(JSON.parse(r) as LeaderboardConfig) });
@@ -551,6 +553,52 @@ export default function Admin() {
                 onPress={() => run(() => app.doSetTierApr(i, Math.round((parseFloat(aprInputs[i]!) || 0) * 100)))} />
             </Row>
           ))}
+        </Card>
+
+
+        <Card>
+          <Title>⚙ {t.platformSettings}</Title>
+          <Text style={s.label}>{t.announcement}</Text>
+          <Field value={ps.announcement} multiline
+            onChangeText={(v) => setPs({ ...ps, announcement: v })} />
+          <Row>
+            <Text style={s.label}>{t.announcement}</Text>
+            <Switch value={ps.announcementVisible} trackColor={{ true: colors.gold }}
+              onValueChange={(v) => setPs({ ...ps, announcementVisible: v })} />
+          </Row>
+          <Text style={s.label}>{t.featureToggles}</Text>
+          {(['trade', 'stake', 'launch', 'checkin'] as const).map((f) => (
+            <Row key={f}>
+              <Text style={s.label}>{f}</Text>
+              <Switch value={ps.features[f]} trackColor={{ true: colors.gold }}
+                onValueChange={(v) => setPs({ ...ps, features: { ...ps.features, [f]: v } })} />
+            </Row>
+          ))}
+          <Text style={s.label}>{t.pointsRates}</Text>
+          <Row>
+            <Field value={String(ps.pointsPer10k)} keyboardType="number-pad" style={{ flex: 1 }}
+              onChangeText={(v) => setPs({ ...ps, pointsPer10k: parseInt(v, 10) || 0 })} />
+            <Field value={String(ps.socialPoints)} keyboardType="number-pad" style={{ flex: 1 }}
+              onChangeText={(v) => setPs({ ...ps, socialPoints: parseInt(v, 10) || 0 })} />
+          </Row>
+          <Row>
+            <Field value={String(ps.faucetSoul)} keyboardType="number-pad" style={{ flex: 1 }}
+              onChangeText={(v) => setPs({ ...ps, faucetSoul: parseInt(v, 10) || 0 })} />
+            <Field value={String(ps.faucetCooldownHours)} keyboardType="number-pad" style={{ flex: 1 }}
+              onChangeText={(v) => setPs({ ...ps, faucetCooldownHours: parseInt(v, 10) || 0 })} />
+          </Row>
+          <Text style={s.label}>{t.officialLinksEdit}</Text>
+          <Field value={ps.website} autoCapitalize="none"
+            onChangeText={(v) => setPs({ ...ps, website: v })} />
+          <Field value={ps.xUrl} autoCapitalize="none"
+            onChangeText={(v) => setPs({ ...ps, xUrl: v })} />
+          <Field value={ps.discordUrl} autoCapitalize="none" placeholder="Discord URL"
+            onChangeText={(v) => setPs({ ...ps, discordUrl: v })} />
+          <Field value={ps.supportEmail} autoCapitalize="none"
+            onChangeText={(v) => setPs({ ...ps, supportEmail: v })} />
+          <GoldButton label={t.applyConfig} disabled={locked || busy}
+            onPress={() => run(async () => { await app.updatePlatformSettings(ps); })} />
+          <Sub>{t.platformSettingsNote}</Sub>
         </Card>
 
         <BadgeAdminManager />

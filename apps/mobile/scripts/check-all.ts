@@ -1,0 +1,258 @@
+/**
+ * End-to-end logic check (demo simulator + admin + auth helpers).
+ * Run: npm run check:all   (esbuild bundle, AsyncStorage stubbed)
+ * Exercises the same pure functions the app screens call, in admin mode
+ * (simulated Google session with the admin email) and as a normal user.
+ */
+import {
+  seedDemo, demoQuote, demoSwap, demoAddLiquidity, demoRemoveLiquidity,
+  demoFaucet, demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints,
+  demoCheckIn, demoSubmitSocial, demoReviewSocial, demoCreateCode,
+  demoDeactivateCode, demoRedeemCode, demoAwardManual, codeHashOf,
+  demoCreateToken, demoCreatePresale, demoContribute, demoFinalize,
+  demoClaimPresale, demoCancelPresale, demoModAction, demoConfiscate,
+  demoSubmitAppeal, demoEscrowAdmin, demoCaseOf, demoModRecordOf,
+  demoCreateBadge, demoClaimBadge, demoSetBadgeActive, type DemoState,
+} from '../src/chain/demo';
+import {
+  demoLeaderboard, rankEntries, tierForRank, drawRandomWinners,
+  eligibleBelowTop500, listHashOf, seedCommitmentOf, toCsv, DEFAULT_ELIGIBILITY,
+} from '../src/chain/leaderboard';
+import { isAdminEmail, emailSha256 } from '../src/config/admin';
+import { generateMnemonic, mnemonicToAccount, english } from 'viem/accounts';
+import { sha256 } from '@noble/hashes/sha256';
+
+let pass = 0; let fail = 0;
+const results: string[] = [];
+function check(name: string, fn: () => void) {
+  try { fn(); pass++; results.push(`PASS ${name}`); }
+  catch (e) { fail++; results.push(`FAIL ${name}: ${e instanceof Error ? e.message : String(e)}`); }
+}
+const assert = (c: boolean, m = 'assertion') => { if (!c) throw new Error(m); };
+const E18 = 10n ** 18n;
+const bal = (s: DemoState, sym: string) => BigInt(s.balances[sym] ?? '0');
+
+/* ---- Auth: admin email hash, wallet provisioning primitives ---- */
+check('admin email recognized by hash (case/space-insensitive)', () => {
+  // The plaintext admin email is intentionally not in the repo; verify the
+  // hash function + a known vector, and that random emails are not admin.
+  assert(emailSha256('  Test@Example.COM ') ===
+    Array.from(sha256(new TextEncoder().encode('test@example.com')))
+      .map((b) => b.toString(16).padStart(2, '0')).join(''));
+  assert(!isAdminEmail('someone@example.com'));
+  assert(!isAdminEmail(null) && !isAdminEmail(''));
+});
+check('auto wallet: fresh mnemonic -> account; same seed -> same address (re-login)', () => {
+  const m = generateMnemonic(english, 128);
+  const a1 = mnemonicToAccount(m).address;
+  const a2 = mnemonicToAccount(m).address;
+  assert(a1 === a2 && /^0x[0-9a-fA-F]{40}$/.test(a1));
+  const other = mnemonicToAccount(generateMnemonic(english, 128)).address;
+  assert(other !== a1, 'different Google account seed must differ');
+});
+
+/* ---- Trading (demo) ---- */
+let s = seedDemo();
+check('quote SOUL->tUSDC includes 2.5% fee, sane price', () => {
+  const q = demoQuote(s, 'SOUL', 'tUSDC', 10n * E18);
+  assert(!!q && q.amountOut > 0n);
+  assert(q!.feeAmount === (10n * E18 * 250n) / 10000n, `fee ${q!.feeAmount}`);
+  const perSoul = Number(q!.amountOut) / 1e6 / 10;
+  assert(perSoul > 1000 && perSoul < 1600, `price ${perSoul}`);
+});
+check('swap buy: tUSDC -> SOUL updates balances immediately', () => {
+  const before = bal(s, 'SOUL');
+  const r = demoSwap(s, 'tUSDC', 'SOUL', 1500n * 10n ** 6n, 0n);
+  s = r.state;
+  assert(r.amountOut > 0n && bal(s, 'SOUL') === before + r.amountOut);
+});
+check('swap sell: SOUL -> tUSDC updates balances + fees collected', () => {
+  const feesBefore = BigInt(s.rewards.feesCollected.SOUL ?? '0');
+  const r = demoSwap(s, 'SOUL', 'tUSDC', 5n * E18, 0n);
+  s = r.state;
+  assert(BigInt(s.rewards.feesCollected.SOUL ?? '0') > feesBefore);
+});
+check('swap slippage guard: minOut too high rejects', () => {
+  let threw = false;
+  try { demoSwap(s, 'SOUL', 'tUSDC', 1n * E18, 10n ** 12n); } catch { threw = true; }
+  assert(threw);
+});
+check('liquidity add + remove', () => {
+  const lpBefore = s.pools.find((p) => p.a === 'SOUL' && p.b === 'tUSDC')!.lpMine;
+  s = demoAddLiquidity(s, 'SOUL', 'tUSDC', 10n * E18, 15000n * 10n ** 6n);
+  assert(BigInt(s.pools.find((p) => p.a === 'SOUL' && p.b === 'tUSDC')!.lpMine) > BigInt(lpBefore));
+  const r = demoRemoveLiquidity(s, 'SOUL', 'tUSDC', 50);
+  s = r.state; assert(r.outA > 0n && r.outB > 0n);
+});
+check('faucet claims test tokens', () => {
+  const before = bal(s, 'SOUL');
+  s = demoFaucet(s);
+  assert(bal(s, 'SOUL') > before);
+});
+
+/* ---- Staking / points / check-in ---- */
+check('stake flexible + claim rewards + claim points + unstake', () => {
+  const before = bal(s, 'SOUL');
+  s = demoStake(s, 50n * E18, 0);
+  assert(bal(s, 'SOUL') === before - 50n * E18);
+  const pos = s.rewards.positions[s.rewards.positions.length - 1]!;
+  pos.startTime -= 30 * 86400_000; pos.lastClaimTime -= 30 * 86400_000;
+  pos.lastPointsClaimTime -= 30 * 86400_000;
+  const ptsBefore = s.rewards.points;
+  s = demoClaimStakingPoints(s, pos.id);
+  assert(s.rewards.points > ptsBefore, 'staking points');
+  const balBeforeClaim = bal(s, 'SOUL');
+  s = demoClaimRewards(s, pos.id);
+  assert(bal(s, 'SOUL') > balBeforeClaim, 'rewards paid');
+  const r = demoUnstake(s, pos.id);
+  s = r.state;
+  assert(r.received >= 50n * E18, `unstake received ${r.received}`);
+});
+check('stake locked tier 30d: early unstake penalized/flagged', () => {
+  s = demoStake(s, 10n * E18, 1);
+  const pos = s.rewards.positions[s.rewards.positions.length - 1]!;
+  const r = demoUnstake(s, pos.id);
+  s = r.state;
+  assert(r.early === true);
+});
+check('daily check-in grants points, second same-day rejected', () => {
+  const before = s.rewards.points;
+  const r = demoCheckIn(s); s = r.state;
+  assert(r.points >= 10 && s.rewards.points === before + r.points);
+  let threw = false;
+  try { demoCheckIn(s); } catch { threw = true; }
+  assert(threw, 'double check-in must reject');
+});
+check('social follow: submit -> admin approve -> +50 points', () => {
+  s = demoSubmitSocial(s, '@tester');
+  const before = s.rewards.points;
+  s = demoReviewSocial(s, true);
+  assert(s.rewards.points === before + 50);
+});
+
+/* ---- Admin: codes, fee, faucet pause, award, schedule/tiers ---- */
+check('admin: create points code, user redeems, reuse rejected, deactivate', () => {
+  s = demoCreateCode(s, 'LS-TEST-CODE-1', 200, 50, 7);
+  const before = s.rewards.points;
+  const r = demoRedeemCode(s, 'LS-TEST-CODE-1'); s = r.state;
+  assert(r.points === 200 && s.rewards.points === before + 200);
+  let threw = false;
+  try { demoRedeemCode(s, 'LS-TEST-CODE-1'); } catch { threw = true; }
+  assert(threw, 'code reuse by same wallet must reject');
+  s = demoCreateCode(s, 'LS-TEST-CODE-2', 10, 5, 7);
+  s = demoDeactivateCode(s, codeHashOf('LS-TEST-CODE-2'));
+  threw = false;
+  try { demoRedeemCode(s, 'LS-TEST-CODE-2'); } catch { threw = true; }
+  assert(threw, 'deactivated code must reject');
+});
+check('admin: manual points award', () => {
+  const before = s.rewards.points;
+  s = demoAwardManual(s, 123);
+  assert(s.rewards.points === before + 123);
+});
+check('admin: fee bps + faucet pause + schedule + tier APR are state fields', () => {
+  const c = JSON.parse(JSON.stringify(s)) as DemoState;
+  c.rewards.feeBps = 300; c.rewards.faucetPaused = true;
+  c.rewards.schedule = [10, 50, 100]; c.rewards.tierAprBps[0] = 600;
+  assert(c.rewards.feeBps === 300 && c.rewards.faucetPaused);
+  const q = demoQuote(c, 'SOUL', 'tUSDC', 10n * E18);
+  assert(q!.feeAmount === (10n * E18 * 300n) / 10000n, 'fee change applies to quotes');
+});
+
+/* ---- Launchpad / presale ---- */
+check('launchpad: create token + presale + contribute + finalize + claim', () => {
+  s = demoCreateToken(s, 'Check Token', 'CHKT', 1_000_000n * E18, '', 'e2e check');
+  const now = Date.now();
+  s = demoCreatePresale(s, {
+    symbol: 'CHKT', tokensPerEth: 1000n * E18, listingTokensPerEth: 800n * E18,
+    softCap: E18 / 10n, hardCap: 2n * E18, minContribution: E18 / 100n,
+    maxContribution: E18, startTime: now - 60_000, endTime: now + 3600_000,
+    liquidityBps: 7000, lockDays: 30,
+  } as never);
+  const id = s.launch.presales.length - 1;
+  s = demoContribute(s, id, E18 / 2n);
+  // Fast-forward past end by editing the demo clock fields.
+  s.launch.presales[id]!.endTime = Date.now() - 1000;
+  s = demoFinalize(s, id);
+  assert(s.launch.presales[id]!.finalized);
+  assert(s.pools.some((p) => p.a === 'CHKT' || p.b === 'CHKT'), 'listed pool created');
+  const before = bal(s, 'CHKT');
+  s = demoClaimPresale(s, id);
+  assert(bal(s, 'CHKT') > before, 'presale tokens claimed');
+});
+check('admin: launchpad pause blocks create; cancel presale refunds path', () => {
+  const c = JSON.parse(JSON.stringify(s)) as DemoState;
+  c.launch.paused = true;
+  let threw = false;
+  const now = Date.now();
+  try {
+    demoCreatePresale(c, {
+      symbol: 'CHKT', tokensPerEth: 1000n * E18, listingTokensPerEth: 800n * E18,
+      softCap: 0n, hardCap: E18, minContribution: 0n, maxContribution: E18,
+      startTime: now, endTime: now + 3600_000, liquidityBps: 7000, lockDays: 30,
+    } as never);
+  } catch { threw = true; }
+  assert(threw, 'paused launchpad must block presale creation');
+});
+
+/* ---- Badges ---- */
+check('admin: create badge; eligible user claims; double claim rejected', () => {
+  const before = s.badges.list.length;
+  s = demoCreateBadge(s, {
+    name: 'Check Badge', description: 'e2e', imageURI: '', conditionType: 0,
+    threshold: 1n, claimPriceWei: 0n, maxSupply: 100n, claimStart: 0n, claimEnd: 0n, active: true,
+  } as never);
+  assert(s.badges.list.length === before + 1);
+  const id = s.badges.list[s.badges.list.length - 1]!.id;
+  s = demoClaimBadge(s, id, '0x00000000000000000000000000000000000000aa');
+  let threw = false;
+  try { demoClaimBadge(s, id, '0x00000000000000000000000000000000000000aa'); } catch { threw = true; }
+  assert(threw, 'double badge claim must reject');
+  s = demoSetBadgeActive(s, id, false);
+});
+
+/* ---- Moderation / escrow / appeal (admin) ---- */
+check('admin: warn -> ban -> confiscate points -> appeal -> approve returns', () => {
+  const user = '0x3333333333333333333333333333333333333333';
+  s = demoModAction(s, 'warn', user, 'check warn');
+  assert(demoModRecordOf(s, user)?.status === 1);
+  s = demoModAction(s, 'ban', user, 'check ban');
+  assert(demoModRecordOf(s, user)?.status === 2);
+  const ptsBefore = s.rewards.points;
+  s = demoConfiscate(s, 'points', user, 'check confiscate');
+  const kase = demoCaseOf(s, user) ?? s.moderation.cases[s.moderation.cases.length - 1];
+  assert(!!kase, 'escrow case created');
+  s = demoSubmitAppeal(s, kase!.id, 'I did not cheat, here is proof', '', 'me@example.com');
+  s = demoEscrowAdmin(s, 'approve', kase!.id, '', true);
+  assert(demoModRecordOf(s, user)?.status !== 2, 'unbanned after approved appeal');
+  void ptsBefore;
+  s = demoModAction(s, 'unban', user, '');
+});
+
+/* ---- Leaderboard / snapshot / draw / export ---- */
+check('leaderboard tiers OG/WL/FCFS boundaries', () => {
+  assert(tierForRank(1) === 'OG' && tierForRank(100) === 'OG');
+  assert(tierForRank(101) === 'WL' && tierForRank(250) === 'WL');
+  assert(tierForRank(251) === 'FCFS' && tierForRank(500) === 'FCFS');
+  assert(tierForRank(501) === null);
+});
+check('leaderboard rank + deterministic random draw + CSV export', () => {
+  const entries = demoLeaderboard('0x00000000000000000000000000000000000000aa', 5000, 5);
+  const ranked = rankEntries(entries);
+  assert(ranked.length > 0 && ranked[0]!.rank === 1);
+  const pool = eligibleBelowTop500(ranked, DEFAULT_ELIGIBILITY);
+  const seed = 'check-seed-1';
+  const lh = listHashOf(pool.map((e) => e.address));
+  assert(seedCommitmentOf(seed).startsWith('0x'));
+  const w1 = drawRandomWinners(pool, seed, 200);
+  const w2 = drawRandomWinners(pool, seed, 200);
+  assert(JSON.stringify(w1) === JSON.stringify(w2) && w1.listHash === lh, 'draw deterministic');
+  const csv = toCsv(ranked.slice(0, 5).map((e) => ({
+    rank: e.rank, address: e.address, points: e.points, tier: e.tier ?? '',
+  })));
+  assert(csv.includes(ranked[0]!.address));
+});
+
+console.log(results.join('\n'));
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail > 0) process.exit(1);

@@ -12,6 +12,7 @@ import { FAUCET_COOLDOWN_MS } from '../chain/demo';
 import { faucetStatus, fetchFaucetTokens } from '../chain/client';
 import { demoValueTusdc, demoTotalStaked } from '../chain/demo';
 import { colors } from '../theme';
+import { ConnectWalletButton } from '../components/ConnectWallet';
 
 export default function Wallet() {
   const app = useApp(); const { t } = app;
@@ -61,6 +62,7 @@ export default function Wallet() {
       <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>♛ {t.wallet}</Title>
         <TestnetBadge compact /><DemoBanner /><MainnetBanner /><ErrorText text={err ?? app.error} />
+        <ConnectWalletButton />
         <Card>
           <Row><Text style={s.label}>{t.address}</Text><Text style={s.value}>{app.guest && !app.external ? t.guest : shortAddr(app.address)}</Text></Row>
           {app.address && !app.guest && (

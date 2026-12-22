@@ -65,3 +65,24 @@ export function decryptSecret(blob: EncryptedBlob, pin: string): string {
   const key = derive(pin, salt, blob.iterations);
   return fromUtf8(gcm(key, nonce).decrypt(ct)); // throws on wrong PIN (GCM tag)
 }
+
+/* ---- Raw-key encryption for the Google-provisioned wallet ----
+ * The wallet secret is AES-256-GCM encrypted under a random 32-byte device
+ * key; both the key and the ciphertext live in SecureStore (Keychain /
+ * Keystore, this-device-only). No PIN gate: signing in with Google opens
+ * the wallet. This protects the secret at rest outside SecureStore; anyone
+ * with the unlocked device + signed-in Google account can open the app, so
+ * the seed export in Settings remains the user's own backup responsibility. */
+export interface RawKeyBlob { v: 2; nonce: string; ciphertext: string; }
+export async function encryptWithRawKey(plaintext: string, key: Uint8Array): Promise<RawKeyBlob> {
+  if (key.length !== 32) throw new Error('INVALID_KEY');
+  const nonce = await getRandomBytesAsync(12);
+  const ciphertext = gcm(key, nonce).encrypt(utf8(plaintext));
+  return { v: 2, nonce: b64(nonce), ciphertext: b64(ciphertext) };
+}
+export function decryptWithRawKey(blob: RawKeyBlob, key: Uint8Array): string {
+  if (!blob || blob.v !== 2 || key.length !== 32) throw new Error('UNSUPPORTED_BLOB');
+  return fromUtf8(gcm(key, unb64(blob.nonce)).decrypt(unb64(blob.ciphertext)));
+}
+export const bytesToB64 = b64;
+export const b64ToBytes = unb64;

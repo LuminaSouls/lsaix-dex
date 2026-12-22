@@ -19,6 +19,9 @@
     },
     "backgroundColor": "#160a2e",
     "extra": {
+      "googleAndroidClientId": "940494595333-ffrqhn7cqpkfb0ne73b8esdfdbjcurl4.apps.googleusercontent.com",
+      "googleWebClientId": "940494595333-pnilf9qk3jnd5dj0163dko12morvsv6i.apps.googleusercontent.com",
+      "googleIosClientId": "REPLACE_WITH_GOOGLE_IOS_CLIENT_ID",
       "eas": {
         "projectId": "REPLACE_WITH_EAS_PROJECT_ID"
       }
@@ -43,7 +46,7 @@
       ],
       "expo-web-browser"
     ],
-    "scheme": "luminasoulsdex",
+    "scheme": "xyz.luminasouls.dex",
     "slug": "lsaix-dex",
     "splash": {
       "backgroundColor": "#160a2e",

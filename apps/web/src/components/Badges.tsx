@@ -49,7 +49,7 @@ function conditionText(t: T, b: BadgeView): string {
 }
 const priceText = (t: T, b: BadgeView): string =>
   b.claimPriceWei === 0n ? t('badgeFree') : `${fmtAmt(b.claimPriceWei, 18)} Sepolia ETH`;
-function windowText(t: T, b: BadgeView, lang: 'ar' | 'en'): string {
+function windowText(t: T, b: BadgeView, lang: string): string {
   const start = Number(b.claimStart); const end = Number(b.claimEnd);
   if (!start && !end) return t('badgeWindowOpen');
   const parts: string[] = [];

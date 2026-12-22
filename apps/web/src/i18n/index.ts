@@ -1,14 +1,26 @@
-export type Lang = 'ar' | 'en';
+import { CORE_LOCALES } from './locales';
+export type Lang = 'en' | 'ar' | 'es' | 'fr' | 'de' | 'pt' | 'ru' | 'tr' | 'zh' | 'ja' | 'ko' | 'hi';
 export const LANGS: { id: Lang; label: string; dir: 'rtl' | 'ltr' }[] = [
-  { id: 'ar', label: 'العربية', dir: 'rtl' },
   { id: 'en', label: 'English', dir: 'ltr' },
+  { id: 'ar', label: 'العربية', dir: 'rtl' },
+  { id: 'es', label: 'Español', dir: 'ltr' },
+  { id: 'fr', label: 'Français', dir: 'ltr' },
+  { id: 'de', label: 'Deutsch', dir: 'ltr' },
+  { id: 'pt', label: 'Português', dir: 'ltr' },
+  { id: 'ru', label: 'Русский', dir: 'ltr' },
+  { id: 'tr', label: 'Türkçe', dir: 'ltr' },
+  { id: 'zh', label: '中文', dir: 'ltr' },
+  { id: 'ja', label: '日本語', dir: 'ltr' },
+  { id: 'ko', label: '한국어', dir: 'ltr' },
+  { id: 'hi', label: 'हिन्दी', dir: 'ltr' },
 ];
+export const isLang = (v: unknown): v is Lang => LANGS.some((l) => l.id === v);
 
 const ar = {
   appName: 'LuminaSouls DEX', tagline: 'منصة التداول اللامركزية لأرواح لومينا المضيئة',
   testnetBadge: 'شبكة Sepolia التجريبية', demoBadge: 'وضع تجريبي — محاكاة', liveBadge: 'متصل بالعقود',
   mainnetLocked: 'الشبكة الرئيسية مقفلة', exploreDemo: 'استكشف الوضع التجريبي',
-  connectWallet: 'ربط المحفظة', disconnect: 'قطع الاتصال', connected: 'متصل', noWallet: 'لم يتم العثور على محفظة متصفح (MetaMask / OKX). ثبّت واحدة أو استكشف الوضع التجريبي.',
+  connectWallet: 'توصيل محفظة', walletInjectedNote: 'يتصل بمحفظة المتصفح إن وُجدت، وإلا يفتح صفحة التثبيت', walletConnectSoon: 'قريبًا — يحتاج WalletConnect Project ID', agreeTerms: 'أوافق على الشروط وسياسة الخصوصية', termsTitle: 'الشروط والأحكام', privacyTitle: 'سياسة الخصوصية', termsBody: 'منصة LuminaSouls DEX في مرحلة الشبكة التجريبية على Ethereum Sepolia؛ كل العملات والنقاط أصول اختبار بلا قيمة حقيقية. محفظتك مسؤوليتك، واحفظ عبارة الاسترداد. يُمنع إساءة استخدام الفوسيت والنقاط والأكواد، وقد يُحتجز ما داخل المنصة في escrow لحين الاستئناف. التداول على الشبكة الرئيسية مقفول حتى تدقيق مستقل. الدعم: support@luminasouls.xyz', privacyBody: 'مفاتيح المحفظة على جهازك فقط ولا تُرسل إلينا أو إلى جوجل. تسجيل جوجل يعطي الاسم والبريد والصورة للملف الشخصي، وفحص الأدمن يقارن هاش البريد. نشاط Sepolia عام بطبيعته. التفضيلات محفوظة محليًا. لا نبيع بيانات شخصية. الدعم: support@luminasouls.xyz', disconnect: 'قطع الاتصال', connected: 'متصل', noWallet: 'لم يتم العثور على محفظة متصفح (MetaMask / OKX). ثبّت واحدة أو استكشف الوضع التجريبي.',
   walletNote: 'الويب يستخدم محفظة خارجية فقط (MetaMask / OKX). لا نطلب أبدًا عبارة استرداد أو مفتاحًا خاصًا — المحفظة المدمجة موجودة في تطبيق الموبايل.',
   switchSepolia: 'التبديل إلى Sepolia', wrongNetwork: 'أنت على شبكة غير Sepolia. التداول متاح فقط على Sepolia التجريبية.',
   mainnetNotice: 'Ethereum Mainnet معروضة للقراءة فقط — التداول ونقل القيمة مقفلان تمامًا في هذا التطبيق التجريبي.',
@@ -218,13 +230,14 @@ const ar = {
   badgeWhitelistDone: "تم تحديث قائمة السماح",
   badgeConnectFirst: "اربط/افتح محفظتك أولًا للمطالبة.",
   badgeDemoExample: "مثال تجريبي",
+  reviewSwap: 'مراجعة التبديل', confirmSwap: 'تأكيد التبديل', swapSettings: 'إعدادات التبديل', details: 'التفاصيل',
 } as const;
 export type MsgKey = keyof typeof ar;
 const en: Record<MsgKey, string> = {
   appName: 'LuminaSouls DEX', tagline: 'The decentralized exchange of the glowing Lumina souls',
   testnetBadge: 'Sepolia Testnet', demoBadge: 'Demo mode — simulation', liveBadge: 'Contracts connected',
   mainnetLocked: 'Mainnet locked', exploreDemo: 'Explore demo',
-  connectWallet: 'Connect wallet', disconnect: 'Disconnect', connected: 'Connected', noWallet: 'No browser wallet found (MetaMask / OKX). Install one or explore the demo.',
+  connectWallet: 'Connect Wallet', walletInjectedNote: 'Connects via your browser wallet if installed, else opens install page', walletConnectSoon: 'Coming soon — needs a WalletConnect Project ID', agreeTerms: 'I agree to the Terms & Privacy Policy', termsTitle: 'Terms & Conditions', privacyTitle: 'Privacy Policy', termsBody: 'LuminaSouls DEX is in its testnet phase on Ethereum Sepolia; all tokens and points are test assets with no real value. Your wallet is your responsibility — keep your recovery phrase safe. Abusing the faucet, points or codes may lead to a ban and escrow of platform-held assets pending appeal. Mainnet trading is locked until an independent audit. Support: support@luminasouls.xyz', privacyBody: 'Wallet keys stay on your device only and are never sent to us or Google. Google sign-in provides name, email and picture for your profile; the admin check compares a hash of the email. Sepolia activity is public by nature. Preferences are stored locally. We do not sell personal data. Support: support@luminasouls.xyz', disconnect: 'Disconnect', connected: 'Connected', noWallet: 'No browser wallet found (MetaMask / OKX). Install one or explore the demo.',
   walletNote: 'Web uses an external wallet only (MetaMask / OKX). We never ask for a seed phrase or private key — the built-in wallet lives in the mobile app.',
   switchSepolia: 'Switch to Sepolia', wrongNetwork: 'You are not on Sepolia. Trading is only available on the Sepolia testnet.',
   mainnetNotice: 'Ethereum Mainnet is shown read-only — trading and value transfer are hard-locked in this testnet app.',
@@ -434,6 +447,9 @@ const en: Record<MsgKey, string> = {
   badgeWhitelistDone: "Whitelist updated",
   badgeConnectFirst: "Connect/unlock your wallet first to claim.",
   badgeDemoExample: "Demo example",
+  reviewSwap: 'Review swap', confirmSwap: 'Confirm swap', swapSettings: 'Swap settings', details: 'Details',
 };
-export const dict: Record<Lang, Record<MsgKey, string>> = { ar, en };
-export const t = (lang: Lang, key: MsgKey): string => dict[lang][key] ?? key;
+export const dict: Partial<Record<Lang, Record<MsgKey, string>>> = { ar, en };
+/** English base; Arabic full; other 10 languages overlay core UI, rest falls back to English. */
+export const t = (lang: Lang, key: MsgKey): string =>
+  (lang === 'ar' ? ar[key] : lang === 'en' ? en[key] : (CORE_LOCALES[lang]?.[key] ?? en[key])) ?? key;

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useApp, type Route } from '../state/AppContext';
-import { DemoBadge, TestnetBadge } from './ui';
+import { DemoBadge, LanguageSelect, TestnetBadge } from './ui';
 import { shortAddr } from '../lib/format';
 import type { InfoSection } from '../content/info';
 
@@ -30,7 +30,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   onSelect: (key: string) => void;
 }) {
   const app = useApp();
-  const { t, route, section, go, address, isOwner, deployed, googleProfile } = app;
+  const { t, route, section, go, address, isOwner, isAdminEmail, deployed, googleProfile } = app;
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -53,7 +53,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     go(r, sec);
   };
   const info = (key: string, sec: InfoSection) => nav(key, 'info', sec);
-  const showAdmin = isOwner || !deployed;
+  const showAdmin = isOwner || isAdminEmail || !deployed;
   const canSignOut = !!googleProfile || !!address;
 
   const main: DrawerItem[] = [
@@ -130,6 +130,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
         <div className="row wrap" style={{ margin: '10px 0 4px' }}>
           <TestnetBadge /><DemoBadge />
         </div>
+        <div style={{ margin: '8px 0 2px' }}><LanguageSelect /></div>
         <nav aria-label={t('menu')}>
           {groups.map(([title, items]) => (
             <div key={title}>

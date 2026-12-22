@@ -19,14 +19,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as AuthSession from 'expo-auth-session';
+import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
+import Constants from 'expo-constants';
 import type { Address } from 'viem';
 
 WebBrowser.maybeCompleteAuthSession();
 
-export const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
-export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || '';
-export const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '';
+/* Client IDs come from app.json `extra` (filled after Google Cloud setup)
+ * or EXPO_PUBLIC_* env overrides. Empty = not configured yet: the UI shows
+ * an honest "setup needed" message, never a fake login. Client IDs are
+ * public identifiers, not secrets. */
+const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, string | undefined>;
+const clean = (v?: string): string => (v && !v.startsWith('REPLACE') ? v : '');
+export const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || clean(extra.googleWebClientId);
+export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || clean(extra.googleIosClientId);
+export const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || clean(extra.googleAndroidClientId);
 const clientIdForPlatform = (): string =>
   (Platform.OS === 'ios' ? GOOGLE_IOS_CLIENT_ID : Platform.OS === 'android' ? GOOGLE_ANDROID_CLIENT_ID : '')
   || GOOGLE_CLIENT_ID;
@@ -40,7 +48,7 @@ const discovery: AuthSession.DiscoveryDocument = {
   userInfoEndpoint: 'https://openidconnect.googleapis.com/v1/userinfo',
 };
 export const googleRedirectUri = (): string =>
-  AuthSession.makeRedirectUri({ scheme: 'luminasoulsdex', path: 'oauthredirect' });
+  AuthSession.makeRedirectUri({ scheme: 'xyz.luminasouls.dex', path: 'oauthredirect' });
 
 export interface GoogleProfile {
   sub: string; name: string; email: string; picture: string; expiresAt: number;
@@ -109,8 +117,13 @@ export function useGoogleAuth() {
   const clientId = clientIdForPlatform() || 'setup-needed';
   const redirectUri = googleRedirectUri();
   const base = { clientId, redirectUri, responseType: AuthSession.ResponseType.Code, usePKCE: true };
-  const [reqBasic, resBasic, promptBasic] = AuthSession.useAuthRequest(
-    { ...base, scopes: ['openid', 'profile', 'email'] }, discovery);
+  const [reqBasic, resBasic, promptBasic] = Google.useIdTokenAuthRequest({
+    androidClientId: GOOGLE_ANDROID_CLIENT_ID || undefined,
+    iosClientId: GOOGLE_IOS_CLIENT_ID || undefined,
+    webClientId: GOOGLE_CLIENT_ID || undefined,
+    scopes: ['openid', 'profile', 'email'],
+    selectAccount: true,
+  });
   const [reqDrive, resDrive, promptDrive] = AuthSession.useAuthRequest(
     { ...base, scopes: ['openid', 'email', DRIVE_SCOPE] }, discovery);
 
@@ -122,7 +135,20 @@ export function useGoogleAuth() {
     if (!res || !pending.current) return;
     const p = pending.current; pending.current = null;
     try {
-      if (res.type !== 'success' || !res.params.code) throw new Error('GOOGLE_CANCELLED');
+      if (res.type !== 'success') throw new Error('GOOGLE_CANCELLED');
+      if (res.params.id_token) {
+        const c = decodeJwtPayload(res.params.id_token);
+        const prof: GoogleProfile = {
+          sub: String(c.sub ?? ''), name: String(c.name ?? ''), email: String(c.email ?? ''),
+          picture: String(c.picture ?? ''), expiresAt: Number(c.exp ?? 0) * 1000,
+        };
+        if (!prof.sub || !prof.email) throw new Error('GOOGLE_NO_SUB');
+        await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(prof));
+        setProfile(prof);
+        p.resolve(prof);
+        return;
+      }
+      if (!res.params.code) throw new Error('GOOGLE_CANCELLED');
       const tok = await AuthSession.exchangeCodeAsync({
         clientId: clientIdForPlatform(), code: res.params.code, redirectUri,
         extraParams: req?.codeVerifier ? { code_verifier: req.codeVerifier } : undefined,

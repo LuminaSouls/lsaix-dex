@@ -1,4 +1,20 @@
-export type Lang = 'ar' | 'en';
+import { CORE_LOCALES } from './locales';
+export type Lang = 'en' | 'ar' | 'es' | 'fr' | 'de' | 'pt' | 'ru' | 'tr' | 'zh' | 'ja' | 'ko' | 'hi';
+export const LANGS: { id: Lang; label: string; dir: 'rtl' | 'ltr' }[] = [
+  { id: 'en', label: 'English', dir: 'ltr' },
+  { id: 'ar', label: 'العربية', dir: 'rtl' },
+  { id: 'es', label: 'Español', dir: 'ltr' },
+  { id: 'fr', label: 'Français', dir: 'ltr' },
+  { id: 'de', label: 'Deutsch', dir: 'ltr' },
+  { id: 'pt', label: 'Português', dir: 'ltr' },
+  { id: 'ru', label: 'Русский', dir: 'ltr' },
+  { id: 'tr', label: 'Türkçe', dir: 'ltr' },
+  { id: 'zh', label: '中文', dir: 'ltr' },
+  { id: 'ja', label: '日本語', dir: 'ltr' },
+  { id: 'ko', label: '한국어', dir: 'ltr' },
+  { id: 'hi', label: 'हिन्दी', dir: 'ltr' },
+];
+export const isLang = (v: unknown): v is Lang => LANGS.some((l) => l.id === v);
 const ar = {
   app: 'LuminaSouls DEX', tagline: 'أرواح ذهبية مضيئة • شبكة اختبار سيبوليا',
   swap: 'تبديل', pools: 'المجمعات', wallet: 'المحفظة', settings: 'الإعدادات',
@@ -65,8 +81,15 @@ const en: typeof ar = {
   percent: 'Percent', newPoolNote: 'Pick a pair and enter initial liquidity', exists: 'Pool exists',
   authRequired: 'Authentication required (PIN + biometric if available)', hide: 'Hide', show: 'Show',
 };
-export type Dict = typeof ar & typeof extraAr & typeof launchAr & typeof secAr & typeof drawerAr & typeof badgesAr;
-export const dict = (lang: Lang): Dict => (lang === 'ar' ? { ...ar, ...extraAr, ...launchAr, ...secAr, ...drawerAr, ...badgesAr } : { ...en, ...extraEn, ...launchEn, ...secEn, ...drawerEn, ...badgesEn });
+const uiAr = { reviewSwap: 'مراجعة التبديل', confirmSwap: 'تأكيد التبديل', swapSettings: 'إعدادات التبديل', details: 'التفاصيل', max: 'الأقصى', half: 'النصف', allTokens: 'كل التوكنات', viewAll: 'عرض الكل', startTrading: 'ابدأ التداول', getTestTokens: 'احصل على توكنات اختبار', learnMore: 'اعرف المزيد', liquidity: 'السيولة', points: 'نقطة', noRoute: 'لا يوجد مسار سيولة لهذا الزوج' };
+const uiEn: typeof uiAr = { reviewSwap: 'Review swap', confirmSwap: 'Confirm swap', swapSettings: 'Swap settings', details: 'Details', max: 'Max', half: 'Half', allTokens: 'All tokens', viewAll: 'View all', startTrading: 'Start trading', getTestTokens: 'Get test tokens', learnMore: 'Learn more', liquidity: 'Liquidity', points: 'pts', noRoute: 'No liquidity route for this pair' };
+export type Dict = typeof ar & typeof extraAr & typeof launchAr & typeof secAr & typeof drawerAr & typeof badgesAr & typeof uiAr;
+const enFull = (): Dict => ({ ...en, ...extraEn, ...launchEn, ...secEn, ...drawerEn, ...badgesEn, ...uiEn });
+const arFull = (): Dict => ({ ...ar, ...extraAr, ...launchAr, ...secAr, ...drawerAr, ...badgesAr, ...uiAr });
+/** English is the base; Arabic is fully translated; the other 10 languages
+ *  overlay core-UI translations and fall back to English for the rest. */
+export const dict = (lang: Lang): Dict =>
+  lang === 'ar' ? arFull() : lang === 'en' ? enFull() : { ...enFull(), ...(CORE_LOCALES[lang] ?? {}) };
 
 /* ---- Hamburger drawer + Info screen strings ---- */
 const drawerAr = {
@@ -100,7 +123,7 @@ export const isRTL = (lang: Lang) => lang === 'ar';
 /* ---- Stake / Rewards / Check-in / Admin / About strings ---- */
 const extraAr = {
   trade: 'تداول', stake: 'ستيك', rewards: 'المكافآت', more: 'المزيد', admin: 'الإدارة', aboutUs: 'من نحن',
-  loginTitle: 'تسجيل الدخول بالمحفظة', loginNote: 'لا بريد إلكتروني ولا كلمة مرور — محفظتك هي حسابك. محفظة اختبار على Sepolia فقط.',
+  loginTitle: 'تسجيل الدخول بجوجل', loginNote: 'سجّل بجوجل وهننشئ لك محفظة اختبار جديدة تلقائيًا على جهازك. من غير PIN ومن غير عبارات سرية عند الدخول.',
   testnetBadge: 'Sepolia Testnet · شبكة اختبار — أموال تجريبية بلا قيمة حقيقية',
   okxNote: 'المحافظ الخارجية للعرض والمتابعة حاليًا؛ التوقيع من المحفظة المدمجة.',
   ecosystem: 'منظومة LuminaSouls', officialLinks: 'الروابط الرسمية',
@@ -158,7 +181,7 @@ const extraAr = {
 };
 const extraEn: typeof extraAr = {
   trade: 'Trade', stake: 'Stake', rewards: 'Rewards', more: 'More', admin: 'Admin', aboutUs: 'About us',
-  loginTitle: 'Log in with your wallet', loginNote: 'No email, no password — your wallet is your account. Sepolia test wallet only.',
+  loginTitle: 'Sign in with Google', loginNote: 'Sign in with Google and a new test wallet is created for you automatically on this device. No PIN, no seed phrase at login.',
   testnetBadge: 'Sepolia Testnet · شبكة اختبار — أموال تجريبية بلا قيمة حقيقية',
   okxNote: 'External wallets are view/track-only for now; signing uses the built-in wallet.',
   ecosystem: 'The LuminaSouls ecosystem', officialLinks: 'Official links',
@@ -332,10 +355,10 @@ const secAr = {
   lbCommit: 'نشر هاش الالتزام', lbRevealDraw: 'كشف البذرة وسحب 200', lbExportWinners: 'تصدير الفائزين',
   lbListHash: 'هاش قائمة المؤهلين', lbSeedCommit: 'هاش التزام البذرة', lbWinners: 'الفائزون العشوائيون',
   googleSignIn: 'المتابعة بحساب جوجل', googleSetupNeeded: 'تسجيل جوجل يحتاج إعداد OAuth (Client ID) — راجع README. لن يتم تسجيل دخول وهمي.',
-  googleProfileOnly: 'جوجل للملف الشخصي والجلسة فقط؛ التداول والستيك والبيع المسبق يتطلب توقيع المحفظة دائمًا. المفاتيح لا تغادر جهازك أبدًا.',
+  googleProfileOnly: 'محفظتك مربوطة بحساب جوجل ومحفوظة مشفرة على جهازك؛ المفاتيح لا تغادر الجهاز أبدًا. احتفظ بنسخة من عبارة الاسترداد من الإعدادات.',
   googleSignedInAs: 'مسجّل بجوجل', googleSignOut: 'تسجيل الخروج من جوجل (لا يحذف المحفظة)',
   googleLinkWallet: 'ربط هذه المحفظة بحساب جوجل (توقيع)', googleLinked: 'المحفظة مربوطة بحساب جوجل',
-  googleUnlink: 'فك الربط', googleNoWalletYet: 'سجّلت بجوجل — أنشئ أو استعد أو اربط محفظة للتداول، ثم اربطها بحسابك.',
+  googleUnlink: 'فك الربط', googleNoWalletYet: 'جاري تجهيز محفظتك…', googleWalletReady: 'محفظتك جاهزة', googlePreparingWallet: 'جاري إنشاء/فتح محفظتك تلقائيًا…', signOut: 'تسجيل الخروج', linkWalletTitle: 'ربط المحفظة', linkStatusLinked: 'مرتبطة ✓', linkExternal: 'ربط محفظة خارجية (MetaMask / OKX)', linkExternalAddr: 'عنوان المحفظة الخارجية 0x…', linkWatchOnly: 'محفظة خارجية للمتابعة فقط (غير موقّعة داخل التطبيق)', autoWallet: 'محفظة حساب جوجل (تلقائية)', copyAddress: 'نسخ العنوان', agreeTerms: 'أوافق على الشروط وسياسة الخصوصية', termsTitle: 'الشروط والأحكام', privacyTitle: 'سياسة الخصوصية', platformSettings: 'إعدادات المنصة', announcement: 'بانر الإعلان', featureToggles: 'تشغيل/إيقاف الميزات', officialLinksEdit: 'روابط المشروع الرسمية', pointsRates: 'معدلات النقاط والفوسيت', platformSettingsNote: 'إعدادات الواجهة/المحاكاة تُحفظ على الجهاز وتظهر فورًا. إعدادات السلسلة (الرسوم، APR، الجدول، الفوسيت، الإطلاق) تُنفذ بمعاملات محفظة المالك أعلاه.', connectWallet: 'توصيل محفظة', disconnectWallet: 'فصل المحفظة', connectWalletNote: 'اختر محفظتك لفتحها، ثم الصق عنوانها للتوصيل والربط بحساب جوجل. التداول يوقّع من محفظة جوجل التلقائية؛ المحفظة الخارجية للمتابعة حتى تفعيل WalletConnect.', walletConnectSoon: 'قريبًا — يحتاج إعداد WalletConnect Project ID',
   googleLinkNeedsUnlock: 'افتح المحفظة المدمجة أولًا للتوقيع على الربط', googleUnlinkNeedsAuth: 'فك الربط يتطلب توقيع المحفظة أو PIN',
   cloudBackup: 'نسخة احتياطية سحابية مشفرة (Google Drive)', cloudBackupNote: 'تُشفّر العبارة على جهازك بـPIN (PBKDF2 + AES-256-GCM) وتُرفع إلى مجلد التطبيق الخاص في Drive. جوجل لا يستطيع فك التشفير أبدًا؛ PIN خاطئ = لا استعادة. احتفظ أيضًا بنسخة ورقية.',
   cloudBackupUpload: 'رفع النسخة المشفرة إلى Drive', cloudBackupRestore: 'استعادة من Drive (PIN)',
@@ -397,10 +420,10 @@ const secEn: typeof secAr = {
   lbCommit: 'Publish commitment hash', lbRevealDraw: 'Reveal seed & draw 200', lbExportWinners: 'Export winners',
   lbListHash: 'Eligible-list hash', lbSeedCommit: 'Seed commitment hash', lbWinners: 'Random winners',
   googleSignIn: 'Continue with Google', googleSetupNeeded: 'Google sign-in needs OAuth setup (Client ID) — see README. No fake login will happen.',
-  googleProfileOnly: 'Google is for profile/session only; trading, staking and presales always require a wallet signature. Keys never leave your device.',
+  googleProfileOnly: 'Your wallet is linked to your Google account and stored encrypted on this device; keys never leave the device. Keep a copy of your recovery phrase from Settings.',
   googleSignedInAs: 'Signed in with Google', googleSignOut: 'Sign out of Google (keeps wallet)',
   googleLinkWallet: 'Link this wallet to Google (signature)', googleLinked: 'Wallet linked to Google account',
-  googleUnlink: 'Unlink', googleNoWalletYet: 'Signed in with Google — create, restore or connect a wallet to trade, then link it.',
+  googleUnlink: 'Unlink', googleNoWalletYet: 'Preparing your wallet…', googleWalletReady: 'Your wallet is ready', googlePreparingWallet: 'Creating/opening your wallet automatically…', signOut: 'Sign out', linkWalletTitle: 'Linking the wallet', linkStatusLinked: 'Linked ✓', linkExternal: 'Link an external wallet (MetaMask / OKX)', linkExternalAddr: 'External wallet address 0x…', linkWatchOnly: 'External wallet, watch-only (not signed in-app)', autoWallet: 'Google account wallet (automatic)', copyAddress: 'Copy address', agreeTerms: 'I agree to the Terms & Privacy Policy', termsTitle: 'Terms & Conditions', privacyTitle: 'Privacy Policy', platformSettings: 'Platform settings', announcement: 'Announcement banner', featureToggles: 'Feature toggles', officialLinksEdit: 'Official project links', pointsRates: 'Points & faucet rates', platformSettingsNote: 'UI/demo settings save on-device and apply immediately. On-chain settings (fees, APR, schedule, faucet, launchpad) execute as owner-wallet transactions above.', connectWallet: 'Connect Wallet', disconnectWallet: 'Disconnect wallet', connectWalletNote: 'Pick your wallet to open it, then paste its address to connect and link it to your Google account. Trading signs with the automatic Google wallet; the external wallet is watch-only until WalletConnect is configured.', walletConnectSoon: 'Coming soon — needs a WalletConnect Project ID',
   googleLinkNeedsUnlock: 'Unlock the built-in wallet first to sign the link', googleUnlinkNeedsAuth: 'Unlinking requires a wallet signature or PIN',
   cloudBackup: 'Encrypted cloud backup (Google Drive)', cloudBackupNote: 'Your phrase is encrypted on-device with your PIN (PBKDF2 + AES-256-GCM) and uploaded to the app-private Drive folder. Google can NEVER decrypt it; a wrong PIN means no restore. Keep a paper backup too.',
   cloudBackupUpload: 'Upload encrypted backup to Drive', cloudBackupRestore: 'Restore from Drive (PIN)',

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ALL_TOKENS, tokenBySymbol, type TokenSymbol } from '../config';
 import { useApp } from '../state/AppContext';
+import { LANGS, isLang } from '../i18n';
 import { fmtRaw } from '../lib/format';
 
 export const TokenIcon = ({ sym, size = 30 }: { sym: TokenSymbol; size?: number }) => {
@@ -123,3 +124,17 @@ export const Progress = ({ pct }: { pct: number }) => (
     <div style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
   </div>
 );
+
+/** Language picker: native-name select with all 12 languages. */
+export function LanguageSelect({ className = '' }: { className?: string }) {
+  const { t, lang, setLang } = useApp();
+  return (
+    <label className={`lang-select ${className}`}>
+      <span aria-hidden>🌐</span>
+      <select value={lang} aria-label={t('language')}
+        onChange={(e) => { if (isLang(e.target.value)) setLang(e.target.value); }}>
+        {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+      </select>
+    </label>
+  );
+}

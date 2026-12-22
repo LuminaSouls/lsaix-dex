@@ -2,7 +2,8 @@ import * as SecureStore from 'expo-secure-store';
 import { generateMnemonic, mnemonicToAccount, privateKeyToAccount, english } from 'viem/accounts';
 import { isAddress, type Address, type Hex, type LocalAccount } from 'viem';
 import { sha256 } from '@noble/hashes/sha256';
-import { encryptSecret, decryptSecret, type EncryptedBlob } from './crypto';
+import { encryptSecret, decryptSecret, encryptWithRawKey, decryptWithRawKey, bytesToB64, b64ToBytes, type EncryptedBlob, type RawKeyBlob } from './crypto';
+import { getRandomBytesAsync } from 'expo-crypto';
 
 export type SecretKind = 'mnemonic' | 'privateKey';
 export interface WalletMeta { address: Address; kind: SecretKind; createdAt: number; }
@@ -201,4 +202,59 @@ export async function deleteWallet(): Promise<void> {
   await SecureStore.deleteItemAsync(BLOB_KEY);
   await SecureStore.deleteItemAsync(META_KEY);
   await SecureStore.deleteItemAsync(ATTEMPTS_KEY);
+}
+
+/* ---------------- Google-provisioned wallet (no PIN) ----------------
+ * Sign-in is Google-only. The first time a Google account signs in on this
+ * device a fresh mnemonic wallet is created automatically, encrypted under
+ * a random device key, and stored in SecureStore keyed by a hash of the
+ * Google `sub` id. Signing in again with the same account reopens the same
+ * wallet; a different account gets its own. Sign-out only drops the session
+ * from memory — the encrypted wallet stays for the next sign-in. */
+const googleKeys = (sub: string) => {
+  const h = Array.from(sha256(new TextEncoder().encode(sub)))
+    .map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+  return {
+    blob: `lsaix.wallet.google.${h}.blob.v2`,
+    meta: `lsaix.wallet.google.${h}.meta.v2`,
+    key: `lsaix.wallet.google.${h}.key.v2`,
+  };
+};
+export interface ProvisionedWallet {
+  meta: WalletMeta; account: LocalAccount; secret: string; created: boolean;
+}
+export async function provisionGoogleWallet(sub: string): Promise<ProvisionedWallet> {
+  if (!sub) throw new Error('GOOGLE_NO_SUB');
+  const keys = googleKeys(sub);
+  const [blobRaw, metaRaw, keyRaw] = await Promise.all([
+    SecureStore.getItemAsync(keys.blob),
+    SecureStore.getItemAsync(keys.meta),
+    SecureStore.getItemAsync(keys.key),
+  ]);
+  if (blobRaw && metaRaw && keyRaw) {
+    const meta = JSON.parse(metaRaw) as WalletMeta;
+    const { kind, secret } = parseSecretPayload(
+      decryptWithRawKey(JSON.parse(blobRaw) as RawKeyBlob, b64ToBytes(keyRaw)));
+    const account = accountFromSecret(kind, secret);
+    if (!isAddress(meta.address)
+      || account.address.toLowerCase() !== meta.address.toLowerCase()) {
+      throw new Error('INVALID_BLOB');
+    }
+    return { meta, account, secret, created: false };
+  }
+  const secret = newMnemonic();
+  const account = accountFromSecret('mnemonic', secret);
+  const deviceKey = await getRandomBytesAsync(32);
+  const blob = await encryptWithRawKey(JSON.stringify({ kind: 'mnemonic', secret }), deviceKey);
+  const meta: WalletMeta = { address: account.address, kind: 'mnemonic', createdAt: Date.now() };
+  await setSecure(keys.key, bytesToB64(deviceKey));
+  await setSecure(keys.blob, JSON.stringify(blob));
+  await setSecure(keys.meta, JSON.stringify(meta));
+  return { meta, account, secret, created: true };
+}
+export async function deleteGoogleWallet(sub: string): Promise<void> {
+  const keys = googleKeys(sub);
+  await SecureStore.deleteItemAsync(keys.blob);
+  await SecureStore.deleteItemAsync(keys.meta);
+  await SecureStore.deleteItemAsync(keys.key);
 }

@@ -8,6 +8,7 @@ import {
 } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, shortAddr } from '../utils/format';
+import { ConnectWalletButton } from '../components/ConnectWallet';
 
 /** Home overview (drawer “Home”; hidden from the bottom tab bar).
  *  Quick actions deep-link into the existing tabs/sections. */
@@ -36,7 +37,18 @@ export default function Home() {
         <PromoBanner height={130} />
         <TestnetBadge compact />
         <DemoBanner /><MainnetBanner />
+        {!!app.platformSettings.announcementVisible && !!app.platformSettings.announcement && (
+          <View style={{
+            backgroundColor: 'rgba(245,196,81,0.10)', borderColor: 'rgba(245,196,81,0.55)',
+            borderWidth: 1, borderRadius: 16, padding: 14,
+          }}>
+            <Text style={{ color: colors.gold, fontWeight: '700', lineHeight: 21 }}>
+              ✦ {app.platformSettings.announcement}
+            </Text>
+          </View>
+        )}
         <Sub>{t.homeNote}</Sub>
+        <ConnectWalletButton />
         <Card>
           <Row><Text style={s.label}>{t.address}</Text>
             <Text style={s.value}>{app.guest && !app.external ? t.guest : shortAddr(app.address)}</Text></Row>

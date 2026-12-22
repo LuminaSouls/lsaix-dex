@@ -28,9 +28,13 @@ export const fmtUsd = (n: number): string =>
   '$' + n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 0 : 2 });
 export const shortAddr = (a?: string | null): string =>
   a && a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : (a ?? '');
-export const fmtDate = (ms: number, lang: 'ar' | 'en'): string =>
-  new Date(ms).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
-export const timeAgo = (ms: number, lang: 'ar' | 'en'): string => {
+const LOCALES: Record<string, string> = {
+  en: 'en-GB', ar: 'ar-EG', es: 'es-ES', fr: 'fr-FR', de: 'de-DE', pt: 'pt-PT',
+  ru: 'ru-RU', tr: 'tr-TR', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', hi: 'hi-IN',
+};
+export const fmtDate = (ms: number, lang: string): string =>
+  new Date(ms).toLocaleString(LOCALES[lang] ?? 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+export const timeAgo = (ms: number, lang: string): string => {
   const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
   if (s < 60) return lang === 'ar' ? 'الآن' : 'now';
   const m = Math.floor(s / 60); if (m < 60) return lang === 'ar' ? `قبل ${m} د` : `${m}m ago`;

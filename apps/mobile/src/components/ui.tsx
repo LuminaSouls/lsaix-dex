@@ -8,7 +8,7 @@ import { tokenBySymbol, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtCountdown, fmtDate } from '../utils/format';
 import { OFFICIAL_LINKS } from '../config/contracts';
 import { Linking } from 'react-native';
-import type { Dict } from '../i18n';
+import { LANGS, type Dict } from '../i18n';
 
 export function Screen({ children }: { children: React.ReactNode }) {
   return <View style={s.screen}>{children}</View>;
@@ -76,13 +76,61 @@ export function ErrorText({ text }: { text: string | null }) {
   if (!text) return null;
   return <Text style={s.error}>{text}</Text>;
 }
-export function TokenBadge({ symbol }: { symbol: TokenSymbol }) {
+export function TokenIcon({ symbol, size = 28 }: { symbol: TokenSymbol; size?: number }) {
   const tok = tokenBySymbol(symbol);
   return (
-    <View style={[s.badge, { borderColor: tok.color }]}>
-      <Text style={{ color: tok.color, fontWeight: '800' }}>{tok.glyph}</Text>
+    <View style={{
+      width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: tok.color, borderColor: 'rgba(255,247,230,0.35)', borderWidth: 1,
+    }}>
+      <Text style={{ color: '#1d0f3d', fontWeight: '900', fontSize: size * 0.52 }}>{tok.glyph}</Text>
+    </View>
+  );
+}
+export function TokenBadge({ symbol }: { symbol: TokenSymbol }) {
+  return (
+    <View style={s.badge}>
+      <TokenIcon symbol={symbol} size={24} />
       <Text style={s.badgeText}>{symbol}</Text>
     </View>
+  );
+}
+/** Language picker: pill button opening a sheet with all 12 languages in
+ *  their native names. Selection persists via AppContext.setLang. */
+export function LanguagePicker({ compact }: { compact?: boolean }) {
+  const app = useApp(); const { t } = app;
+  const [open, setOpen] = useState(false);
+  const current = LANGS.find((l) => l.id === app.lang) ?? LANGS[0]!;
+  return (
+    <>
+      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={t.language}
+        style={({ pressed }) => [s.langPill, pressed && { opacity: 0.8 }]}>
+        <Text style={{ color: colors.gold, fontSize: 15 }}>🌐</Text>
+        <Text style={{ color: colors.text, fontWeight: '800', fontSize: 14 }}>{current.label}</Text>
+        <Text style={{ color: colors.gold, fontSize: 14 }}>▾</Text>
+      </Pressable>
+      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
+        <Pressable style={s.overlay} onPress={() => setOpen(false)}>
+          <Pressable style={s.sheet} onPress={() => undefined}>
+            <Title>{t.language}</Title>
+            <ScrollView style={{ maxHeight: 460 }}>
+              {LANGS.map((l) => {
+                const active = app.lang === l.id;
+                return (
+                  <Pressable key={l.id} onPress={() => { app.setLang(l.id); setOpen(false); }}
+                    accessibilityRole="button" accessibilityState={{ selected: active }}
+                    style={({ pressed }) => [s.langRow, active && s.langRowActive, pressed && { opacity: 0.8 }]}>
+                    <Text style={{ flex: 1, color: active ? colors.gold : colors.text, fontSize: 16, fontWeight: active ? '900' : '600' }}>{l.label}</Text>
+                    {active && <Text style={{ color: colors.gold, fontWeight: '900', fontSize: 16 }}>✓</Text>}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            {!compact && <GhostButton label={t.cancel} onPress={() => setOpen(false)} />}
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
   );
 }
 export function TokenPicker({ value, onChange, exclude }: { value: TokenSymbol; onChange: (s: TokenSymbol) => void; exclude?: TokenSymbol }) {
@@ -143,29 +191,32 @@ export function TokenPicker({ value, onChange, exclude }: { value: TokenSymbol; 
   );
 }
 export const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg, padding: 16, gap: 12, width: '100%', maxWidth: 760, alignSelf: 'center' },
-  card: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius, padding: 16, gap: 10 },
-  title: { color: colors.text, fontSize: 22, fontWeight: '800' },
-  sub: { color: colors.muted, fontSize: 13, lineHeight: 19 },
-  goldBtn: { backgroundColor: colors.gold, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', minHeight: 50 },
+  screen: { flex: 1, backgroundColor: colors.bg, padding: 18, gap: 14, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  card: { backgroundColor: colors.card, borderColor: 'rgba(155,107,255,0.38)', borderWidth: 1, borderRadius: 24, padding: 20, gap: 12, shadowColor: '#050210', shadowOpacity: 0.5, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
+  title: { color: colors.text, fontSize: 23, fontWeight: '900', letterSpacing: 0.2 },
+  sub: { color: colors.muted, fontSize: 13.5, lineHeight: 20 },
+  goldBtn: { backgroundColor: colors.gold, borderRadius: 18, paddingVertical: 15, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', minHeight: 56 },
   dangerBtn: { backgroundColor: colors.danger },
-  goldBtnText: { color: colors.goldText, fontWeight: '800', fontSize: 16 },
-  ghostBtn: { borderColor: colors.gold, borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center', backgroundColor: colors.bg2 },
+  goldBtnText: { color: colors.goldText, fontWeight: '900', fontSize: 16, letterSpacing: 0.2 },
+  ghostBtn: { borderColor: 'rgba(245,196,81,0.65)', borderWidth: 1, borderRadius: 999, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg2, minHeight: 48 },
   ghostText: { color: colors.gold, fontWeight: '700', fontSize: 15 },
   disabled: { opacity: 0.45 },
-  input: { backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1, borderRadius: 12, color: colors.text, padding: 12, fontSize: 16 },
+  input: { backgroundColor: colors.bg2, borderColor: 'rgba(155,107,255,0.45)', borderWidth: 1, borderRadius: 16, color: colors.text, paddingVertical: 14, paddingHorizontal: 16, fontSize: 16, minHeight: 52 },
   demo: { backgroundColor: '#3a2a08', borderColor: colors.goldDark, borderWidth: 1, borderRadius: 12, padding: 10, gap: 2 },
   demoTitle: { color: colors.gold, fontWeight: '800' },
   demoText: { color: colors.warn, fontSize: 12, lineHeight: 17 },
   locked: { backgroundColor: '#3d1030', borderColor: colors.danger, borderWidth: 1, borderRadius: 12, padding: 10 },
   lockedText: { color: '#ffb3c8', fontSize: 13, lineHeight: 19 },
   error: { color: colors.danger, fontSize: 13, lineHeight: 18 },
-  badge: { flexDirection: 'row', gap: 6, alignItems: 'center', borderWidth: 1, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 10, backgroundColor: colors.bg2 },
+  badge: { flexDirection: 'row', gap: 7, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(155,107,255,0.4)', borderRadius: 999, paddingVertical: 4, paddingStart: 4, paddingEnd: 12, backgroundColor: colors.card2 },
   badgeText: { color: colors.text, fontWeight: '800' },
   picker: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  langPill: { flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1, borderColor: 'rgba(245,196,81,0.55)', borderRadius: 999, paddingVertical: 8, paddingHorizontal: 14, backgroundColor: colors.card2, minHeight: 40 },
+  langRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: 'transparent' },
+  langRowActive: { backgroundColor: 'rgba(245,196,81,0.14)', borderColor: colors.goldDark },
   chev: { color: colors.gold, fontSize: 18 },
   overlay: { flex: 1, backgroundColor: 'rgba(10,4,24,0.7)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: colors.bg2, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 18, gap: 10, borderColor: colors.border, borderWidth: 1 },
+  sheet: { backgroundColor: colors.bg2, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, gap: 10, borderColor: colors.border, borderWidth: 1, width: '100%', maxWidth: 520, alignSelf: 'center' },
   tokenRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
   tokenName: { color: colors.text, fontWeight: '700' },
   testnet: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#2a1a05', borderColor: colors.gold, borderWidth: 1, borderRadius: 12, padding: 8 },

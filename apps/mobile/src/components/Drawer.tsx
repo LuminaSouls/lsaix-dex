@@ -5,7 +5,7 @@ import {
 import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
 import { shortAddr } from '../utils/format';
-import { TestnetBadge } from './ui';
+import { LanguagePicker, TestnetBadge } from './ui';
 import type { InfoSection } from '../content/info';
 
 export type DrawerNavigate = (name: string, params?: object) => void;
@@ -29,25 +29,46 @@ export function HamburgerIcon() {
 /** Global header shown above every main screen. Physical LTR row so the
  *  hamburger always sits on the RIGHT, in Arabic (RTL) and English alike. */
 export function GlobalHeader({ onMenu }: { onMenu: () => void }) {
-  const { t } = useApp();
+  const app = useApp(); const { t } = app;
   return (
     <View style={{
       direction: 'ltr', flexDirection: 'row', alignItems: 'center', gap: 10,
       paddingHorizontal: 16, paddingVertical: 10,
-      backgroundColor: colors.bg2, borderBottomColor: colors.border, borderBottomWidth: 1,
+      backgroundColor: colors.bg2, borderBottomColor: 'rgba(245,196,81,0.22)', borderBottomWidth: 1,
     }}>
-      <Text style={{ color: colors.gold, fontSize: 20, fontWeight: '900' }}>✦</Text>
+      <View style={{
+        width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: colors.gold, borderColor: colors.gold2, borderWidth: 1,
+      }}>
+        <Text style={{ color: colors.goldText, fontSize: 19, fontWeight: '900' }}>♛</Text>
+      </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16 }} numberOfLines={1}>
-          LuminaSouls DEX
+        <Text style={{ color: colors.text, fontWeight: '900', fontSize: 16 }} numberOfLines={1}>
+          LuminaSouls <Text style={{ color: colors.gold }}>DEX</Text>
         </Text>
-        <Text style={{ color: colors.gold, fontSize: 11, fontWeight: '700' }} numberOfLines={1}>
-          Sepolia Testnet · شبكة اختبار
+        <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '700' }} numberOfLines={1}>
+          Sepolia Testnet
         </Text>
       </View>
+      <View style={{
+        flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999,
+        borderWidth: 1, borderColor: 'rgba(245,196,81,0.5)', paddingVertical: 5, paddingHorizontal: 10,
+        backgroundColor: 'rgba(245,196,81,0.08)',
+      }}>
+        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: app.chainId === 11155111 ? colors.success : colors.danger }} />
+        <Text style={{ color: colors.gold, fontSize: 11.5, fontWeight: '800' }}>Sepolia</Text>
+      </View>
+      {app.address ? (
+        <View style={{
+          borderRadius: 999, borderWidth: 1, borderColor: colors.borderSoft,
+          paddingVertical: 6, paddingHorizontal: 11, backgroundColor: colors.card,
+        }}>
+          <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '800' }}>{shortAddr(app.address)}</Text>
+        </View>
+      ) : null}
       <Pressable onPress={onMenu} accessibilityRole="button" accessibilityLabel={t.openMenu}
         style={({ pressed }) => ({
-          width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
+          width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
           backgroundColor: colors.card, borderColor: colors.goldDark, borderWidth: 1,
           opacity: pressed ? 0.8 : 1,
         })}>
@@ -134,10 +155,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     { key: 'help', icon: '✉', label: t.helpSupport, route: 'Info', action: () => info('help', 'help') },
     {
       key: 'signout', icon: '⏻', label: t.signOutLock, route: '', danger: true,
-      action: () => close(() => {
-        if (app.googleProfile) void app.googleSignOut().catch(() => undefined);
-        app.lock();
-      }),
+      action: () => close(() => { void app.signOut().catch(() => undefined); }),
     },
   ];
   const groups: [string, DrawerItem[]][] = [
@@ -156,7 +174,8 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
   const prof = app.googleProfile;
   const profileName = prof?.name || (app.address && !app.guest ? shortAddr(app.address) : t.guestProfile);
   const profileSub = prof?.email
-    || (app.address && !app.guest ? `${t.walletConnected} · ${shortAddr(app.address)}` : t.guest);
+    ? `${prof.email}${app.address ? ` · ${shortAddr(app.address)}` : ''}`
+    : (app.address ? `${t.walletConnected} · ${shortAddr(app.address)}` : t.guest);
 
   if (!mounted && !open) return null;
   return (
@@ -207,6 +226,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
             </Pressable>
           </View>
           <View style={{ marginVertical: 8 }}><TestnetBadge compact /></View>
+          <View style={{ alignItems: 'flex-start' }}><LanguagePicker /></View>
           {groups.map(([title, items]) => (
             <View key={title} style={{ gap: 2 }}>
               <Text style={{

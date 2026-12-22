@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, TokenBadge, TokenPicker, s } from '../components/ui';
+import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, TokenBadge, TokenIcon, TokenPicker, s } from '../components/ui';
 import { PriceChart, simulatedSeries } from '../components/PriceChart';
 import { fetchRecentTrades, fetchSyncPrices } from '../chain/client';
 import { demoValueTusdc } from '../chain/demo';
@@ -88,16 +88,41 @@ export default function Pools() {
             {pools.length === 0 && <Card><Sub>{app.loading ? t.loading : t.noActivity}</Sub></Card>}
             {pools.map((p) => (
               <Card key={`${p.a}/${p.b}`}>
-                <Row><View style={{ flexDirection: 'row', gap: 6 }}><TokenBadge symbol={p.a} /><TokenBadge symbol={p.b} /></View>
-                  <Text style={{ color: colors.gold, fontWeight: '800' }}>{p.a}/{p.b}</Text></Row>
-                <Row><Text style={s.label}>{t.reserves}</Text><Text style={s.value}>{fmt(p.reserveA, tokenBySymbol(p.a).decimals)} {p.a} · {fmt(p.reserveB, tokenBySymbol(p.b).decimals)} {p.b}</Text></Row>
-                <Row><Text style={s.label}>{t.tvl}</Text><Text style={s.value}>{tvl(p)}</Text></Row>
-                <Row><Text style={s.label}>{t.apy}</Text><Text style={s.value}>{apy(p)}</Text></Row>
-                <Row><Text style={s.label}>{t.volume24h}</Text><Text style={s.value}>{volume24h(p)}</Text></Row>
-                <Row><Text style={s.label}>{t.yourLp}</Text><Text style={s.value}>{p.lpTotal > 0n ? `${(Number(p.lpMine * 10000n / p.lpTotal) / 100).toFixed(2)}%` : '0%'}</Text></Row>
+                <Row>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <TokenIcon symbol={p.a} size={36} />
+                    <View style={{ marginStart: -12 }}><TokenIcon symbol={p.b} size={36} /></View>
+                    <Text style={{ color: colors.text, fontWeight: '900', fontSize: 17, marginStart: 10 }}>{p.a}/{p.b}</Text>
+                  </View>
+                  <View style={{
+                    borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10,
+                    backgroundColor: 'rgba(245,196,81,0.12)', borderColor: 'rgba(245,196,81,0.45)', borderWidth: 1,
+                  }}>
+                    <Text style={{ color: colors.gold, fontSize: 11.5, fontWeight: '800' }}>Sepolia</Text>
+                  </View>
+                </Row>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {([
+                    [t.tvl, tvl(p)],
+                    [t.apy, apy(p)],
+                    [t.volume24h, volume24h(p)],
+                  ] as const).map(([k, v]) => (
+                    <View key={k} style={{
+                      flex: 1, backgroundColor: colors.surface, borderColor: colors.borderSoft, borderWidth: 1,
+                      borderRadius: 16, padding: 12, gap: 2,
+                    }}>
+                      <Text style={{ color: colors.muted, fontSize: 11 }}>{k}</Text>
+                      <Text style={{ color: colors.text, fontWeight: '900', fontSize: 15 }} numberOfLines={1}>{v}</Text>
+                    </View>
+                  ))}
+                </View>
+                <Row><Text style={s.label}>{t.reserves}</Text>
+                  <Text style={s.value}>{fmt(p.reserveA, tokenBySymbol(p.a).decimals)} {p.a} · {fmt(p.reserveB, tokenBySymbol(p.b).decimals)} {p.b}</Text></Row>
+                <Row><Text style={s.label}>{t.yourLp}</Text>
+                  <Text style={s.value}>{p.lpTotal > 0n ? `${(Number(p.lpMine * 10000n / p.lpTotal) / 100).toFixed(2)}%` : '0%'}</Text></Row>
+                <GoldButton label={t.addLiquidity} disabled={locked} onPress={() => { setSelected(p); setMode('add'); }} />
                 <Row>
                   <GhostButton label={t.poolDetail} onPress={() => { setSelected(p); setMode('add'); }} />
-                  <GhostButton label={t.addLiquidity} disabled={locked} onPress={() => { setSelected(p); setMode('add'); }} />
                   <GhostButton label={t.removeLiquidity} disabled={locked || p.lpMine === 0n} onPress={() => { setSelected(p); setMode('remove'); }} />
                 </Row>
               </Card>

@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Address } from 'viem';
 import { isDeployed, isOwnerAddress, moderationDeployed, escrowDeployed } from '../config';
-import { t as translate, type Lang, type MsgKey } from '../i18n';
+import { t as translate, isLang, type Lang, type MsgKey } from '../i18n';
 import {
   loadDemo, saveDemo, resetDemo as resetDemoState, demoModRecordOf, demoCaseOf,
   demoModAction, demoConfiscate, demoSubmitAppeal, demoEscrowAdmin,
@@ -48,7 +48,7 @@ interface AppCtx {
   demo: DemoState; setDemo: (s: DemoState) => void; resetDemo: () => void;
   address: Address | null; chainId: number | null; connecting: boolean;
   connect: () => Promise<void>; disconnect: () => void; switchChain: () => Promise<void>;
-  isOwner: boolean; demoAdmin: boolean; setDemoAdmin: (v: boolean) => void; adminUnlocked: boolean;
+  isOwner: boolean; isAdminEmail: boolean; demoAdmin: boolean; setDemoAdmin: (v: boolean) => void; adminUnlocked: boolean;
   deployed: boolean;
   onchainBalances: Record<string, bigint> | null; onchainPoints: bigint | null;
   refreshOnchain: () => Promise<void>;
@@ -85,7 +85,7 @@ const ls = (k: string) => { try { return localStorage.getItem(k); } catch { retu
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(() => (ls('lsaix.lang') === 'en' ? 'en' : 'ar'));
+  const [lang, setLangState] = useState<Lang>(() => { const v = ls('lsaix.lang'); return isLang(v) ? v : 'en'; });
   const [route, setRoute] = useState<Route>(() => routeFromHash());
   const [section, setSection] = useState<RouteSection | null>(() => sectionFromHash());
   const [demo, setDemoState] = useState<DemoState>(() => loadDemo());
@@ -280,7 +280,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [address]);
   useEffect(() => { setWarnDismissed(false); void refreshModeration(); }, [refreshModeration]);
   const requireAdmin = useCallback(() => {
-    if (isDeployed && !isOwnerAddress(address)) throw new Error('ADMIN_ONLY');
+    if (isDeployed && !isOwnerAddress(address)) throw new Error('ADMIN_ONLY'); // on-chain writes: owner wallet only
   }, [address]);
   const doModAction = useCallback(async (
     action: 'warn' | 'ban' | 'unban' | 'clearWarnings', user: Address, reason: string,
@@ -379,10 +379,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const googleSignOut = useCallback(() => { gisSignOut(); setGoogleProfile(null); }, []);
 
   const isOwner = isOwnerAddress(address);
+  // Admin-by-email: owner's Google email stored only as SHA-256 hash.
+  const [isAdminEmail, setIsAdminEmail] = useState(false);
+  useEffect(() => {
+    const email = googleProfile?.email?.trim().toLowerCase();
+    if (!email) { setIsAdminEmail(false); return; }
+    let live = true;
+    void crypto.subtle.digest('SHA-256', new TextEncoder().encode(email)).then((buf) => {
+      const hex = Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0')).join('');
+      if (live) setIsAdminEmail(
+        hex === '24f5bb26776ddfdf9715384bba5f67cd5fc9f61cffc5775261439acfcdc07f35');
+    }).catch(() => { if (live) setIsAdminEmail(false); });
+    return () => { live = false; };
+  }, [googleProfile?.email]);
   const value = useMemo<AppCtx>(() => ({
     lang, setLang, t, route, go, section, demo, setDemo, resetDemo,
     address, chainId, connecting, connect, disconnect, switchChain,
-    isOwner, demoAdmin, setDemoAdmin, adminUnlocked: isOwner || (!isDeployed && demoAdmin),
+    isOwner, isAdminEmail, demoAdmin, setDemoAdmin, adminUnlocked: isOwner || isAdminEmail || (!isDeployed && demoAdmin),
     deployed: isDeployed, onchainBalances, onchainPoints, refreshOnchain,
     favorites, toggleFavorite, slippage, setSlippage, txs, addTx, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, dismissWarning: () => setWarnDismissed(true),
@@ -392,7 +406,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     walletLinks, linkWalletToGoogle, unlinkWalletFromGoogle,
     cloudBackupUpload, cloudBackupRestore, cloudBackupDelete,
   }), [lang, setLang, t, route, go, section, demo, setDemo, resetDemo, address, chainId, connecting,
-    connect, disconnect, switchChain, isOwner, demoAdmin, onchainBalances, onchainPoints,
+    connect, disconnect, switchChain, isOwner, isAdminEmail, demoAdmin, onchainBalances, onchainPoints,
     refreshOnchain, favorites, toggleFavorite, slippage, setSlippage, txs, addTx, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, chainInvalidAttempts, refreshModeration,
     doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,

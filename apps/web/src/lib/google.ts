@@ -12,7 +12,8 @@
  */
 import type { Address } from 'viem';
 
-export const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || '';
+export const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)
+  || '940494595333-pnilf9qk3jnd5dj0163dko12morvsv6i.apps.googleusercontent.com'; // public ID, project luminasouls-dex
 export const googleConfigured = (): boolean => !!GOOGLE_CLIENT_ID;
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 

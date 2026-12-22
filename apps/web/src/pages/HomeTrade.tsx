@@ -124,6 +124,9 @@ export function TradePage() {
   const [amount, setAmount] = useState('1500');
   const [picker, setPicker] = useState<'from' | 'to' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [chainQuote, setChainQuote] = useState<bigint | null>(null);
   const [feeBps, setFeeBps] = useState<number>(demo.rewards.feeBps);
   const fromBal = useBalance(from);
@@ -195,7 +198,10 @@ export function TradePage() {
         <div className="swap-col">
           <div className="card glow">
             <div className="row between"><h2 style={{ margin: 0 }}>{t('swap')}</h2>
-              <span className="badge">{t('fee')} <span className="num">{(feeBps / 100).toFixed(2)}%</span></span></div>
+              <span className="row" style={{ gap: 8 }}>
+                <span className="badge">{t('fee')} <span className="num">{(feeBps / 100).toFixed(2)}%</span></span>
+                <button className="icon-btn" aria-label={t('swapSettings')} onClick={() => setSettingsOpen(true)}>⚙</button>
+              </span></div>
             <div style={{ height: 12 }} />
             <div className="swap-box">
               <div className="top"><span>{t('youPay')}</span>
@@ -225,10 +231,14 @@ export function TradePage() {
             </div>
             <div style={{ height: 12 }} />
             {amountIn > 0n && !amountOut && <div className="notice">{t('noRoute')}</div>}
+            <button className="details-toggle" aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((v) => !v)}>
+              <span className="num">{amountOut && amountIn > 0n
+                ? `1 ${from} \u2248 ${fmtNum((Number(amountOut) / 10 ** (to === 'tUSDC' || to === 'tUSDT' ? 6 : to === 'tWBTC' ? 8 : 18)) / (Number(amountIn) / 10 ** (from === 'tUSDC' || from === 'tUSDT' ? 6 : from === 'tWBTC' ? 8 : 18)), 6)} ${to}` : t('details')}</span>
+              <span aria-hidden>{detailsOpen ? '\u25b4' : '\u25be'}</span>
+            </button>
+            {detailsOpen && (
             <div>
-              <div className="kv"><span className="k">{t('rate')}</span>
-                <span className="v num">{amountOut && amountIn > 0n
-                  ? `1 ${from} ≈ ${fmtNum((Number(amountOut) / 10 ** (to === 'tUSDC' || to === 'tUSDT' ? 6 : to === 'tWBTC' ? 8 : 18)) / (Number(amountIn) / 10 ** (from === 'tUSDC' || from === 'tUSDT' ? 6 : from === 'tWBTC' ? 8 : 18)), 6)} ${to}` : '—'}</span></div>
               <div className="kv"><span className="k">{t('route')}</span>
                 <span className="v num">{quote ? quote.route.join(' → ') : `${from} → ${to}`}</span></div>
               <div className="kv"><span className="k">{t('fee')} ({(feeBps / 100).toFixed(2)}%)</span>
@@ -240,19 +250,10 @@ export function TradePage() {
               <div className="kv"><span className="k">{t('ownerWallet')}</span>
                 <span className="v mono">{OWNER_ADDRESS.slice(0, 10)}…{OWNER_ADDRESS.slice(-6)}</span></div>
             </div>
-            <label className="field" style={{ marginTop: 12 }}>
-              <span>{t('slippage')} (%)</span>
-              <div className="row wrap">
-                {[0.1, 0.5, 1, 3].map((v) => (
-                  <button key={v} className={`chip${slippage === v ? ' active' : ''}`} onClick={() => setSlippage(v)}>{v}%</button>
-                ))}
-                <input className="input" style={{ maxWidth: 110 }} inputMode="decimal" dir="ltr" value={slippage}
-                  onChange={(e) => setSlippage(Number(e.target.value))} aria-label={t('slippage')} />
-              </div>
-            </label>
+            )}
             <button className="btn primary big block" disabled={busy || amountIn <= 0n || !amountOut || insufficient}
-              onClick={() => void doSwap()}>
-              {busy ? t('swapping') : insufficient ? t('insufficient') : amountIn <= 0n ? t('enterAmount') : t('swapNow')}
+              onClick={() => setReview(true)}>
+              {busy ? t('swapping') : insufficient ? t('insufficient') : amountIn <= 0n ? t('enterAmount') : t('reviewSwap')}
             </button>
             {!deployed && <p className="xs muted" style={{ marginTop: 8 }}>{t('demoSwapNote')}</p>}
           </div>
@@ -266,6 +267,56 @@ export function TradePage() {
           <RecentTrades limit={4} />
         </div>
       </div>
+      {review && (
+        <div className="modal-back" onClick={() => setReview(false)}>
+          <div className="modal" role="dialog" aria-label={t('reviewSwap')} onClick={(e) => e.stopPropagation()}>
+            <h2>{t('reviewSwap')}</h2>
+            <div className="swap-box">
+              <div className="row"><TokenIcon sym={from} size={34} />
+                <span className="grow"><b className="num" style={{ fontSize: 20 }}>{fmtRaw(amountIn, from, 6)} {from}</b><br />
+                <span className="xs muted">{t('youPay')}</span></span></div>
+              <div style={{ textAlign: 'center', color: 'var(--gold)', fontWeight: 900 }}>↓</div>
+              <div className="row"><TokenIcon sym={to} size={34} />
+                <span className="grow"><b className="num" style={{ fontSize: 20 }}>{amountOut ? fmtRaw(amountOut, to, 6) : '0'} {to}</b><br />
+                <span className="xs muted">{t('youReceive')}</span></span></div>
+            </div>
+            <div style={{ height: 10 }} />
+            <div className="kv"><span className="k">{t('priceImpact')}</span>
+              <span className="v num">{quote ? `${quote.priceImpactPct.toFixed(2)}%` : '—'}</span></div>
+            <div className="kv"><span className="k">{t('minReceived')}</span>
+              <span className="v num">{amountOut ? `${fmtRaw(minOut, to, 6)} ${to}` : '—'}</span></div>
+            <div className="kv"><span className="k">{t('fee')} ({(feeBps / 100).toFixed(2)}%)</span>
+              <span className="v num">{fmtRaw(feeAmount, from, 6)} {from} · {t('feeToProject')}</span></div>
+            <div className="kv"><span className="k">{t('route')}</span>
+              <span className="v num">{quote ? quote.route.join(' → ') : `${from} → ${to}`}</span></div>
+            <div style={{ height: 14 }} />
+            <button className="btn primary big block" disabled={busy}
+              onClick={() => { setReview(false); void doSwap(); }}>
+              {busy ? t('swapping') : t('confirmSwap')}
+            </button>
+            <div style={{ height: 8 }} />
+            <button className="btn ghost block" onClick={() => setReview(false)}>{t('cancel')}</button>
+          </div>
+        </div>
+      )}
+      {settingsOpen && (
+        <div className="modal-back" onClick={() => setSettingsOpen(false)}>
+          <div className="modal" role="dialog" aria-label={t('swapSettings')} onClick={(e) => e.stopPropagation()}>
+            <h2>{t('swapSettings')}</h2>
+            <label className="field">
+              <span>{t('slippage')} (%)</span>
+              <div className="row wrap">
+                {[0.1, 0.5, 1, 3].map((v) => (
+                  <button key={v} className={`chip${slippage === v ? ' active' : ''}`} onClick={() => setSlippage(v)}>{v}%</button>
+                ))}
+                <input className="input" style={{ maxWidth: 110 }} inputMode="decimal" dir="ltr" value={slippage}
+                  onChange={(e) => setSlippage(Number(e.target.value))} aria-label={t('slippage')} />
+              </div>
+            </label>
+            <button className="btn primary block" onClick={() => setSettingsOpen(false)}>{t('close')}</button>
+          </div>
+        </div>
+      )}
       <TokenPicker open={picker !== null} exclude={picker === 'from' ? to : from}
         onClose={() => setPicker(null)}
         onPick={(s) => { if (picker === 'from') setFrom(s); else setTo(s); }} />

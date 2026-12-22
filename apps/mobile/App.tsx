@@ -53,7 +53,7 @@ function Root() {
   if (app.loading && !app.demo) {
     return <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={colors.gold} size="large" /></View>;
   }
-  const needsOnboarding = !app.unlocked && !app.guest && !app.external;
+  const needsOnboarding = !app.unlocked; // Google-only sign-in gate
   if (needsOnboarding) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><Onboarding /></SafeAreaView>;
   // Banned: platform blocked except appeal + official links (BannedScreen).
   if (app.modRecord?.status === 2) {
@@ -80,20 +80,20 @@ function Root() {
         theme={{ ...DarkTheme, colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg2, text: colors.text, border: colors.border, primary: colors.gold } }}>
         <Tab.Navigator initialRouteName="Trade" screenOptions={{
           headerShown: false,
-          tabBarStyle: { backgroundColor: colors.bg2, borderTopColor: colors.border },
+          tabBarStyle: { backgroundColor: colors.bg2, borderTopColor: 'rgba(245,196,81,0.22)', height: 62, paddingTop: 6, paddingBottom: 8 },
           tabBarActiveTintColor: colors.gold, tabBarInactiveTintColor: colors.muted,
           tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
         }}>
           {/* Home is reachable from the drawer; hidden from the tab bar. */}
           <Tab.Screen name="Home" component={Home}
             options={{ title: app.t.home, tabBarButton: () => null }} />
-          <Tab.Screen name="Trade" component={Swap} options={{ title: app.t.trade, tabBarIcon: icon('⇅') }} />
+          <Tab.Screen name="Trade" component={Swap} options={{ title: app.t.swap, tabBarIcon: icon('⇅') }} />
           <Tab.Screen name="Pools" component={Pools} options={{ title: app.t.pools, tabBarIcon: icon('✦') }} />
           <Tab.Screen name="Stake" component={Stake} options={{ title: app.t.stake, tabBarIcon: icon('♛') }} />
           <Tab.Screen name="Launch" component={Launch} options={{ title: app.t.launch, tabBarIcon: icon('↗') }} />
           <Tab.Screen name="Rewards" component={Rewards} options={{ title: app.t.rewards, tabBarIcon: icon('★') }} />
-          <Tab.Screen name="Wallet" component={Wallet} options={{ title: app.t.wallet, tabBarIcon: icon('⬢') }} />
-          <Tab.Screen name="More" component={MoreStack} options={{ title: app.t.more, tabBarIcon: icon('☰') }} />
+          <Tab.Screen name="Wallet" component={Wallet} options={{ title: app.t.wallet, tabBarButton: () => null }} />
+          <Tab.Screen name="More" component={MoreStack} options={{ title: app.t.more, tabBarButton: () => null }} />
         </Tab.Navigator>
       </NavigationContainer>
       <Drawer

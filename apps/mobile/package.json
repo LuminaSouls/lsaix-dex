@@ -10,6 +10,7 @@
     "expo": "~58.1.4",
     "expo-auth-session": "~58.0.20",
     "expo-clipboard": "~58.0.4",
+    "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-linking": "~58.0.17",
     "expo-local-authentication": "~58.0.3",
@@ -39,7 +40,8 @@
     "ios": "expo run:ios",
     "start": "expo start",
     "typecheck": "tsc --noEmit",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "check:all": "../web/node_modules/.bin/esbuild scripts/check-all.ts --bundle --platform=node --format=cjs --alias:@react-native-async-storage/async-storage=./scripts/async-storage-stub.ts --outfile=/tmp/check-all.cjs && node /tmp/check-all.cjs"
   },
   "version": "1.0.0"
 }

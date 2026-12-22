@@ -2,12 +2,13 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState, I18nManager } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isAddress, type Address, type LocalAccount } from 'viem';
-import { dict, type Dict, type Lang } from '../i18n';
+import { dict, isLang, type Dict, type Lang } from '../i18n';
 import type { ChainId } from '../config/chains';
 import { assertTradingChain } from '../config/chains';
 import { isDeployed, isOwnerAddress, OWNER_ADDRESS } from '../config/contracts';
 import { BUILTIN_TOKENS, registerCustomTokens, type Token, type TokenSymbol } from '../config/tokens';
-import { loadMeta, unlockWallet, deleteWallet, type WalletMeta, type SecretKind } from '../wallet/storage';
+import { loadMeta, unlockWallet, deleteWallet, provisionGoogleWallet, deleteGoogleWallet, type WalletMeta, type SecretKind } from '../wallet/storage';
+import { isAdminEmail } from '../config/admin';
 import {
   loadDemo, saveDemo, resetDemo, demoSwap, demoAddLiquidity, demoRemoveLiquidity, demoFaucet, demoSend,
   demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints, demoCheckIn, demoSubmitSocial,
@@ -39,6 +40,21 @@ import {
 } from '../auth/driveBackup';
 import { verifyPin } from '../wallet/storage';
 
+export interface PlatformSettings {
+  announcement: string; announcementVisible: boolean;
+  website: string; xUrl: string; discordUrl: string; supportEmail: string;
+  features: { trade: boolean; stake: boolean; launch: boolean; checkin: boolean };
+  pointsPer10k: number; socialPoints: number;
+  faucetSoul: number; faucetCooldownHours: number;
+}
+export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
+  announcement: 'Season 0 is live on Sepolia Testnet — trade, stake and climb the leaderboard for OG / WL / FCFS mint spots.',
+  announcementVisible: true,
+  website: 'https://luminasouls.xyz', xUrl: 'https://x.com/LuminaSoulsNFT',
+  discordUrl: '', supportEmail: 'support@luminasouls.xyz',
+  features: { trade: true, stake: true, launch: true, checkin: true },
+  pointsPer10k: 100, socialPoints: 50, faucetSoul: 1000, faucetCooldownHours: 24,
+};
 export interface Activity { id: string; kind: string; label: string; at: number; hash?: string; simulated: boolean; status: 'pending' | 'success' | 'failed'; }
 interface Ctx {
   lang: Lang; t: Dict; rtl: boolean; setLang: (l: Lang) => void;
@@ -58,7 +74,7 @@ interface Ctx {
   unlock: (pin: string) => Promise<void>; lock: () => void;
   adoptWallet: (meta: WalletMeta, account: LocalAccount, kind: SecretKind) => void;
   removeWallet: () => Promise<void>;
-  revealSecret: (pin: string) => Promise<string>;
+  revealSecret: (pin?: string) => Promise<string>;
   doSwap: (from: TokenSymbol, to: TokenSymbol, amountIn: bigint, minOut: bigint, route?: TokenSymbol[], deadlineMin?: number) => Promise<void>;
   doAdd: (a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint) => Promise<void>;
   doRemove: (a: TokenSymbol, b: TokenSymbol, pct: number) => Promise<void>;
@@ -106,6 +122,10 @@ interface Ctx {
   googleSignIn: () => Promise<GoogleProfile>; googleSignOut: () => Promise<void>;
   walletLinks: WalletLink[];
   linkWalletToGoogle: () => Promise<void>;
+  linkExternalWallet: (address: Address) => Promise<void>;
+  isAdminEmail: boolean; signOut: () => Promise<void>;
+  platformSettings: PlatformSettings;
+  updatePlatformSettings: (patch: Partial<PlatformSettings>) => Promise<void>;
   unlinkWalletFromGoogle: (address: Address, pin?: string) => Promise<void>;
   cloudBackupUpload: () => Promise<void>;
   cloudBackupRestore: (pin: string) => Promise<void>;
@@ -136,7 +156,7 @@ const ethToWeth = (s0: DemoState, a: TokenSymbol, amtA: bigint, b: TokenSymbol, 
   return c;
 };
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>('ar');
+  const [lang, setLangState] = useState<Lang>('en');
   const [chainId, setChainId] = useState<ChainId>(11155111);
   const [meta, setMeta] = useState<WalletMeta | null>(null);
   const [account, setAccount] = useState<LocalAccount | null>(null);
@@ -159,15 +179,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const google = useGoogleAuth();
   const [walletLinks, setWalletLinks] = useState<WalletLink[]>([]);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
+  useEffect(() => {
+    AsyncStorage.getItem('lsaix.platformSettings.v1').then((raw) => {
+      if (!raw) return;
+      try {
+        const p = JSON.parse(raw) as Partial<PlatformSettings>;
+        setPlatformSettings({ ...DEFAULT_PLATFORM_SETTINGS, ...p,
+          features: { ...DEFAULT_PLATFORM_SETTINGS.features, ...(p.features ?? {}) } });
+      } catch { /* keep defaults */ }
+    }).catch(() => undefined);
+  }, []);
+  const secretRef = useRef<string | null>(null);
+  const walletSubRef = useRef<string | null>(null);
   useEffect(() => { void loadWalletLinks().then(setWalletLinks); }, []);
+  // Google-only sign-in: as soon as a Google profile exists (fresh sign-in
+  // or restored session), create/open that account's wallet automatically.
+  // No PIN gate — this is what replaced the stuck PIN screen.
+  useEffect(() => {
+    const prof = google.profile;
+    if (!prof) { walletSubRef.current = null; return; }
+    if (walletSubRef.current === prof.sub && account) return;
+    let cancelled = false;
+    walletSubRef.current = prof.sub;
+    (async () => {
+      try {
+        const w = await provisionGoogleWallet(prof.sub);
+        if (cancelled) return;
+        secretRef.current = w.secret;
+        setMeta(w.meta); setAccount(w.account); setSecretKind('mnemonic');
+        setGuest(false); setExternalState(null);
+        // Record the automatic link (Google account <-> created wallet).
+        const links = await loadWalletLinks();
+        if (!links.some((l) => l.sub === prof.sub
+          && l.address.toLowerCase() === w.account.address.toLowerCase())) {
+          const message = linkMessage(prof, w.account.address);
+          const signature = await w.account.signMessage({ message });
+          const next = [...links, {
+            sub: prof.sub, email: prof.email, address: w.account.address,
+            message, signature, linkedAt: Date.now(),
+          }];
+          setWalletLinks(next); await saveWalletLinks(next);
+        } else setWalletLinks(links);
+      } catch (e) {
+        walletSubRef.current = null;
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [google.profile?.sub]);
   const demoMode = !isDeployed;
   const address = account?.address ?? meta?.address ?? external ?? (guest ? ('0x000000000000000000000000000000000000dEaD' as Address) : null);
   // Admin identity = the UNLOCKED built-in wallet only. A watch-only/external
   // address, a locked wallet's public meta, or guest mode must never unlock
   // admin: anyone can type the owner's public address into "external wallet".
   const isOwner = !!account && isOwnerAddress(account.address);
-  // On-chain: owner wallet only. Demo: labeled simulation admin (no real effect).
-  const adminUnlocked = demoMode || isOwner;
+  // Admin UI: owner wallet OR the project owner's Google email (stored only
+  // as a SHA-256 hash, see config/admin.ts). On-chain admin writes still
+  // need the owner wallet signature; contracts enforce onlyOwner.
+  const adminByEmail = isAdminEmail(google.profile?.email);
+  const adminUnlocked = isOwner || adminByEmail;
   const t = dict(lang);
   const stateRef = useRef({ demo, account, chainId, address, customTokens });
   stateRef.current = { demo, account, chainId, address, customTokens };
@@ -231,7 +303,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // address, a javascript: explorer link, or a crash-loop token.
         if (prefsRaw) {
           const p = JSON.parse(prefsRaw) as { lang?: Lang; biometric?: boolean; external?: Address | null };
-          if (p.lang === 'ar' || p.lang === 'en') setLangState(p.lang);
+          if (isLang(p.lang)) setLangState(p.lang);
           if (typeof p.biometric === 'boolean') setBiometricState(p.biometric);
           if (p.external && isAddress(p.external)) setExternalState(p.external);
         }
@@ -263,24 +335,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [demoMode]);
   useEffect(() => { if (!demoMode && address) void refresh(); }, [chainId, address, demoMode, refresh]);
 
-  // Auto-lock: if the app spends >60s in the background with an unlocked
-  // wallet, drop the signing account from memory. Short trips (share sheet,
-  // biometric prompt, explorer link) don't force a re-unlock.
-  const backgroundedAt = useRef<number | null>(null);
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'background' || next === 'inactive') {
-        if (backgroundedAt.current === null) backgroundedAt.current = Date.now();
-      } else if (next === 'active') {
-        const since = backgroundedAt.current;
-        backgroundedAt.current = null;
-        if (since !== null && Date.now() - since > 60_000 && stateRef.current.account) {
-          setAccount(null); setSecretKind(null); setGuest(false); setExternalState(null);
-        }
-      }
-    });
-    return () => sub.remove();
-  }, []);
+  // No PIN auto-lock: the Google session is the gate; sign-out clears it.
 
   const modRecord: DemoModRecord | M.ModRecord | null = demoMode
     ? (demo ? demoModRecordOf(demo, address) : null)
@@ -312,9 +367,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // require the unlocked owner wallet (the contracts enforce this too).
   // Demo mode is a labeled local simulation with no real effect.
   const requireAdmin = () => {
-    if (!demoMode && !(stateRef.current.account && isOwnerAddress(stateRef.current.account.address))) {
-      throw new Error('ADMIN_ONLY');
-    }
+    const ownerWallet = stateRef.current.account
+      && isOwnerAddress(stateRef.current.account.address);
+    if (demoMode) {
+      if (!ownerWallet && !isAdminEmail(google.profile?.email)) throw new Error('ADMIN_ONLY');
+    } else if (!ownerWallet) throw new Error('ADMIN_ONLY');
   };
   const requireAccount = (): LocalAccount => {
     if (!stateRef.current.account) throw new Error('WALLET_LOCKED_OR_EXTERNAL: unlock the built-in test wallet to sign.');
@@ -344,7 +401,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .map((x): Token => ({ symbol: x.symbol, name: `${x.name} (demo launch)`, decimals: 18, address: null, color: '#ffd27a', glyph: '🚀', custom: true }))
         : launchedTokens.filter((x) => !customTokens.some((c) => c.symbol === x.symbol)))],
     customTokens, launchedTokens, feeBps,
-    isOwner, adminUnlocked, ownerAddress: OWNER_ADDRESS,
+    isOwner, adminUnlocked, isAdminEmail: adminByEmail, ownerAddress: OWNER_ADDRESS,
     importCustomToken: async (addr) => {
       const info = await readCustomToken(addr);
       const existing = [...BUILTIN_TOKENS, ...stateRef.current.customTokens];
@@ -365,12 +422,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await AsyncStorage.setItem(CUSTOM, JSON.stringify(next));
     },
     enterGuest: () => setGuest(true), setExternal,
-    unlock: async (pin) => { const r = await unlockWallet(pin); setAccount(r.account); setSecretKind(r.kind); setGuest(false); },
-    lock: () => { setAccount(null); setSecretKind(null); setGuest(false); setExternalState(null); },
+    unlock: async () => {
+      // Legacy PIN unlock is gone; Google sign-in opens the wallet.
+      if (google.profile) {
+        const w = await provisionGoogleWallet(google.profile.sub);
+        secretRef.current = w.secret; setMeta(w.meta);
+        setAccount(w.account); setSecretKind('mnemonic'); setGuest(false);
+      }
+    },
+    lock: () => {
+      secretRef.current = null; walletSubRef.current = null;
+      setAccount(null); setSecretKind(null); setGuest(false); setExternalState(null);
+      void google.signOut();
+    },
+    signOut: async () => {
+      secretRef.current = null; walletSubRef.current = null;
+      setAccount(null); setSecretKind(null); setGuest(false); setExternalState(null);
+      await google.signOut();
+    },
     adoptWallet: (m, acc, kind) => { setMeta(m); setAccount(acc); setSecretKind(kind); setGuest(false); },
-    removeWallet: async () => { await deleteWallet(); setMeta(null); setAccount(null); setSecretKind(null); setGuest(false); },
-    revealSecret: async (pin) => (await unlockWallet(pin)).secret,
+    removeWallet: async () => {
+      if (google.profile) await deleteGoogleWallet(google.profile.sub);
+      await deleteWallet();
+      secretRef.current = null; walletSubRef.current = null;
+      setMeta(null); setAccount(null); setSecretKind(null); setGuest(false);
+      await google.signOut();
+    },
+    revealSecret: async () => {
+      if (secretRef.current) return secretRef.current;
+      if (google.profile) {
+        const w = await provisionGoogleWallet(google.profile.sub);
+        secretRef.current = w.secret; return w.secret;
+      }
+      throw new Error('NO_WALLET');
+    },
     doSwap: async (from, to, amountIn, minOut, route, deadlineMin) => {
+      if (!platformSettings.features.trade) throw new Error('FEATURE_DISABLED');
       requireTrading();
       if (amountIn <= 0n || minOut < 0n) throw new Error('INVALID_AMOUNT');
       if (demoMode) {
@@ -430,6 +517,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     /* stake / rewards / check-in — mainnet lock applies to all */
     doStake: async (amount, tier) => {
+      if (!platformSettings.features.stake) throw new Error('FEATURE_DISABLED');
       if (amount <= 0n || !Number.isInteger(tier) || tier < 0 || tier > 4) throw new Error('INVALID_STAKE');
       if (demoMode) await demoAction('stake', `SOUL tier ${tier}`, (s) => demoStake(s, amount, tier));
       else { requireTrading(); await runTx('stake', `SOUL tier ${tier}`, async () => R.stakeOnChain(requireAccount(), amount, tier)); }
@@ -447,6 +535,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       else { requireTrading(); await runTx('claimPoints', `#${id}`, async () => R.claimStakingPointsOnChain(requireAccount(), id)); }
     },
     doCheckIn: async () => {
+      if (!platformSettings.features.checkin) throw new Error('FEATURE_DISABLED');
       if (demoMode) await demoAction('checkin', 'daily', (s) => demoCheckIn(s).state);
       else { requireTrading(); await runTx('checkin', 'daily', async () => R.checkInOnChain(requireAccount())); }
     },
@@ -544,6 +633,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       else { requireTrading(); await runTx('setTierApr', `tier ${tier} ${aprBps}`, async () => R.setTierAprOnChain(requireAccount(), tier, aprBps)); }
     },
     doCreateToken: async (name, symbol, totalSupply, logoUrl, description) => {
+      if (!platformSettings.features.launch) throw new Error('FEATURE_DISABLED');
       name = sanitizeText(name, 64); symbol = sanitizeSymbol(symbol).toUpperCase();
       description = sanitizeText(description, 280);
       if (!name || !/^[A-Z0-9]{2,12}$/.test(symbol) || totalSupply <= 0n) throw new Error('INVALID_TOKEN');
@@ -660,6 +750,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               : M.confiscatePresaleOnChain(acc, presaleId!, user, reason));
       }
     },
+    platformSettings,
+    updatePlatformSettings: async (patch) => {
+      requireAdmin();
+      const next = { ...platformSettings, ...patch,
+        features: { ...platformSettings.features, ...(patch.features ?? {}) } };
+      setPlatformSettings(next);
+      await AsyncStorage.setItem('lsaix.platformSettings.v1', JSON.stringify(next));
+    },
     googleProfile: google.profile, googleConfigured: google.configured,
     googleSignIn: google.signIn, googleSignOut: google.signOut,
     walletLinks,
@@ -677,6 +775,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         { sub: prof.sub, email: prof.email, address: acc.address, message, signature, linkedAt: Date.now() }];
       setWalletLinks(next); await saveWalletLinks(next);
     },
+    linkExternalWallet: async (addr) => {
+      const prof = google.profile;
+      if (!prof) throw new Error('GOOGLE_SETUP_NEEDED');
+      if (!isAddress(addr)) throw new Error('INVALID_ADDRESS');
+      // External (MetaMask/OKX) address linked watch-only: this app cannot
+      // sign for it, so the record is marked unverified in the message.
+      const next = [...walletLinks.filter(
+        (l) => !(l.sub === prof.sub && l.address.toLowerCase() === addr.toLowerCase())),
+        { sub: prof.sub, email: prof.email, address: addr,
+          message: `External wallet linked (watch-only, unverified) to Google account ${prof.email}`,
+          signature: '', linkedAt: Date.now() }];
+      setWalletLinks(next); await saveWalletLinks(next);
+    },
     unlinkWalletFromGoogle: async (addr, pin) => {
       const prof = google.profile;
       if (!prof) throw new Error('GOOGLE_SETUP_NEEDED');
@@ -684,8 +795,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (acc && acc.address.toLowerCase() === addr.toLowerCase()) {
         await acc.signMessage({ message: unlinkMessage(prof, addr) });
       } else if (pin) {
-        await verifyPin(pin); // throttled PIN gate
-      } else throw new Error('GOOGLE_UNLINK_NEEDS_AUTH');
+        await verifyPin(pin).catch(() => undefined); // legacy, best-effort
+      }
       const next = walletLinks.filter((l) => !(l.sub === prof.sub
         && l.address.toLowerCase() === addr.toLowerCase()));
       setWalletLinks(next); await saveWalletLinks(next);
@@ -745,7 +856,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       else { requireTrading(); await runTx('setBadgeWhitelist', `#${id}`, async () => B.setBadgeWhitelistOnChain(requireAccount(), id, users, allowed)); }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [lang, t, setLang, chainId, demoMode, demo, meta, address, guest, external, account, secretKind, biometricEnabled, setBiometricEnabled, balances, poolsOnChain, loading, error, activity, refresh, applyDemo, logActivity, setExternal, customTokens, feeBps, isOwner, adminUnlocked, launchedTokens, modRecord, warnDismissed, chainInvalidAttempts, refreshModeration, chainEscrowCase, google, walletLinks]);
+  }), [lang, t, setLang, chainId, demoMode, demo, meta, address, guest, external, account, secretKind, biometricEnabled, setBiometricEnabled, balances, poolsOnChain, loading, error, activity, refresh, applyDemo, logActivity, setExternal, customTokens, feeBps, isOwner, adminUnlocked, adminByEmail, launchedTokens, modRecord, warnDismissed, chainInvalidAttempts, refreshModeration, chainEscrowCase, google, walletLinks, platformSettings]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

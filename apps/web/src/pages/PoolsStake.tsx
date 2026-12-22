@@ -80,26 +80,34 @@ export function PoolsPage() {
       <div className="trade-layout">
         <div className="card">
           <h2>{t('pools')}</h2>
-          <div className="table-wrap">
-            <table className="tbl">
-              <thead><tr><th>{t('pool')}</th><th>{t('liquidity')}</th><th>{t('statsVolume')} 24h</th><th>{t('apr')}</th><th>{t('yourShare')}</th></tr></thead>
-              <tbody>
-                {sorted.map((p) => {
-                  const tvl = Number(demoValueTusdc(demo, p.a, BigInt(p.reserveA)) + demoValueTusdc(demo, p.b, BigInt(p.reserveB))) / 1e6;
-                  const share = BigInt(p.lpTotal) > 0n ? Number(BigInt(p.lpMine) * 10000n / BigInt(p.lpTotal)) / 100 : 0;
-                  const apr = tvl > 0 ? (p.feesUsd * 365 / tvl) * 100 : 0;
-                  return (
-                    <tr key={`${p.a}/${p.b}`}>
-                      <td><span className="row"><TokenIcon sym={p.a} size={24} /><TokenIcon sym={p.b} size={24} /><b>{p.a}/{p.b}</b></span></td>
-                      <td className="num">{fmtUsd(tvl)}</td>
-                      <td className="num">{fmtUsd(p.volumeUsd24h)}</td>
-                      <td className="num">{apr.toFixed(1)}%</td>
-                      <td className="num">{share > 0 ? `${share.toFixed(2)}%` : '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="grid cols-2 pool-grid">
+            {sorted.map((p) => {
+              const tvl = Number(demoValueTusdc(demo, p.a, BigInt(p.reserveA)) + demoValueTusdc(demo, p.b, BigInt(p.reserveB))) / 1e6;
+              const share = BigInt(p.lpTotal) > 0n ? Number(BigInt(p.lpMine) * 10000n / BigInt(p.lpTotal)) / 100 : 0;
+              const apr = tvl > 0 ? (p.feesUsd * 365 / tvl) * 100 : 0;
+              return (
+                <div key={`${p.a}/${p.b}`} className="pool-card">
+                  <div className="row between">
+                    <span className="row" style={{ gap: 0 }}>
+                      <TokenIcon sym={p.a} size={36} />
+                      <span style={{ marginInlineStart: -12 }}><TokenIcon sym={p.b} size={36} /></span>
+                      <b style={{ marginInlineStart: 10, fontSize: 17 }}>{p.a}/{p.b}</b>
+                    </span>
+                    <span className="badge testnet">Sepolia</span>
+                  </div>
+                  <div className="pool-stats">
+                    <div><span className="k">TVL</span><b className="num">{fmtUsd(tvl)}</b></div>
+                    <div><span className="k">{t('apr')}</span><b className="num">{apr.toFixed(1)}%</b></div>
+                    <div><span className="k">{t('statsVolume')} 24h</span><b className="num">{fmtUsd(p.volumeUsd24h)}</b></div>
+                  </div>
+                  <div className="kv"><span className="k">{t('yourShare')}</span>
+                    <span className="v num">{share > 0 ? `${share.toFixed(2)}%` : '—'}</span></div>
+                  <button className="btn primary block" onClick={() => { setA(p.a); setB(p.b); }}>
+                    {t('addLiquidity')}
+                  </button>
+                </div>
+              );
+            })}
           </div>
           <div style={{ height: 16 }} />
           <h3>{t('myPositions')}</h3>
