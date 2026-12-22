@@ -14,24 +14,23 @@ const ar: InfoSectionContent[] = [
     id: 'howto', icon: '◎', title: 'تعليمات الاستخدام',
     intro: 'دليل خطوة بخطوة لاستخدام LuminaSouls DEX على شبكة Sepolia التجريبية. كل الأموال تجريبية وبلا قيمة حقيقية، والشبكة الرئيسية مقفلة للقراءة فقط.',
     blocks: [
-      { h: '١) إنشاء أو استعادة المحفظة', lines: [
-        'من شاشة الدخول: «إنشاء محفظة جديدة» تولّد عبارة استرداد من 12/24 كلمة — اكتبها على ورق واحفظها سرًا، ثم عيّن رمز PIN من 6 أرقام على الأقل.',
-        '«استعادة بعبارة الاسترداد» تعيد محفظتك على أي جهاز. الاستيراد بمفتاح خاص للاختبار فقط — لا تستخدم أبدًا مفتاحًا يحمل أموالًا حقيقية.',
-        'يمكنك أيضًا الدخول كضيف تجريبي أو ربط عنوان خارجي للعرض والمتابعة (لا يمنح صلاحية توقيع أو إدارة).',
-        'المحفظة المدمجة هي التي توقّع المعاملات؛ المفتاح مشفّر على جهازك ولا يغادره أبدًا.',
+      { h: '١) الدخول بجوجل والمحفظة التلقائية', lines: [
+        'الدخول بجوجل فقط: اضغط «المتابعة بحساب جوجل» ووافق على الشروط والخصوصية. مفيش ربط محفظة خارجية ولا PIN عند الدخول.',
+        'بعد الدخول بتتنشأ محفظة اختبار جديدة تلقائيًا على جهازك مربوطة بحساب جوجل، والدخول بنفس الحساب على نفس الجهاز يفتح نفس المحفظة.',
+        'المفتاح مشفّر على جهازك ولا يغادره ولا يُرسل لأي خادم. تقدر تاخد البرايفت كي وعبارة الاسترداد من الإعدادات بعد تحذير وبصمة/قفل جهاز.',
       ] },
-      { h: '٢) تسجيل جوجل وربط المحفظة', lines: [
-        '«المتابعة بحساب جوجل» للملف الشخصي والجلسة فقط — التداول والستيك والبيع المسبق يتطلب توقيع المحفظة دائمًا.',
-        'بعد فتح المحفظة، من الإعدادات اربطها بحساب جوجل بتوقيع رسالة تثبت الملكية (لا تنقل أي أموال)، ويمكنك فك الربط بتوقيع أو PIN.',
-        'النسخة السحابية اختيارية: تُشفّر العبارة على جهازك بـPIN قبل رفعها إلى Google Drive، وجوجل لا يستطيع فك تشفيرها أبدًا.',
+      { h: '٢) حسابك ومحفظتك', lines: [
+        'حساب جوجل هو هويتك، ومحفظتك التلقائية مربوطة بيه على هذا الجهاز. حساب جوجل مختلف = محفظة مختلفة.',
+        'كل معاملة تظهر لك بفورم تأكيد داخل التطبيق فيه المبالغ ورسوم المنصة بـSOUL ورسوم شبكة Sepolia منفصلين، وتؤكد أو ترفض قبل التنفيذ.',
+        'تسجيل الخروج يرجعك لشاشة جوجل. احتفظ بالبرايفت كي وعبارة الاسترداد من الإعدادات في مكان آمن لو عايز تستعيد محفظتك على جهاز تاني.',
       ] },
       { h: '٣) الحصول على عملات اختبار (الصنبور)', lines: [
-        'من المحفظة ← صنبور الاختبار: اطلب SOUL وtUSDC وغيرها مجانًا للتجربة، مع فترة انتظار بين المطالبات.',
+        'من المحفظة ← الصنبور: اطلب 0.01 SOUL مجانًا كل 24 ساعة للتجربة.',
         'تحتاج أيضًا قليلًا من Sepolia ETH لرسوم الغاز التجريبية عند النشر على الشبكة.',
       ] },
       { h: '٤) التبديل (Swap)', lines: [
         'اختر العملة التي تدفعها والتي تستلمها، أدخل المبلغ، وراجع السعر وتأثير السعر والحد الأدنى للاستلام والانزلاق المسموح.',
-        'تُخصم رسوم 2.5% من كل صفقة وتذهب لمحفظة المشروع (قابلة للرفع من الأدمن حتى 5% كحد أقصى).',
+        'تُخصم رسوم منصة 2.5% بـSOUL من كل صفقة وتذهب لمحفظة المشروع (قابلة للرفع من الأدمن حتى 5% كحد أقصى). لو رصيد SOUL مش كفاية للرسوم، المعاملة تقف لحد ما تشتري SOUL.',
         'السيولة التجريبية ضحلة — الصفقات الكبيرة تحرّك السعر كثيرًا. سعر SOUL المرجعي عند الإطلاق: 1 SOUL = 1 Sepolia ETH.',
       ] },
       { h: '٥) إضافة السيولة (Pools)', lines: [
@@ -56,7 +55,7 @@ const ar: InfoSectionContent[] = [
       { h: '٩) تحذيرات الأمان', lines: [
         'عبارة الاسترداد = محفظتك. لا تشاركها ولا تصوّرها ولا تلصقها في أي موقع أو محادثة — الدعم الرسمي لن يطلبها أبدًا.',
         'هذه شبكة اختبار: لا ترسل أموالًا حقيقية إلى هذه المحفظة أو العقود، ولا تثق بأي رابط خارج الروابط الرسمية في قسم «روابط وحسابات المشروع».',
-        'فعّل البصمة/الوجه من الإعدادات، واقفل المحفظة عند الانتهاء، واحتفظ بنسخة ورقية من العبارة في مكان آمن.',
+        'احتفظ بنسخة آمنة من البرايفت كي وعبارة الاسترداد من الإعدادات، وسجّل خروجك عند الانتهاء من جهاز مشترك.',
       ] },
     ],
   },
@@ -81,7 +80,7 @@ const ar: InfoSectionContent[] = [
       ] },
       { h: 'صلاحيات الإدارة', lines: [
         'المالك يستطيع: ضبط الرسوم ضمن الحد، إنشاء أكواد نقاط، اعتماد مهام المتابعة، منح نقاط، إيقاف الصنبور/منصة الإطلاق، والتحذير/الحظر عند مخالفة القواعد.',
-        'المصادرة تشمل فقط الأصول المحتجزة داخل عقود المنصة (نقاط/ستيك/تخصيص بيع مسبق) — لا يمكن مصادرة أصول محفظتك الخارجية أبدًا.',
+        'المصادرة تشمل فقط الأصول المحتجزة داخل عقود المنصة (نقاط/ستيك/تخصيص بيع مسبق) — أصولك خارج عقود المنصة لا يمكن مصائرتها أبدًا.',
       ] },
       { h: 'ضمان الاستئناف (Escrow)', lines: [
         'الأصول المصادرة تذهب إلى عقد احتجاز (escrow) بانتظار الاستئناف، لا إلى محفظة المشروع مباشرة.',
@@ -102,9 +101,9 @@ const ar: InfoSectionContent[] = [
         'الشبكة الرئيسية تبقى مقفلة حتى اكتمال تدقيق طرف ثالث مستقل — لن تُفتح بأموال حقيقية قبل ذلك.',
       ] },
       { h: 'حماية المحفظة والحساب', lines: [
-        'المفاتيح مشفّرة على جهازك بـPIN (مع بصمة/وجه اختياريًا)، وقفل تلقائي بعد فترة في الخلفية، وحذف محلي بعد محاولات PIN خاطئة كثيرة.',
-        'تسجيل جوجل للملف الشخصي فقط ولا يحمل مفاتيح أبدًا؛ النسخة السحابية مشفّرة على الجهاز قبل الرفع.',
-        'عنوان للعرض فقط لا يمنح أي صلاحية إدارة أو توقيع — صفحة الأدمن للمالك فقط بمحفظته المفتوحة.',
+        'مفتاح محفظتك التلقائية مشفّر على جهازك ولا يصل إلينا أو لأي خادم أبدًا؛ التوقيع بيحصل محليًا بعد تأكيدك في فورم المعاملة، وعرض البرايفت كي وراء بصمة/قفل جهاز.',
+        'تسجيل جوجل للهوية فقط ولا يحمل مفاتيح أبدًا؛ محفظتك بتتنشأ وتتخزن مشفرة على جهازك.',
+        'صفحة الأدمن للمالك فقط (إيميل الأدمن أو محفظة المشروع) — أي حساب آخر لا يراها، وإجراءاتها على السلسلة بتوقيع محفظة المالك.',
       ] },
       { h: 'حدود يجب معرفتها', lines: [
         'محفظة اختبار: لا ترسل إليها أموالًا حقيقية. عبارة الاسترداد مسؤوليتك — فقدانها يعني فقدان المحفظة.',
@@ -123,7 +122,7 @@ const ar: InfoSectionContent[] = [
         'الكود لا يعمل؟ قد يكون منتهيًا أو مستنفدًا أو مستخدمًا منك من قبل. المحاولات الخاطئة المتكررة تُسجّل.',
         'فوّتُّ يوم تسجيل؟ تعود السلسلة من الأول — سجّل يوميًا (اليوم يبدأ منتصف الليل UTC).',
         'حُظرت وأرى أن الحظر خطأ؟ قدّم استئنافًا من شاشة الحظر مع الدليل؛ أصولك المحتجزة تبقى في escrow وتُعاد بالكامل إن ثبت الخطأ.',
-        'نسيت PIN؟ استعد المحفظة بعبارة الاسترداد أو النسخة المشفرة — لا توجد طريقة أخرى.',
+        'فقدت الوصول لمحفظتك؟ ادخل بنفس حساب جوجل على نفس الجهاز، أو استعدها بالبرايفت كي/عبارة الاسترداد اللي أخدتها من الإعدادات — نحن لا نملك مفاتيحك.',
         'هل المعاملات حقيقية؟ نعم، على شبكة Sepolia التجريبية: معاملات اختبار حقيقية على السلسلة بأصول بلا قيمة مالية.',
       ] },
     ],
@@ -135,24 +134,23 @@ const en: InfoSectionContent[] = [
     id: 'howto', icon: '◎', title: 'How to Use',
     intro: 'A step-by-step guide to LuminaSouls DEX on the Sepolia testnet. All funds are test funds with no real value, and mainnet is locked read-only.',
     blocks: [
-      { h: '1) Create or restore your wallet', lines: [
-        'On the login screen, “Create new wallet” generates a 12/24-word recovery phrase — write it on paper, keep it secret, then set a PIN of at least 6 digits.',
-        '“Recover with recovery phrase” restores your wallet on any device. Private-key import is test-only — never use a key holding real funds.',
-        'You can also enter as a demo guest or link an external address for viewing/tracking (it grants no signing or admin rights).',
-        'The built-in wallet signs transactions; the key is encrypted on your device and never leaves it.',
+      { h: '1) Google sign-in & your automatic wallet', lines: [
+        'Sign-in is with Google only: tap “Continue with Google” and agree to the Terms & Privacy. There is no external-wallet connection and no PIN at login.',
+        'After signing in, a new test wallet is created automatically on your device and linked to your Google account; signing in with the same account on the same device opens the same wallet.',
+        'The key is encrypted on your device, never leaves it, and is never sent to any server. You can export the private key and recovery phrase from Settings after a warning and biometric/device lock.',
       ] },
-      { h: '2) Google sign-in & wallet linking', lines: [
-        '“Continue with Google” is for profile/session only — trading, staking and presales always require a wallet signature.',
-        'After unlocking, link the wallet to Google from Settings by signing a message that proves ownership (it moves no funds); unlink with a signature or PIN.',
-        'Cloud backup is optional: your phrase is encrypted on-device with your PIN before upload to Google Drive, and Google can never decrypt it.',
+      { h: '2) Your account & wallet', lines: [
+        'Your Google account is your identity, and your automatic wallet is linked to it on this device. A different Google account means a different wallet.',
+        'Every transaction shows an in-app confirmation form with amounts, the platform fee in SOUL, and the Sepolia network fee as separate lines; you confirm or reject before it executes.',
+        'Signing out returns you to the Google screen. Keep the private key and recovery phrase from Settings somewhere safe if you want to restore your wallet on another device.',
       ] },
       { h: '3) Get test tokens (faucet)', lines: [
-        'Wallet → Test faucet: claim free SOUL, tUSDC and more for testing, with a cooldown between claims.',
+        'Wallet → Faucet: claim 0.01 SOUL free every 24 hours for testing.',
         'You also need a little Sepolia ETH for testnet gas once contracts are live.',
       ] },
       { h: '4) Swap', lines: [
         'Pick the token you pay and the token you receive, enter an amount, and review rate, price impact, minimum received and slippage.',
-        'A 2.5% fee is taken from every trade to the project wallet (admin may raise it up to a hard 5% cap).',
+        'A 2.5% platform fee in SOUL is taken from every trade to the project wallet (admin may raise it up to a hard 5% cap). If your SOUL balance cannot cover the fee, the trade stops until you buy SOUL.',
         'Testnet liquidity is shallow — large trades move the price a lot. SOUL launch reference: 1 SOUL = 1 Sepolia ETH.',
       ] },
       { h: '5) Add liquidity (Pools)', lines: [
@@ -177,7 +175,7 @@ const en: InfoSectionContent[] = [
       { h: '9) Safety warnings', lines: [
         'Your recovery phrase IS your wallet. Never share, photograph, or paste it into any website or chat — official support will never ask for it.',
         'This is a testnet: never send real funds to this wallet or these contracts, and trust no link outside the official ones in “Project Links & Accounts”.',
-        'Enable biometric unlock in Settings, lock the wallet when done, and keep a paper backup of the phrase somewhere safe.',
+        'Keep a safe copy of the private key and recovery phrase from Settings, and sign out when done on a shared device.',
       ] },
     ],
   },
@@ -202,7 +200,7 @@ const en: InfoSectionContent[] = [
       ] },
       { h: 'Admin powers', lines: [
         'The owner can: set the fee within the cap, create points codes, approve follow claims, award points, pause the faucet/launchpad, and warn/ban rule breakers.',
-        'Confiscation covers ONLY assets custodied inside the platform contracts (points / staking / presale allocation) — assets in your external wallet can never be seized.',
+        'Confiscation covers ONLY assets custodied inside the platform contracts (points / staking / presale allocation) — assets outside the platform contracts can never be seized.',
       ] },
       { h: 'Appeal guarantee (escrow)', lines: [
         'Confiscated assets go to an escrow contract pending appeal, NOT straight to the project wallet.',
@@ -223,9 +221,9 @@ const en: InfoSectionContent[] = [
         'Mainnet stays locked until an independent third-party audit is complete — it will not open with real funds before that.',
       ] },
       { h: 'Wallet & account protection', lines: [
-        'Keys are encrypted on your device with a PIN (optional biometric), auto-lock after time in the background, and local wipe after too many wrong PIN attempts.',
-        'Google sign-in is profile-only and never holds keys; cloud backup is encrypted on-device before upload.',
-        'A watch-only address grants no admin or signing rights — the Admin page is owner-only with the unlocked owner wallet.',
+        'Your automatic wallet key is encrypted on your device and never reaches us or any server; signing happens locally after you confirm in the transaction form, and private-key export sits behind biometric/device lock.',
+        'Google sign-in is identity-only and never holds keys; your wallet is created and stored encrypted on your device.',
+        'The Admin page is owner-only (admin email or project wallet) — other accounts never see it, and its on-chain actions are signed by the owner wallet.',
       ] },
       { h: 'Limits to know', lines: [
         'Test wallet: never send real funds to it. Your recovery phrase is your responsibility — losing it means losing the wallet.',
@@ -244,7 +242,7 @@ const en: InfoSectionContent[] = [
         'Code not working? It may be expired, fully redeemed, or already used by you. Repeated invalid attempts are recorded.',
         'Missed a check-in day? The streak restarts from zero — check in daily (days start at UTC midnight).',
         'Banned but believe it is wrong? Submit an appeal from the ban screen with evidence; seized assets stay in escrow and are returned in full if the ban was wrong.',
-        'Forgot your PIN? Restore with your recovery phrase or encrypted backup — there is no other way.',
+        'Lost wallet access? Sign in with the same Google account on the same device, or restore with the private key/recovery phrase you exported from Settings — we do not hold your keys.',
         'Are transactions real? Yes — real Sepolia testnet transactions on-chain, with test assets that have no monetary value.',
       ] },
     ],

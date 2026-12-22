@@ -24,14 +24,14 @@ const PRIVACY_EN = [
   'Your wallet keys and seed phrase are generated and stored encrypted on your device only. They are never sent to us or to Google.',
   'Google sign-in gives the app your name, email and profile picture for your profile/session. The admin check compares a hash of the email; your email is not published.',
   'Blockchain activity on Sepolia is public by nature (wallet address, transactions, points events).',
-  'App preferences (language, linked external wallet addresses, platform settings) are stored locally on your device.',
+  'App preferences (language, platform settings) and your encrypted automatic wallet are stored locally on your device. Sign-in is with Google only; there is no external-wallet connection.',
   'We do not sell personal data. For questions or deletion requests: support@luminasouls.xyz',
 ];
 const PRIVACY_AR = [
   'مفاتيح محفظتك وعبارة الاسترداد تُنشأ وتُحفظ مشفرة على جهازك فقط، ولا تُرسل إلينا أو إلى جوجل أبدًا.',
   'تسجيل الدخول بجوجل يعطي التطبيق اسمك وبريدك وصورتك للملف الشخصي والجلسة. فحص الأدمن يقارن هاش البريد، ولا يُنشر بريدك.',
   'نشاط البلوكتشين على Sepolia عام بطبيعته (عنوان المحفظة والمعاملات وأحداث النقاط).',
-  'تفضيلات التطبيق (اللغة، عناوين المحافظ الخارجية المرتبطة، إعدادات المنصة) محفوظة محليًا على جهازك.',
+  'تفضيلات التطبيق (اللغة، إعدادات المنصة) ومحفظتك التلقائية المشفرة محفوظة محليًا على جهازك. الدخول بجوجل فقط، ومفيش ربط محفظة خارجية.',
   'لا نبيع بيانات شخصية. للأسئلة أو طلبات الحذف: support@luminasouls.xyz',
 ];
 

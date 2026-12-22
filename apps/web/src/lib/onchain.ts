@@ -1,5 +1,5 @@
 /** On-chain paths (used only when VITE_* contract addresses are configured).
- *  Reads via viem public client; writes via the injected wallet after
+ *  Reads via viem public client; writes via the automatic Google wallet after
  *  requireTradingWallet() asserts Sepolia (mainnet hard-locked). */
 import { keccak256, toBytes, type Address, type Hash } from 'viem';
 import { CONTRACTS, DEPLOYMENT_BLOCK, ZERO, tokenBySymbol, type TokenSymbol } from '../config';

@@ -32,7 +32,7 @@ const Admin = lazyScreen(() => require('./src/screens/Admin'));
 const Settings = lazyScreen(() => require('./src/screens/Settings'));
 const Info = lazyScreen(() => require('./src/screens/Info'));
 import { colors } from './src/theme';
-import { BannedScreen, WarnedBanner } from './src/components/ui';
+import { BannedScreen, NavIcon, WarnedBanner, type NavIconName } from './src/components/ui';
 import { Drawer, GlobalHeader } from './src/components/Drawer';
 
 const Tab = createBottomTabNavigator();
@@ -69,7 +69,7 @@ function Root() {
   if (app.modRecord?.status === 2) {
     return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><BannedScreen /></SafeAreaView>;
   }
-  const icon = (glyph: string) => ({ color }: { color: string }) => <Text style={{ color, fontSize: 19 }}>{glyph}</Text>;
+  const icon = (name: NavIconName) => ({ color }: { color: string }) => <NavIcon name={name} color={color} />;
   // Full label, auto-shrinking font instead of truncation (5 tabs @360px).
   const tabLabel = (label: string) => ({ color }: { color: string }) => (
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
@@ -102,11 +102,11 @@ function Root() {
           {/* Home is reachable from the drawer; hidden from the tab bar. */}
           <Tab.Screen name="Home" component={Home}
             options={{ title: app.t.home, tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
-          <Tab.Screen name="Trade" component={Swap} options={{ title: app.t.swap, tabBarLabel: tabLabel(app.t.swap), tabBarIcon: icon('⇅') }} />
-          <Tab.Screen name="Pools" component={Pools} options={{ title: app.t.pools, tabBarLabel: tabLabel(app.t.pools), tabBarIcon: icon('✦') }} />
-          <Tab.Screen name="Stake" component={Stake} options={{ title: app.t.stake, tabBarLabel: tabLabel(app.t.stake), tabBarIcon: icon('♛') }} />
-          <Tab.Screen name="Launch" component={Launch} options={{ title: app.t.launch, tabBarLabel: tabLabel(app.t.launch), tabBarIcon: icon('↗') }} />
-          <Tab.Screen name="Rewards" component={Rewards} options={{ title: app.t.rewards, tabBarLabel: tabLabel(app.t.rewards), tabBarIcon: icon('★') }} />
+          <Tab.Screen name="Trade" component={Swap} options={{ title: app.t.swap, tabBarLabel: tabLabel(app.t.swap), tabBarIcon: icon('swap') }} />
+          <Tab.Screen name="Pools" component={Pools} options={{ title: app.t.pools, tabBarLabel: tabLabel(app.t.pools), tabBarIcon: icon('pools') }} />
+          <Tab.Screen name="Stake" component={Stake} options={{ title: app.t.stake, tabBarLabel: tabLabel(app.t.stake), tabBarIcon: icon('stake') }} />
+          <Tab.Screen name="Launch" component={Launch} options={{ title: app.t.launch, tabBarLabel: tabLabel(app.t.launch), tabBarIcon: icon('launch') }} />
+          <Tab.Screen name="Rewards" component={Rewards} options={{ title: app.t.rewards, tabBarLabel: tabLabel(app.t.rewards), tabBarIcon: icon('rewards') }} />
           <Tab.Screen name="Wallet" component={Wallet} options={{ title: app.t.wallet, tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
           <Tab.Screen name="More" component={MoreStack} options={{ title: app.t.more, tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
         </Tab.Navigator>

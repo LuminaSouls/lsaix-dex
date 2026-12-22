@@ -1,4 +1,26 @@
-import { NFT_FIRST_DAY_IMAGE, NFT_SEASON0_IMAGE, NFT_SOUL_IMAGE, OFFICIAL_LINKS } from '../config';
+import { useState } from 'react';
+import { NFT_SOUL_IMAGE, OFFICIAL_LINKS } from '../config';
+
+// Real collection artwork served from the official project domain; the bundled
+// soul image is only a fallback if a remote image fails to load.
+const COLLECTION_IDS = [1203, 5000, 15, 1500, 7, 3, 42, 99] as const;
+const collectionUri = (id: number) => `https://luminasouls.xyz/nft/${id}.webp`;
+
+function CollectionImage({ id, hero = false }: { id: number; hero?: boolean }) {
+  const [bad, setBad] = useState(false);
+  return (
+    <img
+      src={bad ? NFT_SOUL_IMAGE : collectionUri(id)}
+      alt={`Lumina Soul #${id}`}
+      loading={hero ? 'eager' : 'lazy'}
+      referrerPolicy="no-referrer"
+      onError={() => setBad(true)}
+      style={hero
+        ? { width: '100%', height: 'clamp(200px, 34vw, 340px)', objectFit: 'cover', display: 'block' }
+        : { width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block' }}
+    />
+  );
+}
 import { useApp } from '../state/AppContext';
 import { loadSettings } from '../lib/settings';
 
@@ -54,8 +76,7 @@ export function NftMintPage() {
     <>
       <h2 style={{ marginTop: 0 }}>✦ {L.title}</h2>
       <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 16 }}>
-        <img src={NFT_SEASON0_IMAGE} alt="Lumina Souls Season 0"
-          style={{ width: '100%', height: 'clamp(160px, 30vw, 320px)', objectFit: 'cover', display: 'block' }} />
+        <CollectionImage id={COLLECTION_IDS[0]} hero />
       </div>
       <div className="card glow" style={{ marginBottom: 16 }}>
         <div className="row between wrap">
@@ -88,9 +109,15 @@ export function NftMintPage() {
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
         <h3 style={{ marginTop: 0 }}>{L.gallery}</h3>
-        <div className="grid cols-2">
-          <img src={NFT_SOUL_IMAGE} alt="Lumina Soul" style={{ width: '100%', height: 220, objectFit: 'cover', borderRadius: 14 }} />
-          <img src={NFT_FIRST_DAY_IMAGE} alt="Lumina Souls First Day" style={{ width: '100%', height: 220, objectFit: 'cover', borderRadius: 14 }} />
+        <div className="grid cols-4">
+          {COLLECTION_IDS.map((id) => (
+            <figure key={id} className="card" style={{ margin: 0, padding: 0, overflow: 'hidden', minWidth: 0 }}>
+              <CollectionImage id={id} />
+              <figcaption dir="ltr" style={{ padding: '8px 12px', color: 'var(--gold)', fontWeight: 800 }}>
+                #{id}
+              </figcaption>
+            </figure>
+          ))}
         </div>
       </div>
       <div className="card">

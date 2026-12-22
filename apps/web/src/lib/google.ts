@@ -1,6 +1,6 @@
 /**
  * Sign in with Google (web) — profile/session convenience ONLY.
- * Trading/staking/presale always require the external wallet's signature;
+ * Trading/staking/presale are signed by the automatic in-browser wallet;
  * this app never asks for a seed/private key. Google Identity Services
  * (accounts.google.com/gsi/client) issues an ID token decoded client-side
  * for profile display (name/email/picture). NOTE: client-side decode is

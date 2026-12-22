@@ -1,13 +1,30 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { Card, Row, Screen, Sub, Title, s } from '../components/ui';
 import { OFFICIAL_LINKS } from '../config/contracts';
 import { colors } from '../theme';
 
-const soulImg = require('../../assets/nft-soul.webp');
-const firstDayImg = require('../../assets/nft-first-day.webp');
-const season0Img = require('../../assets/nft-season0.webp');
+// Real collection artwork served from the official project domain; the bundled
+// soul image is only a fallback if a remote image fails to load.
+const soulFallbackImg = require('../../assets/nft-soul.webp');
+const COLLECTION_IDS = [1203, 5000, 15, 1500, 7, 3, 42, 99] as const;
+const collectionUri = (id: number) => `https://luminasouls.xyz/nft/${id}.webp`;
+
+function CollectionImage({ id, hero = false }: { id: number; hero?: boolean }) {
+  const [bad, setBad] = useState(false);
+  return (
+    <Image
+      source={bad ? soulFallbackImg : { uri: collectionUri(id) }}
+      onError={() => setBad(true)}
+      accessibilityLabel={`Lumina Soul #${id}`}
+      resizeMode="cover"
+      style={hero
+        ? { width: '100%', height: 220, borderRadius: 16 }
+        : { width: '100%', aspectRatio: 1, borderRadius: 14 }}
+    />
+  );
+}
 
 const STR = {
   ar: {
@@ -62,7 +79,7 @@ export default function NftMint() {
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>✦ {L.title}</Title>
-        <Image source={season0Img} style={{ width: '100%', height: 180, borderRadius: 16 }} resizeMode="cover" />
+        <CollectionImage id={COLLECTION_IDS[0]} hero />
         <Card>
           <Row>
             <Text style={[s.value, { flex: 1 }]}>{L.supply}</Text>
@@ -96,9 +113,15 @@ export default function NftMint() {
         </Card>
         <Card>
           <Title>{L.gallery}</Title>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Image source={soulImg} style={{ flex: 1, height: 140, borderRadius: 14 }} resizeMode="cover" />
-            <Image source={firstDayImg} style={{ flex: 1, height: 140, borderRadius: 14 }} resizeMode="cover" />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {COLLECTION_IDS.map((id) => (
+              <View key={id} style={{ flexBasis: '47%', flexGrow: 1, minWidth: 0, gap: 6 }}>
+                <CollectionImage id={id} />
+                <Text style={{ color: colors.gold, fontWeight: '800', writingDirection: 'ltr', textAlign: 'left' }}>
+                  #{id}
+                </Text>
+              </View>
+            ))}
           </View>
         </Card>
         <Card>

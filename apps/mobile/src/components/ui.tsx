@@ -9,6 +9,7 @@ import { fmt, fmtCountdown, fmtDate } from '../utils/format';
 import { OFFICIAL_LINKS } from '../config/contracts';
 import { Linking } from 'react-native';
 import { LANGS, type Dict } from '../i18n';
+import Svg, { Circle, Ellipse, Path, Polygon, Rect, Text as SvgText } from 'react-native-svg';
 
 export function Screen({ children }: { children: React.ReactNode }) {
   return <View style={s.screen}>{children}</View>;
@@ -96,15 +97,103 @@ export function ErrorText({ text }: { text: string | null }) {
   if (!text) return null;
   return <Text style={s.error}>{text}</Text>;
 }
+const soulLogoImg = require('../../assets/logo.webp');
+
+/** Real token logos drawn as embedded SVG in official brand colors;
+ *  SOUL uses the project logo. Unknown/custom tokens keep a glyph badge. */
 export function TokenIcon({ symbol, size = 28 }: { symbol: TokenSymbol; size?: number }) {
   const tok = tokenBySymbol(symbol);
+  if (symbol === 'SOUL') {
+    return <Image source={soulLogoImg} accessibilityLabel="SOUL"
+      style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 1, borderColor: 'rgba(245,196,81,0.65)' }} />;
+  }
+  const ethDiamond = (bg: string) => (
+    <Svg width={size} height={size} viewBox="0 0 32 32">
+      <Circle cx="16" cy="16" r="16" fill={bg} />
+      <Polygon points="16,4.5 9,16.5 16,20" fill="#E8ECFF" />
+      <Polygon points="16,4.5 23,16.5 16,20" fill="#B9C4F5" />
+      <Polygon points="9,18.5 16,27.5 16,22" fill="#D6DCFB" />
+      <Polygon points="23,18.5 16,27.5 16,22" fill="#8FA2F0" />
+    </Svg>
+  );
+  switch (symbol) {
+    case 'ETH': return ethDiamond('#627EEA');
+    case 'WETH': return ethDiamond('#E75A97');
+    case 'tUSDC': return (
+      <Svg width={size} height={size} viewBox="0 0 32 32">
+        <Circle cx="16" cy="16" r="16" fill="#2775CA" />
+        <Path d="M10.5 8.5a9.5 9.5 0 0 0 0 15" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+        <Path d="M21.5 8.5a9.5 9.5 0 0 1 0 15" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+        <SvgText x="16" y="21.5" fontSize="15" fontWeight="800" fill="#fff" textAnchor="middle">$</SvgText>
+      </Svg>
+    );
+    case 'tUSDT': return (
+      <Svg width={size} height={size} viewBox="0 0 32 32">
+        <Circle cx="16" cy="16" r="16" fill="#26A17B" />
+        <Path d="M8.5 8.5h15v3.4h-5.4v3h3.6v2.9h-3.6V25h-3.4v-7.2H11v-2.9h3.7v-3H8.5z" fill="#fff" />
+      </Svg>
+    );
+    case 'tDAI': return (
+      <Svg width={size} height={size} viewBox="0 0 32 32">
+        <Circle cx="16" cy="16" r="16" fill="#F5AC37" />
+        <Polygon points="16,5.5 25.5,16 16,26.5 6.5,16" fill="none" stroke="#fff" strokeWidth="2.2" />
+        <Polygon points="16,11 20.8,16 16,21 11.2,16" fill="#fff" />
+      </Svg>
+    );
+    case 'tWBTC': return (
+      <Svg width={size} height={size} viewBox="0 0 32 32">
+        <Circle cx="16" cy="16" r="16" fill="#F7931A" />
+        <SvgText x="16" y="22.5" fontSize="17" fontWeight="900" fill="#fff" textAnchor="middle">₿</SvgText>
+      </Svg>
+    );
+    case 'tLINK': return (
+      <Svg width={size} height={size} viewBox="0 0 32 32">
+        <Circle cx="16" cy="16" r="16" fill="#2A5ADA" />
+        <Polygon points="16,5 25,10.5 25,21.5 16,27 7,21.5 7,10.5" fill="none" stroke="#fff" strokeWidth="2.6" />
+      </Svg>
+    );
+    default: return (
+      <View style={{
+        width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: tok.color, borderColor: 'rgba(255,247,230,0.35)', borderWidth: 1,
+      }}>
+        <Text style={{ color: '#1d0f3d', fontWeight: '900', fontSize: size * 0.52 }}>{tok.glyph}</Text>
+      </View>
+    );
+  }
+}
+export type NavIconName = 'swap' | 'pools' | 'stake' | 'launch' | 'rewards';
+/** Professional bottom-nav SVG icons, one consistent stroke style. */
+export function NavIcon({ name, color, size = 23 }: { name: NavIconName; color: string; size?: number }) {
+  const p = { stroke: color, strokeWidth: 1.9, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   return (
-    <View style={{
-      width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: tok.color, borderColor: 'rgba(255,247,230,0.35)', borderWidth: 1,
-    }}>
-      <Text style={{ color: '#1d0f3d', fontWeight: '900', fontSize: size * 0.52 }}>{tok.glyph}</Text>
-    </View>
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      {name === 'swap' && <>
+        <Path d="M4 8h12.5M13.5 4.5 17 8l-3.5 3.5" {...p} />
+        <Path d="M20 16H7.5M10.5 12.5 7 16l3.5 3.5" {...p} />
+      </>}
+      {name === 'pools' && <>
+        <Path d="M12 3.2c3.4 4.1 5.8 7.4 5.8 10.7a5.8 5.8 0 1 1-11.6 0C6.2 10.6 8.6 7.3 12 3.2z" {...p} />
+        <Path d="M9.2 14.2a2.9 2.9 0 0 0 2 3.4" {...p} />
+      </>}
+      {name === 'stake' && <>
+        <Ellipse cx="10.5" cy="5.8" rx="6.5" ry="2.7" {...p} />
+        <Path d="M4 5.8v5.4c0 1.5 2.9 2.7 6.5 2.7 1.1 0 2.2-.1 3.1-.3" {...p} />
+        <Path d="M4 11.2v5.4c0 1.5 2.9 2.7 6.5 2.7.8 0 1.5-.1 2.2-.2" {...p} />
+        <Path d="M15.8 14.6v-1.5a2.4 2.4 0 0 1 4.8 0v1.5" {...p} />
+        <Rect x="14.6" y="14.6" width="7.2" height="5.8" rx="1.6" fill={color} />
+        <Circle cx="18.2" cy="17.5" r="1" fill={colors.bg2} />
+      </>}
+      {name === 'launch' && <>
+        <Path d="M12 2.8c2.9 1.9 4.4 5.2 4.4 8.7L12 15.9l-4.4-4.4C7.6 8 9.1 4.7 12 2.8z" {...p} />
+        <Circle cx="12" cy="8.8" r="1.7" {...p} />
+        <Path d="M7.6 11.5 4.4 14.7l3.2.5M16.4 11.5l3.2 3.2-3.2.5" {...p} />
+        <Path d="M10.1 17.6c.4 1.6 1 2.9 1.9 4 .9-1.1 1.5-2.4 1.9-4" {...p} />
+      </>}
+      {name === 'rewards' && (
+        <Path d="M12 3.4l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.7l-5.2 2.7 1-5.8L3.6 9.5l5.8-.8z" {...p} />
+      )}
+    </Svg>
   );
 }
 export function TokenBadge({ symbol }: { symbol: TokenSymbol }) {

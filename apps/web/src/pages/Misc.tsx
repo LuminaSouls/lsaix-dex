@@ -189,7 +189,12 @@ export function AboutPage() {
       <div className="page-head"><h1>{t('about')}</h1><p>{t('aboutIntro')}</p></div>
       <div className="grid cols-3" style={{ marginBottom: 16 }}>
         <div className="card"><div style={{ fontSize: 30 }}>✦</div><h3>{t('aboutNft')}</h3><p className="muted">{t('aboutNftText')}</p></div>
-        <div className="card"><div style={{ fontSize: 30 }}>💬</div><h3>{t('aboutChat')}</h3><p className="muted">{t('aboutChatText')}</p></div>
+        <a className="card" href={OFFICIAL_LINKS.lsAiXChat} target="_blank" rel="noreferrer"
+          style={{ display: 'block', textDecoration: 'none', borderColor: 'var(--gold)' }}>
+          <div style={{ fontSize: 30 }}>💬</div><h3>{t('aboutChat')} ↗</h3>
+          <p className="muted">{t('aboutChatText')}</p>
+          <p className="small mono" dir="ltr" style={{ color: 'var(--gold)', fontWeight: 700 }}>{OFFICIAL_LINKS.lsAiXChat}</p>
+        </a>
         <div className="card"><div style={{ fontSize: 30 }}>⇄</div><h3>{t('aboutDex')}</h3><p className="muted">{t('aboutDexText')}</p></div>
       </div>
       <div className="grid cols-2">

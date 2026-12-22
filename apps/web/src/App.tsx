@@ -3,7 +3,7 @@ import { LOGO_IMAGE, OFFICIAL_LINKS } from './config';
 import { BannedPage, WarnedBanner } from './pages/Misc';
 import type { MsgKey } from './i18n';
 import { AppProvider, useApp, type Route } from './state/AppContext';
-import { DemoBadge, LanguageSelect, TestnetBadge } from './components/ui';
+import { DemoBadge, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './components/ui';
 import { shortAddr } from './lib/format';
 import { HomePage, TradePage } from './pages/HomeTrade';
 import { PoolsPage, StakePage } from './pages/PoolsStake';
@@ -13,13 +13,13 @@ import { InfoPage } from './pages/Info';
 import { NftMintPage } from './pages/NftMint';
 import { Drawer, HamburgerButton } from './components/Drawer';
 
-const NAV: { route: Route; key: MsgKey; icon: string; tab?: boolean; primary?: boolean }[] = [
+const NAV: { route: Route; key: MsgKey; icon: NavIconName | string; tab?: boolean; primary?: boolean }[] = [
   { route: 'home', key: 'navHome', icon: '⌂' },
-  { route: 'trade', key: 'swap', icon: '⇄', tab: true, primary: true },
-  { route: 'pools', key: 'navPools', icon: '◉', tab: true, primary: true },
-  { route: 'stake', key: 'navStake', icon: '♛', tab: true, primary: true },
-  { route: 'launch', key: 'navLaunch', icon: '↗', tab: true, primary: true },
-  { route: 'rewards', key: 'navRewards', icon: '★', tab: true, primary: true },
+  { route: 'trade', key: 'swap', icon: 'swap', tab: true, primary: true },
+  { route: 'pools', key: 'navPools', icon: 'pools', tab: true, primary: true },
+  { route: 'stake', key: 'navStake', icon: 'stake', tab: true, primary: true },
+  { route: 'launch', key: 'navLaunch', icon: 'launch', tab: true, primary: true },
+  { route: 'rewards', key: 'navRewards', icon: 'rewards', tab: true, primary: true },
   { route: 'wallet', key: 'navWallet', icon: '⬢' },
   { route: 'about', key: 'navAbout', icon: 'ℹ' },
   { route: 'admin', key: 'navAdmin', icon: '🛡' },
@@ -115,7 +115,7 @@ function Shell() {
         {NAV.filter((n) => n.tab).map((n) => (
           <a key={n.route} href={`#/${n.route}`} className={route === n.route ? 'active' : ''}
             onClick={(e) => { e.preventDefault(); go(n.route); }}>
-            <span className="ic" aria-hidden>{n.icon}</span>{t(n.key)}
+            <span className="ic" aria-hidden><NavIcon name={n.icon as NavIconName} /></span>{t(n.key)}
           </a>
         ))}
       </nav>
