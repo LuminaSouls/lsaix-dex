@@ -215,7 +215,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
                   <span className="v">{windowText(t, b, lang)}</span></div>
                 <p className="xs muted">⬟ {t('badgeSoulbound')}</p>
                 {!b.owned && (deployed && !address ? (
-                  <button className="btn primary block" onClick={() => void connect()}>{t('connectWallet')}</button>
+                  <button className="btn primary block" onClick={() => void connect()}>G&nbsp;{t('googleSignIn')}</button>
                 ) : (
                   <button className="btn primary block" disabled={!claimable || busyId === b.id}
                     onClick={() => setConfirmBadge(b)}>
@@ -238,6 +238,12 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
             {confirmBadge.claimPriceWei > 0n && (
               <p><b className="num">{t('badgePrice')}: {priceText(t, confirmBadge)}</b></p>
             )}
+            <div className="kv"><span className="k">{t('txFrom')}</span>
+              <span className="v mono">{address ?? '—'}</span></div>
+            <div className="kv"><span className="k">{t('faucetEstFee')}</span>
+              <span className="v num">{deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH'}</span></div>
+            <div className="kv"><span className="k"><b>{t('txTotal')}</b></span>
+              <span className="v num" style={{ color: 'var(--gold)' }}><b>{priceText(t, confirmBadge)}</b></span></div>
             <p className="small muted">
               {confirmBadge.claimPriceWei === 0n ? t('badgeClaimConfirmFree') : t('badgeClaimConfirmBody')}
               {!deployed && <> · {t('badgeDemoNote')}</>}
@@ -247,7 +253,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
                 onClick={() => void doClaim(confirmBadge)}>
                 {busyId === confirmBadge.id ? t('loading') : `${t('badgeClaim')} · ${priceText(t, confirmBadge)}`}
               </button>
-              <button className="btn grow" onClick={() => setConfirmBadge(null)}>{t('cancel')}</button>
+              <button className="btn grow" onClick={() => setConfirmBadge(null)}>{t('reject')}</button>
             </div>
           </div>
         </div>

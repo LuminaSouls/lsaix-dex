@@ -8,14 +8,17 @@ import {
   demoUnstake, demoValueTusdc, findPool,
 } from '../lib/demo';
 import { fmtDate, fmtNum, fmtRaw, fmtUsd, parseAmount } from '../lib/format';
+import { useTxConfirm } from '../components/TxConfirm';
 import { addLiquidityOnchain, claimStakingRewardsOnchain, readLpBalance, readPool, removeLiquidityOnchain, stakeOnchain, unstakeOnchain } from '../lib/onchain';
 
 export function PoolsPage() {
   const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, refreshOnchain } = useApp();
+  const tx = useTxConfirm();
+  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
   const [a, setA] = useState<TokenSymbol>('SOUL');
   const [b, setB] = useState<TokenSymbol>('tUSDC');
   const [amtA, setAmtA] = useState('1');
-  const [amtB, setAmtB] = useState('1500');
+  const [amtB, setAmtB] = useState('3000');
   const [picker, setPicker] = useState<'a' | 'b' | null>(null);
   const [busy, setBusy] = useState(false);
   const [removePct, setRemovePct] = useState<Record<string, number>>({});
@@ -39,13 +42,13 @@ export function PoolsPage() {
       if (deployed) {
         if (!address) { await connect(); return; }
         const hash = await addLiquidityOnchain(a, b, x, y);
-        addTx(`${t('addLiquidity')}: ${a}/${b}`, hash); toast(t('txSent'), 'ok'); void refreshOnchain();
+        addTx(`${t('addLiquidity')}: ${a}/${b}`, hash); toast(t('txSent'), 'ok'); void refreshOnchain(); return hash;
       } else {
         setDemo(demoAddLiquidity(demo, a, b, x, y));
         addTx(`${t('addLiquidity')}: ${amtA} ${a} + ${amtB} ${b} (${t('demoBadge')})`);
         toast(t('success'), 'ok');
       }
-    } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+    } finally { setBusy(false); }
   };
   const remove = async (pa: TokenSymbol, pb: TokenSymbol) => {
     const pct = removePct[`${pa}/${pb}`] ?? 50;
@@ -61,13 +64,13 @@ export function PoolsPage() {
         const hash = await removeLiquidityOnchain(pa, pb, burn);
         addTx(`${t('removeLiquidity')}: ${pa}/${pb} ${pct}%`, hash);
         toast(t('txSent'), 'ok'); void refreshOnchain();
-        return;
+        return hash;
       }
       const res = demoRemoveLiquidity(demo, pa, pb, pct);
       setDemo(res.state);
       addTx(`${t('removeLiquidity')}: ${pa}/${pb} ${pct}% (${t('demoBadge')})`);
       toast(`${t('success')}: ${fmtRaw(res.outA, pa, 6)} ${pa} + ${fmtRaw(res.outB, pb, 6)} ${pb}`, 'ok');
-    } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+    } finally { setBusy(false); }
   };
   const myPools = demo.pools.filter((p) => BigInt(p.lpMine) > 0n);
   const sorted = [...demo.pools].sort((x, y) => y.volumeUsd24h - x.volumeUsd24h);
@@ -126,7 +129,7 @@ export function PoolsPage() {
                         <button key={v} className={`chip${pct === v ? ' active' : ''}`}
                           onClick={() => setRemovePct((s) => ({ ...s, [key]: v }))}>{v}%</button>
                       ))}
-                      <button className="btn sm danger" disabled={busy} onClick={() => void remove(p.a, p.b)}>{t('removeLiquidity')}</button>
+                      <button className="btn sm danger" disabled={busy} onClick={() => tx.confirm({ title: `${t('removeLiquidity')}: ${p.a}/${p.b}`, rows: [[t('removePct'), `${pct}%`]], platformFeeSoul: null, networkFee: netFee, action: () => remove(p.a, p.b) })}>{t('removeLiquidity')}</button>
                     </span>
                   </div>
                 );
@@ -161,19 +164,22 @@ export function PoolsPage() {
               <button key={`${x}/${y}`} className="chip" onClick={() => { setA(x); setB(y); }}>{x}/{y}</button>
             ))}
           </div>
-          <button className="btn primary big block" disabled={busy} onClick={() => void add()}>
+          <button className="btn primary big block" disabled={busy} onClick={() => tx.confirm({ title: `${t('addLiquidity')}: ${a}/${b}`, rows: [[a, amtA], [b, amtB]], platformFeeSoul: null, networkFee: netFee, total: `${amtA} ${a} + ${amtB} ${b}`, action: add })}>
             {pool ? t('addLiquidity') : t('createPool')}
           </button>
         </div>
       </div>
       <TokenPicker open={picker !== null} exclude={picker === 'a' ? b : a} onClose={() => setPicker(null)}
         onPick={(s) => { if (picker === 'a') setA(s); else setB(s); }} />
+      {tx.element}
     </>
   );
 }
 
 export function StakePage() {
   const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, lang, refreshOnchain } = useApp();
+  const tx = useTxConfirm();
+  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
   const [tier, setTier] = useState(2);
   const [amount, setAmount] = useState('10');
   const [busy, setBusy] = useState(false);
@@ -182,9 +188,13 @@ export function StakePage() {
   const totalStaked = useMemo(() => demoTotalStaked(demo), [demo]);
   const run = async (fn: () => Promise<void> | void) => {
     setBusy(true);
-    try { await fn(); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+    try { await fn(); } finally { setBusy(false); }
   };
-  const doStake = () => run(async () => {
+  const doStake = () => tx.confirm({
+    title: t('stakeNow'),
+    rows: [[t('stakeAmount'), `${amount} SOUL`]],
+    platformFeeSoul: null, networkFee: netFee, total: `${amount} SOUL`,
+    action: () => run(async () => {
     const amt = parseAmount(amount, 'SOUL');
     if (amt <= 0n) throw new Error('INSUFFICIENT');
     if (deployed) {
@@ -196,7 +206,7 @@ export function StakePage() {
       addTx(`${t('stake')}: ${amount} SOUL (${t('demoBadge')})`);
       toast(t('success'), 'ok');
     }
-  });
+  }) });
   return (
     <>
       <div className="page-head">
@@ -254,21 +264,21 @@ export function StakePage() {
                     <span className="v num">{demoPendingPoints(p)} {t('points')}</span></div>
                   {!unlocked && meta.days > 0 && <p className="xs" style={{ color: 'var(--warn)' }}>{t('earlyPenalty')}</p>}
                   <div className="row wrap" style={{ marginTop: 8 }}>
-                    <button className="btn sm" disabled={busy} onClick={() => run(async () => {
+                    <button className="btn sm" disabled={busy} onClick={() => tx.confirm({ title: t('claimRewards'), rows: [[t('pendingRewards'), `${fmtRaw(demoPendingRewards(p), 'SOUL', 6)} SOUL`]], platformFeeSoul: null, networkFee: netFee, action: () => run(async () => {
                       if (deployed) { const h = await claimStakingRewardsOnchain(p.id); addTx(t('claimRewards'), h); toast(t('txSent'), 'ok'); }
                       else { setDemo(demoClaimRewards(demo, p.id)); addTx(`${t('claimRewards')} (${t('demoBadge')})`); toast(t('success'), 'ok'); }
-                    })}>{t('claimRewards')}</button>
-                    <button className="btn sm" disabled={busy || deployed} onClick={() => run(() => {
+                    }) })}>{t('claimRewards')}</button>
+                    <button className="btn sm" disabled={busy || deployed} onClick={() => tx.confirm({ title: t('claimPoints'), rows: [[t('pendingPoints'), `${demoPendingPoints(p)} ${t('points')}`]], platformFeeSoul: null, networkFee: netFee, action: () => run(() => {
                       setDemo(demoClaimStakingPoints(demo, p.id)); toast(t('success'), 'ok');
-                    })}>{t('claimPoints')}</button>
-                    <button className="btn sm danger" disabled={busy} onClick={() => run(async () => {
+                    }) })}>{t('claimPoints')}</button>
+                    <button className="btn sm danger" disabled={busy} onClick={() => tx.confirm({ title: t('unstake'), rows: [[t('stakeAmount'), `${fmtRaw(p.amount, 'SOUL', 4)} SOUL`]], platformFeeSoul: null, networkFee: netFee, action: () => run(async () => {
                       if (deployed) { const h = await unstakeOnchain(p.id, !unlocked); addTx(t('unstake'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); }
                       else {
                         const res = demoUnstake(demo, p.id); setDemo(res.state);
                         addTx(`${t('unstake')}: ${fmtRaw(res.received, 'SOUL', 4)} SOUL (${t('demoBadge')})`);
                         toast(`${t('success')}: ${fmtRaw(res.received, 'SOUL', 4)} SOUL`, 'ok');
                       }
-                    })}>{t('unstake')}</button>
+                    }) })}>{t('unstake')}</button>
                   </div>
                 </div>
               );
@@ -276,6 +286,7 @@ export function StakePage() {
           </div>
         )}
       </div>
+      {tx.element}
     </>
   );
 }

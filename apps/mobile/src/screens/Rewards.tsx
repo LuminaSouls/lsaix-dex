@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, ScrollView, Text, View } from 'react-native';
 import { useRoute } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
+import { useTxConfirm } from '../components/TxConfirm';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtCountdown, shortAddr } from '../utils/format';
@@ -21,6 +22,8 @@ import { BadgesGallery } from '../components/Badges';
 
 export default function Rewards() {
   const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
+  const netFee = app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth;
   // Drawer deep-link: { section: 'checkin'|'promo'|'leaderboard', nonce }
   const route = useRoute<{ key: string; name: string; params?: { section?: string; nonce?: number } }>();
   const scrollRef = useRef<{ scrollTo: (o: { y: number; animated?: boolean }) => void } | null>(null);
@@ -163,7 +166,7 @@ export default function Rewards() {
           <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0002 Sepolia ETH' : t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || checkedToday}
             label={locked ? t.mainnetLocked : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
-            onPress={() => run(app.doCheckIn)} />
+            onPress={() => tx.confirm({ title: t.checkinTitle, rows: [[t.nextReward, `+${nextReward} ${t.pts}`]], platformFeeSoul: null, networkFee: netFee, action: app.doCheckIn })} />
           <Sub>{app.demoMode ? t.checkinSimNote : t.checkinGasNote}</Sub>
         </Card>
         </View>
@@ -247,6 +250,7 @@ export default function Rewards() {
         </Card>
         <GhostButton label={t.refresh} onPress={() => { void app.refresh(); void load(); }} />
       </ScrollView>
+      {tx.element}
     </Screen>
   );
 }

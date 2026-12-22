@@ -9,7 +9,6 @@ import { copySensitive } from '../utils/security';
 import { CHAINS } from '../config/chains';
 import { biometricGate } from '../wallet/biometric';
 import { colors } from '../theme';
-import { ConnectWalletButton } from '../components/ConnectWallet';
 
 export default function Settings() {
   const app = useApp(); const { t } = app;
@@ -31,7 +30,6 @@ export default function Settings() {
   const myLinks = prof ? app.walletLinks.filter((l) => l.sub === prof.sub) : [];
   const autoLink = myLinks.find(
     (l) => app.address && l.address.toLowerCase() === app.address.toLowerCase());
-  const externalLinks = myLinks.filter((l) => l !== autoLink);
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28 }}>
@@ -72,21 +70,6 @@ export default function Settings() {
                 <GhostButton label={t.copyAddress} disabled={!app.address}
                   onPress={() => run(async () => { await copySensitive(app.address ?? ''); })} />
               </View>
-              {externalLinks.map((l) => (
-                <View key={l.address} style={{
-                  backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1,
-                  borderRadius: 14, padding: 14, gap: 6,
-                }}>
-                  <Row>
-                    <Text style={[s.value, { flex: 1 }]}>{t.linkStatusLinked}</Text>
-                    <GhostButton label={t.googleUnlink} disabled={busy}
-                      onPress={() => run(async () => { await app.unlinkWalletFromGoogle(l.address); })} />
-                  </Row>
-                  <Text selectable style={{ color: colors.text, fontSize: 12 }}>{l.address}</Text>
-                  {!l.signature && <Sub>{t.linkWatchOnly}</Sub>}
-                </View>
-              ))}
-              <ConnectWalletButton />
               <Sub>{t.googleProfileOnly}</Sub>
               <GhostButton label={t.signOut} disabled={busy} onPress={() => run(app.signOut)} />
             </>

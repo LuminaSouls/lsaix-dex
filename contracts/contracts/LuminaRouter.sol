@@ -9,6 +9,10 @@ import {IModeration} from "./interfaces/IModeration.sol";
 import {LuminaLibrary} from "./libraries/LuminaLibrary.sol";
 import {TransferHelper} from "./libraries/TransferHelper.sol";
 
+interface IERC20Balance {
+    function balanceOf(address account) external view returns (uint256);
+}
+
 /// @title LuminaRouter
 /// @notice User-facing entry point for adding/removing liquidity and swapping
 ///         on LuminaPair pools, with deadline and slippage protection and
@@ -16,16 +20,16 @@ import {TransferHelper} from "./libraries/TransferHelper.sol";
 ///         Fee-on-transfer tokens are NOT supported.
 ///
 ///         Trading fee: `feeBps` (default 250 = 2.5%, hard cap
-///         `MAX_FEE_BPS` = 500 = 5%) is deducted ONCE from the initial swap
-///         input (including multi-hop paths) and sent to the factory's
-///         `feeTo` project wallet; the remainder is swapped. There is no
-///         pair-level LP fee. If `feeTo` is the zero address no fee is
+///         `MAX_FEE_BPS` = 500 = 5%) is ALWAYS collected in SOUL to the
+///         factory's `feeTo` project wallet, so traders must hold SOUL:
+///         selling SOUL takes the fee from the input, buying SOUL takes
+///         it from the output, and any other pair charges feeBps% of the
+///         input value (converted to SOUL at pool spot) on top from the
+///         payer's SOUL balance — reverting `InsufficientSoulForFee` if
+///         they hold too little. There is no pair-level LP fee. If
+///         `feeTo` or the SOUL token (`setSoulToken`) is unset no fee is
 ///         charged. `getAmountsOut`/`getAmountsIn` include the fee, so
-///         quotes match execution: for exact-in, `amounts[0]` is the gross
-///         input (fee included); for exact-out, `amounts[0]` is the gross
-///         input required (net pool input grossed up for the fee). ETH-in
-///         paths take the fee in native ETH; `FeeCollected` reports the
-///         input token (`path[0]`, i.e. WETH for ETH-in paths).
+///         quotes match execution; `getSoulFeeExactIn` quotes the fee.
 ///
 ///         Points: after a successful swap whose INPUT is tUSDC
 ///         (path[0] == tUSDC) the router reports the gross tUSDC paid in as
@@ -56,6 +60,8 @@ contract LuminaRouter {
     error Forbidden();
     error FeeTooHigh();
     error Banned();
+    error InsufficientSoulForFee(uint256 required, uint256 balance);
+    error SoulFeePairMissing();
 
     event FeeCollected(address indexed token, uint256 amount, address indexed payer);
     event FeeBpsUpdated(uint256 feeBps);
@@ -137,42 +143,90 @@ contract LuminaRouter {
     }
 
     // ------------------------------------------------------------------
-    // Fee helpers
+    // Fee helpers — platform fee is ALWAYS collected in SOUL
     // ------------------------------------------------------------------
 
-    /// @dev Effective fee: zero while no fee recipient is configured, so
-    ///      quotes and execution always agree.
-    function _effectiveFeeBps() internal view returns (uint256) {
-        return ILuminaFactory(factory).feeTo() == address(0) ? 0 : feeBps;
+    /// @notice SOUL token used to collect the platform trading fee. Set by
+    ///         the feeToSetter at deployment (`setSoulToken`); while unset
+    ///         (or while `feeTo` is zero) no fee is charged, so quotes and
+    ///         execution always agree.
+    address public soul;
+
+    event SoulTokenUpdated(address indexed soul);
+
+    /// @notice Set the SOUL fee token (factory feeToSetter only).
+    function setSoulToken(address soul_) external onlyFeeToSetter {
+        soul = soul_;
+        emit SoulTokenUpdated(soul_);
     }
 
-    /// @dev Split a gross exact-in amount into (fee, net-to-pool).
+    /// @dev Effective fee: zero while no fee recipient / SOUL token is
+    ///      configured, so quotes and execution always agree.
+    function _effectiveFeeBps() internal view returns (uint256) {
+        return (ILuminaFactory(factory).feeTo() == address(0) || soul == address(0)) ? 0 : feeBps;
+    }
+
+    /// @dev Split a gross amount into (fee, net) at the effective bps.
     function _splitFee(uint256 gross) internal view returns (uint256 fee, uint256 net) {
         fee = (gross * _effectiveFeeBps()) / 10_000;
         net = gross - fee;
     }
 
-    /// @dev Gross input required so that, after the fee, `net` reaches the
-    ///      pool. Rounds up.
+    /// @dev Gross amount required so that, after the fee, `net` remains.
+    ///      Rounds up.
     function _grossUp(uint256 net) internal view returns (uint256 gross) {
         uint256 bps = _effectiveFeeBps();
         if (bps == 0) return net;
         gross = (net * 10_000 + (10_000 - bps) - 1) / (10_000 - bps);
     }
 
-    /// @dev Take the fee in an ERC20 input token from the payer.
-    function _collectTokenFee(address token, uint256 fee) internal {
-        if (fee == 0) return;
-        TransferHelper.safeTransferFrom(token, msg.sender, ILuminaFactory(factory).feeTo(), fee);
-        emit FeeCollected(token, fee, msg.sender);
+    /// @dev Spot-convert `amount` of `token` into SOUL using pool reserves:
+    ///      direct token/SOUL pair first, then via WETH, then via the
+    ///      points tUSDC. Reverts SoulFeePairMissing if no route exists
+    ///      (such a trade cannot price its SOUL fee and is blocked rather
+    ///      than trading fee-free).
+    ///      LIMIT: spot reserves can be skewed in shallow pools (donation
+    ///      + sync, sandwich), which can shrink/grow the SOUL fee. The fee
+    ///      is revenue, not user principal, and this is testnet; before
+    ///      mainnet this must move to a TWAP/oracle. See SECURITY-AUDIT.
+    function _spotToSoul(address token, uint256 amount) internal view returns (uint256) {
+        if (amount == 0 || token == soul) return amount;
+        address direct = ILuminaFactory(factory).getPair(token, soul);
+        if (direct != address(0)) {
+            (uint256 rIn, uint256 rOut) = LuminaLibrary.getReserves(factory, token, soul);
+            return LuminaLibrary.quote(amount, rIn, rOut);
+        }
+        address[2] memory hubs = [WETH, pointsUsdc];
+        for (uint256 i = 0; i < hubs.length; i++) {
+            address hub = hubs[i];
+            if (hub == address(0) || hub == token || hub == soul) continue;
+            if (ILuminaFactory(factory).getPair(token, hub) == address(0)) continue;
+            if (ILuminaFactory(factory).getPair(hub, soul) == address(0)) continue;
+            (uint256 rIn1, uint256 rOut1) = LuminaLibrary.getReserves(factory, token, hub);
+            uint256 hubAmount = LuminaLibrary.quote(amount, rIn1, rOut1);
+            (uint256 rIn2, uint256 rOut2) = LuminaLibrary.getReserves(factory, hub, soul);
+            return LuminaLibrary.quote(hubAmount, rIn2, rOut2);
+        }
+        revert SoulFeePairMissing();
     }
 
-    /// @dev Take the fee in native ETH (already held by this contract from
-    ///      msg.value). Reported under the WETH token address.
-    function _collectEthFee(uint256 fee) internal {
-        if (fee == 0) return;
-        TransferHelper.safeTransferETH(ILuminaFactory(factory).feeTo(), fee);
-        emit FeeCollected(WETH, fee, msg.sender);
+    /// @dev Collect the platform fee in SOUL from the payer's balance.
+    ///      Reverts InsufficientSoulForFee if the payer holds too little
+    ///      SOUL — the trade stops instead of silently skipping the fee.
+    function _collectSoulFee(uint256 feeSoul) internal {
+        if (feeSoul == 0) return;
+        uint256 balance = IERC20Balance(soul).balanceOf(msg.sender);
+        if (balance < feeSoul) revert InsufficientSoulForFee(feeSoul, balance);
+        TransferHelper.safeTransferFrom(soul, msg.sender, ILuminaFactory(factory).feeTo(), feeSoul);
+        emit FeeCollected(soul, feeSoul, msg.sender);
+    }
+
+    /// @dev Send the SOUL fee already held by this contract (taken from a
+    ///      SOUL-output swap) to the project wallet.
+    function _forwardSoulFee(uint256 feeSoul) internal {
+        if (feeSoul == 0) return;
+        TransferHelper.safeTransfer(soul, ILuminaFactory(factory).feeTo(), feeSoul);
+        emit FeeCollected(soul, feeSoul, msg.sender);
     }
 
     // ------------------------------------------------------------------
@@ -191,8 +245,8 @@ contract LuminaRouter {
     ///      input buys a huge tUSDC "volume" leg), report arbitrarily large
     ///      volume, then burn LP to recover the donation. With tUSDC-in
     ///      only, reported volume is real tUSDC spent and the 2.5% router
-    ///      fee is paid on every unit of it: farming 100 points (10,000
-    ///      tUSDC volume) costs >= 250 tUSDC in fees (500 round-trip),
+    ///      fee is paid on every unit of it: farming points costs the 2.5% platform fee in SOUL on every
+    ///      unit of volume (paid from the farmer's SOUL balance/output),
     ///      regardless of pool manipulation. Swaps that do not start with
     ///      tUSDC earn no volume points.
     function _reportTrade(address[] memory path, uint256[] memory amounts) internal {
@@ -326,14 +380,15 @@ contract LuminaRouter {
     // Swaps
     // ------------------------------------------------------------------
 
-    /// @dev Requires the net input amount to have already been sent to the
-    ///      first pair. `amounts[0]` is the gross input (fee included);
-    ///      only `amounts[1..]` (hop outputs) are consumed here.
-    function _swap(uint256[] memory amounts, address[] memory path, address _to) internal {
+    /// @dev Requires the input amount to have already been sent to the
+    ///      first pair. `amounts[0]` is the gross input; hop outputs are
+    ///      `amounts[1..]`, except the final hop pays `finalGross` when
+    ///      non-zero (SOUL-output swaps: pool pays gross, user gets net).
+    function _swap(uint256[] memory amounts, address[] memory path, address _to, uint256 finalGross) internal {
         for (uint256 i = 0; i < path.length - 1; i++) {
             (address input, address output) = (path[i], path[i + 1]);
             (address token0, ) = LuminaLibrary.sortTokens(input, output);
-            uint256 amountOut = amounts[i + 1];
+            uint256 amountOut = (i == path.length - 2 && finalGross != 0) ? finalGross : amounts[i + 1];
             (uint256 amount0Out, uint256 amount1Out) = input == token0
                 ? (uint256(0), amountOut)
                 : (amountOut, uint256(0));
@@ -342,26 +397,113 @@ contract LuminaRouter {
         }
     }
 
-    /// @dev Exact-in amounts with the fee applied to the initial input.
-    ///      amounts[0] = gross input; amounts[1] is priced off the net.
-    function _getAmountsOut(uint256 amountIn, address[] memory path) internal view returns (uint256[] memory amounts) {
+    /// @dev Exact-in amounts + SOUL fee. amounts[0] = gross input,
+    ///      amounts[last] = net amount the user receives, `grossOut` =
+    ///      what the final pool pays (== amounts[last] unless buying SOUL).
+    function _getAmountsOut(
+        uint256 amountIn,
+        address[] memory path
+    ) internal view returns (uint256[] memory amounts, uint256 feeSoul, uint256 grossOut) {
         if (path.length < 2) revert InvalidPath();
-        (, uint256 net) = _splitFee(amountIn);
-        amounts = LuminaLibrary.getAmountsOut(factory, net, path);
-        amounts[0] = amountIn;
+        uint256 bps = _effectiveFeeBps();
+        if (bps == 0) {
+            amounts = LuminaLibrary.getAmountsOut(factory, amountIn, path);
+            return (amounts, 0, amounts[amounts.length - 1]);
+        }
+        if (path[0] == soul) {
+            // Selling SOUL: fee from the input, net settles in pools.
+            uint256 net;
+            (feeSoul, net) = _splitFee(amountIn);
+            amounts = LuminaLibrary.getAmountsOut(factory, net, path);
+            amounts[0] = amountIn;
+            grossOut = amounts[amounts.length - 1];
+        } else {
+            amounts = LuminaLibrary.getAmountsOut(factory, amountIn, path);
+            grossOut = amounts[amounts.length - 1];
+            if (path[path.length - 1] == soul) {
+                // Buying SOUL: fee from the output.
+                feeSoul = (grossOut * bps) / 10_000;
+                amounts[amounts.length - 1] = grossOut - feeSoul;
+            } else {
+                // Other pairs: fee on top, priced in SOUL at spot.
+                feeSoul = _spotToSoul(path[0], (amountIn * bps) / 10_000);
+            }
+        }
     }
 
-    /// @dev Exact-out amounts with the fee grossed up into the initial
-    ///      input. amounts[0] = gross input; `netIn` is what the first
-    ///      pool must receive. Intermediate amounts are hop outputs.
+    /// @dev Exact-out amounts + SOUL fee. amounts[0] = gross input the
+    ///      user pays in path[0] (== netIn unless selling SOUL, where it
+    ///      includes the fee), amounts[last] = exact net output wanted.
     function _getAmountsIn(
         uint256 amountOut,
         address[] memory path
-    ) internal view returns (uint256[] memory amounts, uint256 netIn) {
+    ) internal view returns (uint256[] memory amounts, uint256 netIn, uint256 feeSoul, uint256 grossOut) {
         if (path.length < 2) revert InvalidPath();
+        uint256 bps = _effectiveFeeBps();
+        grossOut = amountOut;
+        if (bps != 0 && path[path.length - 1] == soul && path[0] != soul) {
+            // Buying exact SOUL: pool must pay gross so user nets amountOut.
+            grossOut = _grossUp(amountOut);
+            feeSoul = grossOut - amountOut;
+            amounts = LuminaLibrary.getAmountsIn(factory, grossOut, path);
+            netIn = amounts[0];
+            amounts[amounts.length - 1] = amountOut;
+            return (amounts, netIn, feeSoul, grossOut);
+        }
         amounts = LuminaLibrary.getAmountsIn(factory, amountOut, path);
         netIn = amounts[0];
-        amounts[0] = _grossUp(netIn);
+        if (bps == 0) return (amounts, netIn, 0, grossOut);
+        if (path[0] == soul) {
+            amounts[0] = _grossUp(netIn);
+            feeSoul = amounts[0] - netIn;
+        } else {
+            feeSoul = _spotToSoul(path[0], (netIn * bps) / 10_000);
+        }
+    }
+
+    /// @dev Fund the first pair + collect the SOUL fee (except SOUL-output
+    ///      swaps, where the fee comes out of the output in _deliver).
+    ///      `payIn` is what reaches the pool in path[0] terms; for ETH-in
+    ///      paths the caller wraps `payIn` wei instead of transferFrom.
+    function _collectAndFund(
+        address[] memory path,
+        uint256 feeSoul,
+        uint256 payIn,
+        bool ethIn
+    ) internal {
+        bool soulOut = path[path.length - 1] == soul && path[0] != soul;
+        if (!soulOut) _collectSoulFee(feeSoul);
+        address pair = LuminaLibrary.pairFor(factory, path[0], path[1]);
+        if (ethIn) {
+            IWETH(WETH).deposit{value: payIn}();
+            TransferHelper.safeTransfer(WETH, pair, payIn);
+        } else {
+            TransferHelper.safeTransferFrom(path[0], msg.sender, pair, payIn);
+        }
+    }
+
+    /// @dev Run the hops and deliver the net output (ETH unwrap and
+    ///      SOUL-output fee split handled here).
+    function _deliver(
+        uint256[] memory amounts,
+        address[] memory path,
+        address to,
+        uint256 feeSoul,
+        uint256 grossOut,
+        bool ethOut
+    ) internal {
+        bool soulOut = path[path.length - 1] == soul && path[0] != soul;
+        if (soulOut) {
+            _swap(amounts, path, address(this), grossOut);
+            _forwardSoulFee(feeSoul);
+            TransferHelper.safeTransfer(soul, to, amounts[amounts.length - 1]);
+        } else if (ethOut) {
+            _swap(amounts, path, address(this), 0);
+            IWETH(WETH).withdraw(amounts[amounts.length - 1]);
+            TransferHelper.safeTransferETH(to, amounts[amounts.length - 1]);
+        } else {
+            _swap(amounts, path, to, 0);
+        }
     }
 
     function swapExactTokensForTokens(
@@ -372,12 +514,13 @@ contract LuminaRouter {
         uint256 deadline
     ) external ensure(deadline) returns (uint256[] memory amounts) {
         _checkNotBanned();
-        amounts = _getAmountsOut(amountIn, path);
+        uint256 feeSoul;
+        uint256 grossOut;
+        (amounts, feeSoul, grossOut) = _getAmountsOut(amountIn, path);
         if (amounts[amounts.length - 1] < amountOutMin) revert InsufficientOutputAmount();
-        (uint256 fee, uint256 net) = _splitFee(amountIn);
-        _collectTokenFee(path[0], fee);
-        TransferHelper.safeTransferFrom(path[0], msg.sender, LuminaLibrary.pairFor(factory, path[0], path[1]), net);
-        _swap(amounts, path, to);
+        uint256 payIn = path[0] == soul ? amountIn - feeSoul : amountIn;
+        _collectAndFund(path, feeSoul, payIn, false);
+        _deliver(amounts, path, to, feeSoul, grossOut, false);
         _reportTrade(path, amounts);
     }
 
@@ -390,11 +533,12 @@ contract LuminaRouter {
     ) external ensure(deadline) returns (uint256[] memory amounts) {
         _checkNotBanned();
         uint256 netIn;
-        (amounts, netIn) = _getAmountsIn(amountOut, path);
+        uint256 feeSoul;
+        uint256 grossOut;
+        (amounts, netIn, feeSoul, grossOut) = _getAmountsIn(amountOut, path);
         if (amounts[0] > amountInMax) revert ExcessiveInputAmount();
-        _collectTokenFee(path[0], amounts[0] - netIn);
-        TransferHelper.safeTransferFrom(path[0], msg.sender, LuminaLibrary.pairFor(factory, path[0], path[1]), netIn);
-        _swap(amounts, path, to);
+        _collectAndFund(path, feeSoul, netIn, false);
+        _deliver(amounts, path, to, feeSoul, grossOut, false);
         _reportTrade(path, amounts);
     }
 
@@ -406,13 +550,12 @@ contract LuminaRouter {
     ) external payable ensure(deadline) returns (uint256[] memory amounts) {
         _checkNotBanned();
         if (path[0] != WETH) revert InvalidPath();
-        amounts = _getAmountsOut(msg.value, path);
+        uint256 feeSoul;
+        uint256 grossOut;
+        (amounts, feeSoul, grossOut) = _getAmountsOut(msg.value, path);
         if (amounts[amounts.length - 1] < amountOutMin) revert InsufficientOutputAmount();
-        (uint256 fee, uint256 net) = _splitFee(msg.value);
-        _collectEthFee(fee);
-        IWETH(WETH).deposit{value: net}();
-        TransferHelper.safeTransfer(WETH, LuminaLibrary.pairFor(factory, path[0], path[1]), net);
-        _swap(amounts, path, to);
+        _collectAndFund(path, feeSoul, msg.value, true);
+        _deliver(amounts, path, to, feeSoul, grossOut, false);
         _reportTrade(path, amounts);
     }
 
@@ -425,12 +568,12 @@ contract LuminaRouter {
         _checkNotBanned();
         if (path[0] != WETH) revert InvalidPath();
         uint256 netIn;
-        (amounts, netIn) = _getAmountsIn(amountOut, path);
+        uint256 feeSoul;
+        uint256 grossOut;
+        (amounts, netIn, feeSoul, grossOut) = _getAmountsIn(amountOut, path);
         if (amounts[0] > msg.value) revert ExcessiveInputAmount();
-        _collectEthFee(amounts[0] - netIn);
-        IWETH(WETH).deposit{value: netIn}();
-        TransferHelper.safeTransfer(WETH, LuminaLibrary.pairFor(factory, path[0], path[1]), netIn);
-        _swap(amounts, path, to);
+        _collectAndFund(path, feeSoul, netIn, true);
+        _deliver(amounts, path, to, feeSoul, grossOut, false);
         if (msg.value > amounts[0]) {
             TransferHelper.safeTransferETH(msg.sender, msg.value - amounts[0]); // refund excess ETH
         }
@@ -446,14 +589,13 @@ contract LuminaRouter {
     ) external ensure(deadline) returns (uint256[] memory amounts) {
         _checkNotBanned();
         if (path[path.length - 1] != WETH) revert InvalidPath();
-        amounts = _getAmountsOut(amountIn, path);
+        uint256 feeSoul;
+        uint256 grossOut;
+        (amounts, feeSoul, grossOut) = _getAmountsOut(amountIn, path);
         if (amounts[amounts.length - 1] < amountOutMin) revert InsufficientOutputAmount();
-        (uint256 fee, uint256 net) = _splitFee(amountIn);
-        _collectTokenFee(path[0], fee);
-        TransferHelper.safeTransferFrom(path[0], msg.sender, LuminaLibrary.pairFor(factory, path[0], path[1]), net);
-        _swap(amounts, path, address(this));
-        IWETH(WETH).withdraw(amounts[amounts.length - 1]);
-        TransferHelper.safeTransferETH(to, amounts[amounts.length - 1]);
+        uint256 payIn = path[0] == soul ? amountIn - feeSoul : amountIn;
+        _collectAndFund(path, feeSoul, payIn, false);
+        _deliver(amounts, path, to, feeSoul, grossOut, true);
         _reportTrade(path, amounts);
     }
 
@@ -467,13 +609,12 @@ contract LuminaRouter {
         _checkNotBanned();
         if (path[path.length - 1] != WETH) revert InvalidPath();
         uint256 netIn;
-        (amounts, netIn) = _getAmountsIn(amountOut, path);
+        uint256 feeSoul;
+        uint256 grossOut;
+        (amounts, netIn, feeSoul, grossOut) = _getAmountsIn(amountOut, path);
         if (amounts[0] > amountInMax) revert ExcessiveInputAmount();
-        _collectTokenFee(path[0], amounts[0] - netIn);
-        TransferHelper.safeTransferFrom(path[0], msg.sender, LuminaLibrary.pairFor(factory, path[0], path[1]), netIn);
-        _swap(amounts, path, address(this));
-        IWETH(WETH).withdraw(amounts[amounts.length - 1]);
-        TransferHelper.safeTransferETH(to, amounts[amounts.length - 1]);
+        _collectAndFund(path, feeSoul, netIn, false);
+        _deliver(amounts, path, to, feeSoul, grossOut, true);
         _reportTrade(path, amounts);
     }
 
@@ -485,7 +626,8 @@ contract LuminaRouter {
         return LuminaLibrary.quote(amountA, reserveA, reserveB);
     }
 
-    /// @notice Output for a gross exact input, after the trading fee.
+    /// @notice Output for a gross exact input, after the trading fee
+    ///         (single-pool helper; assumes the input is SOUL).
     function getAmountOut(
         uint256 amountIn,
         uint256 reserveIn,
@@ -495,7 +637,8 @@ contract LuminaRouter {
         return LuminaLibrary.getAmountOut(net, reserveIn, reserveOut);
     }
 
-    /// @notice Gross input required for an exact output, fee included.
+    /// @notice Gross input required for an exact output, fee included
+    ///         (single-pool helper; assumes the input is SOUL).
     function getAmountIn(
         uint256 amountOut,
         uint256 reserveIn,
@@ -504,17 +647,23 @@ contract LuminaRouter {
         return _grossUp(LuminaLibrary.getAmountIn(amountOut, reserveIn, reserveOut));
     }
 
+    /// @notice Net amounts for an exact input, SOUL fee included.
     function getAmountsOut(
         uint256 amountIn,
         address[] calldata path
     ) external view returns (uint256[] memory amounts) {
-        return _getAmountsOut(amountIn, path);
+        (amounts, , ) = _getAmountsOut(amountIn, path);
+    }
+
+    /// @notice SOUL platform fee for an exact-input swap (for UI confirm).
+    function getSoulFeeExactIn(uint256 amountIn, address[] calldata path) external view returns (uint256 feeSoul) {
+        (, feeSoul, ) = _getAmountsOut(amountIn, path);
     }
 
     function getAmountsIn(
         uint256 amountOut,
         address[] calldata path
     ) external view returns (uint256[] memory amounts) {
-        (amounts, ) = _getAmountsIn(amountOut, path);
+        (amounts, , , ) = _getAmountsIn(amountOut, path);
     }
 }

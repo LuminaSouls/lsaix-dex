@@ -58,10 +58,11 @@ export async function readAllPairs(): Promise<Address[]> {
   return Promise.all(idx.map((i) => read<Address>(CONTRACTS.factory, factoryAbi as never, 'allPairs', [BigInt(i)])));
 }
 export const readFeeBps = () => read<bigint>(CONTRACTS.router, routerAbi as never, 'feeBps');
-export async function quoteOnchain(from: TokenSymbol, to: TokenSymbol, amountIn: bigint): Promise<{ amountOut: bigint; path: Address[] }> {
+export async function quoteOnchain(from: TokenSymbol, to: TokenSymbol, amountIn: bigint): Promise<{ amountOut: bigint; path: Address[]; feeSoul: bigint }> {
   const path = [addrOf(from), addrOf(to)];
   const amounts = await read<readonly bigint[]>(CONTRACTS.router, routerAbi as never, 'getAmountsOut', [amountIn, path]);
-  return { amountOut: amounts[amounts.length - 1] ?? 0n, path };
+  const feeSoul = await read<bigint>(CONTRACTS.router, routerAbi as never, 'getSoulFeeExactIn', [amountIn, path]).catch(() => 0n);
+  return { amountOut: amounts[amounts.length - 1] ?? 0n, path, feeSoul };
 }
 export const readPoints = async (user: Address) => {
   const [points, volume] = await Promise.all([
@@ -112,6 +113,11 @@ export async function ensureAllowance(sym: TokenSymbol, owner: Address, spender:
 export async function swapOnchain(from: TokenSymbol, to: TokenSymbol, amountIn: bigint, minOut: bigint): Promise<Hash> {
   const account = await requireTradingWallet();
   const path = [addrOf(from), addrOf(to)];
+  // Platform fee is collected in SOUL (on top when neither side is SOUL).
+  if (from !== 'SOUL' && to !== 'SOUL') {
+    const feeSoul = await read<bigint>(CONTRACTS.router, routerAbi as never, 'getSoulFeeExactIn', [amountIn, path]);
+    if (feeSoul > 0n) await ensureAllowance('SOUL', account, CONTRACTS.router, feeSoul);
+  }
   if (from === 'ETH') {
     return write(CONTRACTS.router, routerAbi as never, 'swapExactETHForTokens', [minOut, path, account, deadline()], amountIn);
   }

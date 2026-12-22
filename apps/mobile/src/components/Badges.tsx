@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, Text, View } from 'react-native';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
+import { useTxConfirm } from './TxConfirm';
 import { Card, ErrorText, Field, GhostButton, GoldButton, Row, Sub, Title, s } from './ui';
 import { colors } from '../theme';
 import { fmt, fmtDate, parseAmount } from '../utils/format';
@@ -89,6 +90,7 @@ function BadgeImage({ b, height = 180 }: { b: BadgeView; height?: number }) {
  * the labeled local simulator; on-chain mode reads LuminaBadges via viem. */
 export function BadgesGallery({ stats }: { stats: BadgeStats }) {
   const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
   const [chain, setChain] = useState<BadgeView[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -128,22 +130,15 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
   const nowSec = Math.floor(Date.now() / 1000);
 
   const claim = (b: BadgeView) => {
-    const body = b.claimPriceWei === 0n
-      ? t.badgeClaimConfirmFree
-      : `${t.badgePrice}: ${priceText(t, b)}\n${t.badgeClaimConfirmBody}`;
-    Alert.alert(`${t.badgeClaimConfirmTitle} — ${b.name}`, body, [
-      { text: t.cancel, style: 'cancel' },
-      {
-        text: t.badgeClaim,
-        onPress: () => {
-          setBusyId(b.id); setErr(null); setMsg(null);
-          app.doClaimBadge(b.id, b.claimPriceWei)
-            .then(() => { setMsg(`${t.badgeClaimSuccess}${app.demoMode ? ` (${t.simulated})` : ''}`); void load(); })
-            .catch((e) => setErr(badgeErrorText(t, e instanceof Error ? e.message : String(e))))
-            .finally(() => setBusyId(null));
-        },
-      },
-    ]);
+    tx.confirm({
+      title: `${t.badgeClaim} — ${b.name}`,
+      rows: [[t.badgePrice, priceText(t, b)]],
+      platformFeeSoul: null,
+      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      total: priceText(t, b),
+      action: async () => { setBusyId(b.id); try { await app.doClaimBadge(b.id, b.claimPriceWei); } finally { setBusyId(null); } },
+      after: () => { setMsg(`${t.badgeClaimSuccess}${app.demoMode ? ` (${t.simulated})` : ''}`); void load(); },
+    });
   };
 
   return (
@@ -157,6 +152,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
       {loading && <ActivityIndicator color={colors.gold} />}
       <ErrorText text={err} />
       {msg && <Text style={{ color: colors.success, fontWeight: '800' }}>{msg}</Text>}
+      {tx.element}
       {badges.length === 0 && !loading && <Sub>{t.badgeNoBadges}</Sub>}
       {badges.map((b) => {
         const soldOut = b.maxSupply > 0n && b.minted >= b.maxSupply;

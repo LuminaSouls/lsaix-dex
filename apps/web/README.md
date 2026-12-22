@@ -29,7 +29,7 @@ AMM simulator** persisted in `localStorage`, clearly labeled
 «وضع تجريبي — محاكاة» everywhere relevant:
 
 - Tokens SOUL / ETH / WETH / tUSDC / tUSDT / tDAI / tWBTC / tLINK (+ demo
-  launch tokens), pools seeded at **1 SOUL = 0.5 ETH = 1,500 tUSDC**
+  launch tokens), pools seeded at **1 SOUL = 1 Sepolia ETH = 3,000 tUSDC**
   (ETH ref 3,000), 2.5% fee to the project wallet shown in swap, multi-hop
   quotes, add/remove liquidity, faucet (1h cooldown).
 - Staking tiers flex/30/60/90/120 days, APR 5/12/20/30/45%, points

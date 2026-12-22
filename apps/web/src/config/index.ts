@@ -119,8 +119,8 @@ export const POOL_PAIRS: [TokenSymbol, TokenSymbol][] = [
   ['SOUL', 'WETH'], ['SOUL', 'tUSDC'], ['SOUL', 'tUSDT'], ['tUSDC', 'tUSDT'],
   ['WETH', 'tUSDC'], ['SOUL', 'tWBTC'], ['SOUL', 'tLINK'], ['tUSDC', 'tDAI'],
 ];
-/** Launch reference: 1 SOUL = 0.5 ETH = 1,500 tUSDC (ETH ref 3,000). */
-export const SOUL_REF = { eth: 0.5, tusdc: 1500, twbtc: 0.015, tlink: 75 } as const;
+/** Launch reference: 1 SOUL = 1 Sepolia ETH = 3,000 tUSDC (ETH ref 3,000). */
+export const SOUL_REF = { eth: 1, tusdc: 3000, twbtc: 0.03, tlink: 150 } as const;
 /** Faucet claim: 0.01 SOUL once every 24h; user pays Sepolia ETH gas. */
 export const FAUCET_AMOUNTS: { symbol: TokenSymbol; amount: string }[] = [
   { symbol: 'SOUL', amount: '0.01' },

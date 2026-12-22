@@ -43,14 +43,14 @@ export async function fetchPools(address: Address | null): Promise<OnChainPool[]
   }
   return pools;
 }
-export interface ChainQuote { amountOut: bigint; route: TokenSymbol[]; }
+export interface ChainQuote { amountOut: bigint; route: TokenSymbol[]; feeSoul: bigint; }
 /** Best of direct + hub routes (SOUL/tUSDC/WETH). Router getAmountsOut already
  * includes the 2.5% project fee, so quotes match execution. */
 export async function onChainQuote(from: TokenSymbol, to: TokenSymbol, amountIn: bigint): Promise<ChainQuote> {
   const client = publicClient(11155111);
   const norm = (x: TokenSymbol) => (x === 'ETH' ? 'WETH' : x);
   const f = norm(from), t = norm(to);
-  if (f === t) return { amountOut: amountIn, route: [from, to] };
+  if (f === t) return { amountOut: amountIn, route: [from, to], feeSoul: 0n };
   const hubs: TokenSymbol[] = ['SOUL', 'tUSDC', 'WETH'];
   const routes: TokenSymbol[][] = [[f, t]];
   for (const h of hubs) if (h !== f && h !== t) routes.push([f, h, t]);
@@ -63,8 +63,10 @@ export async function onChainQuote(from: TokenSymbol, to: TokenSymbol, amountIn:
       if (path.some((a) => !a || a === ZERO)) continue;
       const amounts = await client.readContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'getAmountsOut', args: [amountIn, path] });
       const out = amounts[amounts.length - 1] ?? 0n;
-      if (out > 0n && (!best || out > best.amountOut))
-        best = { amountOut: out, route: route.map((x, i) => (i === 0 ? from : i === route.length - 1 ? to : x)) };
+      if (out > 0n && (!best || out > best.amountOut)) {
+        const feeSoul = await client.readContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'getSoulFeeExactIn', args: [amountIn, path] }).catch(() => 0n);
+        best = { amountOut: out, feeSoul, route: route.map((x, i) => (i === 0 ? from : i === route.length - 1 ? to : x)) };
+      }
     } catch { /* route has no liquidity */ }
   }
   if (!best) throw new Error('NO_ROUTE');
@@ -115,6 +117,12 @@ export async function swapOnChain(account: LocalAccount, from: TokenSymbol, to: 
   const w = walletClient(account);
   const dl = BigInt(Math.floor(Date.now() / 1000) + deadlineMin * 60);
   const path = (route && route.length >= 2 ? route : [from, to]).map(pathAddr);
+  // Platform fee is collected in SOUL: when neither side is SOUL it is
+  // charged on top from the SOUL balance, so approve SOUL to the router.
+  if (from !== 'SOUL' && to !== 'SOUL') {
+    const feeSoul = await publicClient(11155111).readContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'getSoulFeeExactIn', args: [amountIn, path] });
+    if (feeSoul > 0n) await ensureAllowance(account, CONTRACTS.soul, CONTRACTS.router, feeSoul);
+  }
   if (from === 'ETH') return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'swapExactETHForTokens', args: [minOut, path, account.address, dl], value: amountIn });
   await ensureAllowance(account, pathAddr(from), CONTRACTS.router, amountIn);
   if (to === 'ETH') return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'swapExactTokensForETH', args: [amountIn, minOut, path, account.address, dl] });

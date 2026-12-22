@@ -10,6 +10,7 @@ import { demoQuote } from '../chain/demo';
 import { onChainQuote, ensureAllowance, fetchSyncPrices } from '../chain/client';
 import { CONTRACTS } from '../config/contracts';
 import { colors } from '../theme';
+import { useTxConfirm } from '../components/TxConfirm';
 
 export default function Swap() {
   const app = useApp(); const { t } = app;
@@ -20,17 +21,18 @@ export default function Swap() {
   const [busy, setBusy] = useState(false); const [approved, setApproved] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [chainOut, setChainOut] = useState<bigint>(0n);
+  const [chainFeeSoul, setChainFeeSoul] = useState<bigint>(0n);
+  const tx = useTxConfirm();
   const [chainRoute, setChainRoute] = useState<string[]>([]);
   const [deadlineMin, setDeadlineMin] = useState('20');
   const [syncSeries, setSyncSeries] = useState<number[]>([]);
-  const [review, setReview] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const amountIn = parseAmount(amount, tokenBySymbol(from).decimals);
   const balance = app.balances[from] ?? 0n;
   const demoQ = useMemo(() => {
     if (!app.demoMode || !app.demo || amountIn === 0n) return null;
-    if ((from === 'ETH' && to === 'WETH') || (from === 'WETH' && to === 'ETH')) return { amountOut: amountIn, priceImpactPct: 0, midPrice: 1, route: [from, to], feeAmount: 0n };
+    if ((from === 'ETH' && to === 'WETH') || (from === 'WETH' && to === 'ETH')) return { amountOut: amountIn, grossOut: amountIn, priceImpactPct: 0, midPrice: 1, route: [from, to], feeAmount: 0n, feeSoul: 0n };
     return demoQuote(app.demo, from === 'ETH' ? 'WETH' : from, to === 'ETH' ? 'WETH' : to, amountIn);
   }, [app.demoMode, app.demo, from, to, amountIn]);
   // ETH in demo trades against WETH pools 1:1 for quoting purposes.
@@ -38,7 +40,7 @@ export default function Swap() {
     setApproved(app.demoMode || from === 'ETH');
     if (app.demoMode || amountIn === 0n) { setChainOut(0n); return; }
     let live = true;
-    onChainQuote(from, to, amountIn).then((q) => { if (live) { setChainOut(q.amountOut); setChainRoute(q.route); } }).catch((e) => { if (live) setErr(e instanceof Error ? e.message : String(e)); });
+    onChainQuote(from, to, amountIn).then((q) => { if (live) { setChainOut(q.amountOut); setChainRoute(q.route); setChainFeeSoul(q.feeSoul); } }).catch((e) => { if (live) setErr(e instanceof Error ? e.message : String(e)); });
     return () => { live = false; };
   }, [app.demoMode, from, to, amountIn]);
   const amountOut = app.demoMode ? (demoQ?.amountOut ?? 0n) : chainOut;
@@ -47,7 +49,9 @@ export default function Swap() {
   const price = amountIn > 0n && amountOut > 0n
     ? (Number(amountOut) / 10 ** tokenBySymbol(to).decimals) / (Number(amountIn) / 10 ** tokenBySymbol(from).decimals) : 0;
   const route = app.demoMode ? (demoQ?.route ?? [from, to]) : (chainRoute.length ? chainRoute : [from, to]);
-  const feeAmount = app.demoMode ? (demoQ?.feeAmount ?? amountIn * BigInt(app.feeBps) / 10000n) : amountIn * BigInt(app.feeBps) / 10000n;
+  const feeSoul = app.demoMode ? (demoQ?.feeSoul ?? 0n) : chainFeeSoul;
+  const soulBal = app.balances.SOUL ?? 0n;
+  const needSoulFee = from !== 'SOUL' && to !== 'SOUL' && feeSoul > soulBal && amountIn > 0n;
   const midPrice = useMemo(() => {
     if (app.demoMode && app.demo) {
       const pool = findPool(app.demo, from === 'ETH' ? 'WETH' : from, to === 'ETH' ? 'WETH' : to);
@@ -73,13 +77,22 @@ export default function Swap() {
   const chartSeries = app.demoMode ? simulatedSeries(`${from}/${to}`, midPrice) : syncSeries;
   const locked = app.chainId === 1;
   const insufficient = amountIn > balance;
-  const canSwap = !locked && amountIn > 0n && amountOut > 0n && !insufficient && approved;
+  const canSwap = !locked && amountIn > 0n && amountOut > 0n && !insufficient && approved && !needSoulFee;
   const executeSwap = () => {
-    setBusy(true); setErr(null);
-    app.doSwap(from, to, amountIn, minOut, route, parseInt(deadlineMin, 10) || 20)
-      .then(() => { setReview(false); Alert.alert(t.success, app.demoMode ? t.simulated : t.txSent); setAmount(''); })
-      .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
-      .finally(() => setBusy(false));
+    tx.confirm({
+      title: t.confirmSwap,
+      rows: [
+        [t.youPay, `${fmt(amountIn, tokenBySymbol(from).decimals)} ${from}`],
+        [t.youReceive, `${fmt(amountOut, tokenBySymbol(to).decimals)} ${to}`],
+        [t.minReceived, `${fmt(minOut, tokenBySymbol(to).decimals)} ${to}`],
+        [t.route, route.join(' → ')],
+      ],
+      platformFeeSoul: `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeSoul, 18, 6)} SOUL`,
+      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      total: `${fmt(amountIn, tokenBySymbol(from).decimals)} ${from}${from !== 'SOUL' && to !== 'SOUL' ? ` + ${fmt(feeSoul, 18, 6)} SOUL` : ''}`,
+      action: async () => { await app.doSwap(from, to, amountIn, minOut, route, parseInt(deadlineMin, 10) || 20); },
+      after: () => setAmount(''),
+    });
   };
   const detailRow = (label: string, value: string, danger?: boolean) => (
     <Row><Text style={s.label}>{label}</Text>
@@ -186,7 +199,7 @@ export default function Swap() {
               <View style={{ gap: 6, paddingBottom: 6 }}>
                 {detailRow(t.impact, impact !== undefined ? `${impact.toFixed(2)}%` : '—', impact !== undefined && impact > 5)}
                 {detailRow(t.minReceived, `${fmt(minOut, tokenBySymbol(to).decimals)} ${to}`)}
-                {detailRow(t.feeToProject, `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeAmount, tokenBySymbol(from).decimals, 6)} ${from}`)}
+                {detailRow(t.platformFeeSoul, `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeSoul, 18, 6)} SOUL`)}
                 {detailRow(t.slippage, `${slippage}%`)}
                 {detailRow(t.route, route.join(' → '))}
                 {detailRow(t.faucetEstFee, app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth)}
@@ -203,11 +216,17 @@ export default function Swap() {
                   .then(() => setApproved(true)).catch((e) => setErr(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
               }} />
             )}
+            {needSoulFee && (
+              <>
+                <Text style={{ color: colors.danger, fontWeight: '800' }}>{t.needSoulFee} ({fmt(feeSoul, 18, 6)} SOUL)</Text>
+                <GhostButton label={t.buySoul} onPress={() => { setFrom('ETH'); setTo('SOUL'); }} />
+              </>
+            )}
             <GoldButton
               busy={busy}
               disabled={!canSwap}
               label={locked ? t.mainnetLocked : insufficient ? t.insufficient : amountIn === 0n ? t.enterAmount : t.reviewSwap}
-              onPress={() => setReview(true)}
+              onPress={executeSwap}
             />
             {app.demoMode && <Sub>{t.demo}</Sub>}
           </View>
@@ -217,44 +236,7 @@ export default function Swap() {
           <GhostButton label={t.refresh} onPress={() => void app.refresh()} />
         </View>
       </ScrollView>
-      {/* ---- Review / confirm modal ---- */}
-      <Modal visible={review} transparent animationType="slide" onRequestClose={() => setReview(false)}>
-        <Pressable style={s.overlay} onPress={() => setReview(false)}>
-          <Pressable style={s.sheet} onPress={() => undefined}>
-            <Title>{t.reviewSwap}</Title>
-            <View style={{ backgroundColor: colors.surface, borderRadius: 20, padding: 16, gap: 10 }}>
-              <Row>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <TokenIcon symbol={from} size={34} />
-                  <View>
-                    <Text style={{ color: colors.text, fontSize: 20, fontWeight: '900', flexShrink: 1, writingDirection: 'ltr' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{fmt(amountIn, tokenBySymbol(from).decimals)} {from}</Text>
-                    <Text style={s.label}>{t.youPay}</Text>
-                  </View>
-                </View>
-              </Row>
-              <Text style={{ color: colors.gold, fontSize: 18, fontWeight: '900', textAlign: 'center' }}>↓</Text>
-              <Row>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <TokenIcon symbol={to} size={34} />
-                  <View>
-                    <Text style={{ color: colors.text, fontSize: 20, fontWeight: '900' }}>{fmt(amountOut, tokenBySymbol(to).decimals)} {to}</Text>
-                    <Text style={s.label}>{t.youReceive}</Text>
-                  </View>
-                </View>
-              </Row>
-            </View>
-            {detailRow(t.price, price ? `1 ${from} ≈ ${price.toPrecision(6)} ${to}` : '—')}
-            {detailRow(t.impact, impact !== undefined ? `${impact.toFixed(2)}%` : '—', impact !== undefined && impact > 5)}
-            {detailRow(t.minReceived, `${fmt(minOut, tokenBySymbol(to).decimals)} ${to}`)}
-            {detailRow(t.feeToProject, `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeAmount, tokenBySymbol(from).decimals, 6)} ${from}`)}
-            {detailRow(t.route, route.join(' → '))}
-            {detailRow(t.faucetEstFee, app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth)}
-            <ErrorText text={err} />
-            <GoldButton busy={busy} disabled={!canSwap} label={t.confirmSwap} onPress={executeSwap} />
-            <GhostButton label={t.cancel} onPress={() => setReview(false)} />
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {tx.element}
       {/* ---- Settings modal: slippage + deadline ---- */}
       <Modal visible={settingsOpen} transparent animationType="slide" onRequestClose={() => setSettingsOpen(false)}>
         <Pressable style={s.overlay} onPress={() => setSettingsOpen(false)}>

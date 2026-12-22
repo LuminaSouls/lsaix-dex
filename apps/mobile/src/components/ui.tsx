@@ -249,9 +249,10 @@ export function localizeError(t: Dict, msg: string): string {
     PIN_TOO_WEAK: t.pinTooWeak, CODE_INVALID_ATTEMPT: t.codeInvalidAttempt,
     CODE_INVALID: t.codeInvalid, CODE_INACTIVE: t.codeInactive, CODE_EXPIRED: t.codeExpired,
     CODE_FULL: t.codeFull, CODE_ALREADY: t.codeAlready, FAUCET_ABUSE: t.faucetAbuse,
-    COOLDOWN: t.faucetWait, NO_SEPOLIA_ETH: t.needSepoliaEth, BANNED: t.bannedTitle, INVALID_AMOUNT: t.invalidAmount,
+    COOLDOWN: t.faucetWait, NEED_SOUL_FEE: t.needSoulFee, NO_SEPOLIA_ETH: t.needSepoliaEth, BANNED: t.bannedTitle, INVALID_AMOUNT: t.invalidAmount,
     INVALID_LOGO_URL: t.invalidLogo, ADMIN_ONLY: t.adminLocked,
   };
+  if (msg.includes('InsufficientSoulForFee')) return t.needSoulFee;
   return map[msg] ?? msg;
 }
 export function WarnedBanner() {

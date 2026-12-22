@@ -15,7 +15,8 @@ import {
   submitAppealOnchain, approveAppealOnchain, rejectAppealOnchain, releaseToProjectOnchain,
   type ModRecord, type EscrowCase,
 } from '../lib/onchain';
-import { connectInjected, getInjected, switchToSepolia } from '../lib/wallet';
+import { setAutoAccount, personalSignAuto } from '../lib/wallet';
+import { openAutoWallet } from '../lib/autowallet';
 import {
   googleConfigured, loadGoogleProfile, loadWalletLinks, saveWalletLinks,
   linkMessage, unlinkMessage, googleSignOut as gisSignOut, ensureDriveAccess,
@@ -158,7 +159,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       INSUFFICIENT_TOKENS: ['رصيد العملة غير كافٍ للإيداع في البيع المسبق', 'Insufficient token balance for presale escrow'],
       SLIPPAGE: ['تجاوز الانزلاق المسموح — حاول مجددًا', 'Slippage exceeded — try again'],
       NO_ROUTE: ['لا يوجد مسار سيولة', 'No liquidity route'],
-      NO_WALLET: ['لا توجد محفظة متصفح — ثبّت MetaMask أو OKX', 'No browser wallet — install MetaMask or OKX'],
+      NO_WALLET: ['سجّل الدخول بجوجل أولًا عشان محفظتك التلقائية تتفتح', 'Sign in with Google first so your automatic wallet opens'],
+      NEED_SOUL_FEE: ['محتاج SOUL لرسوم المنصة عشان تكمل المعاملة دي', 'You need SOUL for the platform fee to complete this transaction'],
       COOLDOWN: ['الصنبور في فترة انتظار (24 ساعة)', 'Faucet cooling down (24 hours)'],
       FAUCET_PAUSED: ['الصنبور متوقف مؤقتًا', 'Faucet is paused'],
       ALREADY_CHECKED_IN: ['سجلت دخولك اليوم بالفعل', 'Already checked in today'],
@@ -188,7 +190,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       NO_TOKEN: ['اختر عملة موجودة أولًا', 'Create/select a token first'],
     };
     if (msg.includes('MAINNET_LOCKED')) return lang === 'ar' ? 'مقفل: التداول على Sepolia فقط، والشبكة الرئيسية للقراءة فقط.' : 'Locked: trading is Sepolia-only; mainnet is read-only.';
-    if (msg.includes('User rejected') || msg.includes('user rejected')) return lang === 'ar' ? 'رفضت المعاملة في المحفظة' : 'Transaction rejected in wallet';
+    if (msg.includes('InsufficientSoulForFee')) return lang === 'ar' ? 'محتاج SOUL لرسوم المنصة عشان تكمل المعاملة دي' : 'You need SOUL for the platform fee to complete this transaction';
     const hit = map[msg];
     if (hit) return lang === 'ar' ? hit[0] : hit[1];
     return msg.length > 220 ? msg.slice(0, 220) + '…' : msg;
@@ -207,49 +209,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [address]);
   useEffect(() => { void refreshOnchain(); }, [refreshOnchain]);
 
-  const connect = useCallback(async () => {
-    setConnecting(true);
-    try {
-      const { address: addr, chainId: cid } = await connectInjected();
-      setAddress(addr); setChainId(cid);
-      toast(`${translate(lang, 'connected')}: ${addr.slice(0, 6)}…${addr.slice(-4)}`, 'ok');
-      if (cid !== 11155111) {
-        try { await switchToSepolia(); } catch { /* user can switch manually */ }
-      }
-    } catch (e) {
-      toast(errText(e), 'err');
-    } finally { setConnecting(false); }
-  }, [lang, toast, errText]);
-  const disconnect = useCallback(() => { setAddress(null); setChainId(null); setOnchainBalances(null); }, []);
-  const switchChain = useCallback(async () => {
-    try { await switchToSepolia(); } catch (e) { toast(errText(e), 'err'); }
-  }, [toast, errText]);
-
-  // Wallet events + silent reconnect if already authorized.
-  useEffect(() => {
-    const p = getInjected();
-    if (!p) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const accounts = (await p.request({ method: 'eth_accounts' })) as string[];
-        const cid = parseInt((await p.request({ method: 'eth_chainId' })) as string, 16);
-        if (!cancelled && accounts[0] && isAddressLike(accounts[0]) && Number.isInteger(cid)) { setAddress(accounts[0] as Address); setChainId(cid); }
-      } catch { /* ignore */ }
-    })();
-    const onAccounts = (accs: string[]) => setAddress(accs[0] && isAddressLike(accs[0]) ? (accs[0] as Address) : null);
-    const onChain = (hex: string) => {
-      const id = parseInt(hex, 16);
-      setChainId(Number.isInteger(id) && id > 0 ? id : null);
-    };
-    p.on?.('accountsChanged', onAccounts as never);
-    p.on?.('chainChanged', onChain as never);
-    return () => {
-      cancelled = true;
-      p.removeListener?.('accountsChanged', onAccounts as never);
-      p.removeListener?.('chainChanged', onChain as never);
-    };
+  // Automatic Google wallet: opened/created on Google sign-in; there is
+  // no Connect Wallet. `connect` (kept for page call-sites) just ensures
+  // the automatic wallet is open, prompting Google sign-in via Settings.
+  const [googleProfile, setGoogleProfileState] = useState<GoogleProfile | null>(() => loadGoogleProfile());
+  const openWalletFor = useCallback(async (prof: GoogleProfile | null) => {
+    if (!prof) { setAutoAccount(null); setAddress(null); setChainId(null); return; }
+    const account = await openAutoWallet(prof.sub);
+    setAutoAccount(account);
+    setAddress(account.address);
+    setChainId(11155111);
   }, []);
+  useEffect(() => { void openWalletFor(googleProfile).catch(() => undefined); }, [googleProfile, openWalletFor]);
+  const setGoogleProfile = useCallback((prof: GoogleProfile | null) => { setGoogleProfileState(prof); }, []);
+  const connect = useCallback(async () => {
+    if (address) return;
+    if (!googleProfile) { toast(lang === 'ar' ? 'سجّل الدخول بجوجل من الإعدادات عشان محفظتك تتفتح' : 'Sign in with Google in Settings so your wallet opens', 'info'); go('settings'); return; }
+    setConnecting(true);
+    try { await openWalletFor(googleProfile); }
+    catch (e) { toast(errText(e), 'err'); }
+    finally { setConnecting(false); }
+  }, [address, googleProfile, openWalletFor, lang, toast, errText, go]);
+  const disconnect = useCallback(() => {
+    // Lock the automatic wallet in memory (encrypted copy stays on device).
+    setAutoAccount(null); setAddress(null); setChainId(null); setOnchainBalances(null);
+  }, []);
+  const switchChain = useCallback(async () => { /* pinned to Sepolia */ }, []);
 
   const toggleFavorite = useCallback((sym: string) => {
     setFavorites((prev) => {
@@ -336,15 +321,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void refreshModeration();
   }, [requireAdmin, demo, setDemo, addTx, refreshModeration]);
 
-  const [googleProfile, setGoogleProfile] = useState<GoogleProfile | null>(() => loadGoogleProfile());
   const [walletLinks, setWalletLinks] = useState<WalletLink[]>(() => loadWalletLinks());
-  const personalSign = useCallback(async (message: string): Promise<string> => {
-    const eth = getInjected();
-    if (!eth || !address) throw new Error('NO_WALLET');
-    const sig = await eth.request({ method: 'personal_sign', params: [message, address] });
-    if (typeof sig !== 'string') throw new Error('SIGN_FAILED');
-    return sig;
-  }, [address]);
+  const personalSign = useCallback(async (message: string): Promise<string> => personalSignAuto(message), []);
   const linkWalletToGoogle = useCallback(async () => {
     if (!googleProfile) throw new Error('GOOGLE_SETUP_NEEDED');
     if (!address) throw new Error('NO_WALLET');
@@ -376,7 +354,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const cloudBackupDelete = useCallback(async (): Promise<boolean> =>
     deleteLinksBackup(await ensureDriveAccess()), []);
-  const googleSignOut = useCallback(() => { gisSignOut(); setGoogleProfile(null); }, []);
+  const googleSignOut = useCallback(() => { gisSignOut(); setGoogleProfile(null); disconnect(); }, [disconnect]);
 
   const isOwner = isOwnerAddress(address);
   // Admin-by-email: owner's Google email stored only as SHA-256 hash.

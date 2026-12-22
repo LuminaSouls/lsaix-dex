@@ -2,7 +2,8 @@
  *  Persisted in localStorage. No secrets. Mirrors the mobile simulator and
  *  contract math: 2.5% fee to project wallet taken from input, staking
  *  tiers/APR/multipliers, points thresholds, check-in schedule.
- *  Seeded at launch reference: 1 SOUL = 0.5 ETH = 1,500 tUSDC (ETH ref 3,000). */
+ *  Seeded at launch reference: 1 SOUL = 1 Sepolia ETH = 3,000 tUSDC (ETH ref 3,000).
+ *  Platform trading fees are collected in SOUL. */
 import { keccak256, toBytes } from 'viem';
 import { FAUCET_AMOUNTS, tokenBySymbol, DEFAULT_FEE_BPS, type TokenSymbol } from '../config';
 
@@ -52,7 +53,7 @@ export interface DemoState {
   moderation: DemoModeration;
   badges: DemoBadges;
 }
-const KEY = 'lsaix.web.demo.v1';
+const KEY = 'lsaix.web.demo.v2'; // v2: SOUL 1 ETH launch + fees in SOUL
 const U = (n: number, sym: TokenSymbol) =>
   (BigInt(Math.round(n * 1e6)) * 10n ** BigInt(tokenBySymbol(sym).decimals - 6)).toString();
 const ETH = (n: number) => (BigInt(Math.round(n * 1e6)) * 10n ** 12n).toString();
@@ -109,11 +110,11 @@ function seedLaunch(): DemoLaunch {
     creationFeeEth: ETH(0.01), projectFeeBps: 500, feesCollectedEth: ETH(0.35),
   };
 }
-/** Deterministic pseudo price history around 1500 for the SVG chart (demo). */
+/** Deterministic pseudo price history around 3000 for the SVG chart (demo). */
 const seedHistory = (): number[] => {
-  const out: number[] = []; let p = 1380;
+  const out: number[] = []; let p = 2760;
   for (let i = 0; i < 48; i++) { p *= 1 + Math.sin(i * 1.7) * 0.012 + ((i * 37) % 11 - 5) * 0.0022; out.push(Math.round(p)); }
-  out.push(1500); return out;
+  out.push(3000); return out;
 };
 const seedTrades = (): DemoTrade[] => {
   const now = Date.now();
@@ -132,10 +133,10 @@ export const seedDemo = (): DemoState => ({
     tWBTC: U(0.05, 'tWBTC'), tLINK: U(1000, 'tLINK'), PULSE: '0', NOVA: '0', ORBIT: '0',
   },
   pools: [
-    pool('SOUL', 2000, 'WETH', 1000, 412, 184000), pool('SOUL', 2000, 'tUSDC', 3000000, 386, 162000),
-    pool('SOUL', 2000, 'tUSDT', 3000000, 301, 121000), pool('tUSDC', 1000000, 'tUSDT', 1000000, 140, 88000),
-    pool('WETH', 1000, 'tUSDC', 3000000, 268, 141000), pool('SOUL', 2000, 'tWBTC', 30, 190, 64000),
-    pool('SOUL', 2000, 'tLINK', 150000, 122, 47000), pool('tUSDC', 1000000, 'tDAI', 1000000, 96, 39000),
+    pool('SOUL', 2000, 'WETH', 2000, 412, 184000), pool('SOUL', 2000, 'tUSDC', 6000000, 386, 162000),
+    pool('SOUL', 2000, 'tUSDT', 6000000, 301, 121000), pool('tUSDC', 1000000, 'tUSDT', 1000000, 140, 88000),
+    pool('WETH', 1000, 'tUSDC', 3000000, 268, 141000), pool('SOUL', 2000, 'tWBTC', 60, 190, 64000),
+    pool('SOUL', 2000, 'tLINK', 300000, 122, 47000), pool('tUSDC', 1000000, 'tDAI', 1000000, 96, 39000),
     { a: 'PULSE', b: 'WETH', reserveA: (840000n * 10n ** 18n).toString(), reserveB: ETH(10.5), lpTotal: (2969n * 10n ** 18n).toString(), lpMine: '0', feesUsd: 54, volumeUsd24h: 21000 },
   ],
   lastFaucetAt: 0, rewards: seedRewards(), launch: seedLaunch(),
@@ -206,7 +207,7 @@ export function quoteOut(amountIn: bigint, reserveIn: bigint, reserveOut: bigint
 }
 const clone = (s: DemoState): DemoState => JSON.parse(JSON.stringify(s)) as DemoState;
 const norm = (s: TokenSymbol): TokenSymbol => (s === 'ETH' ? 'WETH' : s);
-export interface Quote { amountOut: bigint; priceImpactPct: number; midPrice: number; route: TokenSymbol[]; feeAmount: bigint; }
+export interface Quote { amountOut: bigint; grossOut: bigint; priceImpactPct: number; midPrice: number; route: TokenSymbol[]; feeAmount: bigint; feeSoul: bigint; }
 function candidateRoutes(s: DemoState, from: TokenSymbol, to: TokenSymbol): TokenSymbol[][] {
   const hubs: TokenSymbol[] = ['SOUL', 'tUSDC', 'WETH'];
   const routes: TokenSymbol[][] = [[from, to]];
@@ -227,21 +228,57 @@ function quoteRoute(s: DemoState, route: TokenSymbol[], amountInAfterFee: bigint
   }
   return { out: amt, mid };
 }
+/** Spot-convert a raw amount of `from` into raw SOUL via pool reserves
+ *  (shortest route; direct SOUL pair preferred). Prices the platform fee,
+ *  which is always collected in SOUL. */
+export function spotToSoul(s: DemoState, fromRaw: TokenSymbol, amount: bigint): bigint {
+  const from = norm(fromRaw);
+  if (amount <= 0n) return 0n;
+  if (from === 'SOUL') return amount;
+  const routes = candidateRoutes(s, from, 'SOUL').sort((a, b) => a.length - b.length);
+  for (const route of routes) {
+    let num = amount, den = 1n, ok = true;
+    for (let i = 1; i < route.length; i++) {
+      const p = findPool(s, route[i - 1]!, route[i]!); if (!p) { ok = false; break; }
+      const fwd = p.a === route[i - 1];
+      const rIn = BigInt(fwd ? p.reserveA : p.reserveB), rOut = BigInt(fwd ? p.reserveB : p.reserveA);
+      if (rIn <= 0n || rOut <= 0n) { ok = false; break; }
+      num *= rOut; den *= rIn;
+    }
+    if (ok) return num / den;
+  }
+  return 0n;
+}
+/**
+ * Platform fee is always paid in SOUL to the project wallet:
+ * - selling SOUL: fee taken from the SOUL input (net settles in pools);
+ * - buying SOUL: fee taken from the SOUL output (first-time buyers are
+ *   not locked out); amountOut is net, grossOut is the pool output;
+ * - any other pair: full input settles; fee = feeBps% of input value in
+ *   SOUL at spot, charged on top from the user's SOUL balance.
+ */
 export function demoQuote(s: DemoState, fromRaw: TokenSymbol, toRaw: TokenSymbol, amountIn: bigint): Quote | null {
   const from = norm(fromRaw), to = norm(toRaw);
   if (amountIn <= 0n) return null;
-  if (from === to) return { amountOut: amountIn, priceImpactPct: 0, midPrice: 1, route: [fromRaw, toRaw], feeAmount: 0n };
-  const feeAmount = (amountIn * BigInt(s.rewards.feeBps)) / 10000n;
-  const afterFee = amountIn - feeAmount;
+  if (from === to) return { amountOut: amountIn, grossOut: amountIn, priceImpactPct: 0, midPrice: 1, route: [fromRaw, toRaw], feeAmount: 0n, feeSoul: 0n };
+  const bps = BigInt(s.rewards.feeBps);
+  const feeFromInput = from === 'SOUL' ? (amountIn * bps) / 10000n : 0n;
+  const settleIn = amountIn - feeFromInput;
   let best: { out: bigint; mid: number; route: TokenSymbol[] } | null = null;
   for (const route of candidateRoutes(s, from, to)) {
-    const q = quoteRoute(s, route, afterFee);
+    const q = quoteRoute(s, route, settleIn);
     if (q && (!best || q.out > best.out)) best = { ...q, route };
   }
   if (!best) return null;
-  const exec = (Number(best.out) / 10 ** tokenBySymbol(to).decimals) / (Number(afterFee) / 10 ** tokenBySymbol(from).decimals);
+  const grossOut = best.out;
+  let feeSoul: bigint; let amountOut: bigint;
+  if (from === 'SOUL') { feeSoul = feeFromInput; amountOut = grossOut; }
+  else if (to === 'SOUL') { feeSoul = (grossOut * bps) / 10000n; amountOut = grossOut - feeSoul; }
+  else { feeSoul = spotToSoul(s, from, (amountIn * bps) / 10000n); amountOut = grossOut; }
+  const dIn = tokenBySymbol(from).decimals, dOut = tokenBySymbol(to).decimals;
+  const exec = (Number(amountOut) / 10 ** dOut) / (Number(amountIn) / 10 ** dIn);
   const route = best.route.map((x, i) => (i === 0 ? fromRaw : i === best!.route.length - 1 ? toRaw : x));
-  return { amountOut: best.out, midPrice: best.mid, priceImpactPct: best.mid > 0 ? Math.max(0, (1 - exec / best.mid) * 100) : 0, route, feeAmount };
+  return { amountOut, grossOut, midPrice: best.mid, priceImpactPct: best.mid > 0 ? Math.max(0, (1 - exec / best.mid) * 100) : 0, route, feeAmount: feeSoul, feeSoul };
 }
 export function demoValueTusdc(s: DemoState, sym: TokenSymbol, amount: bigint): bigint {
   if (amount <= 0n) return 0n;
@@ -250,10 +287,10 @@ export function demoValueTusdc(s: DemoState, sym: TokenSymbol, amount: bigint): 
   return q?.amountOut ?? 0n;
 }
 export const soulPriceTusdc = (s: DemoState): number => {
-  const p = findPool(s, 'SOUL', 'tUSDC'); if (!p) return 1500;
+  const p = findPool(s, 'SOUL', 'tUSDC'); if (!p) return 3000;
   const rS = p.a === 'SOUL' ? BigInt(p.reserveA) : BigInt(p.reserveB);
   const rU = p.a === 'SOUL' ? BigInt(p.reserveB) : BigInt(p.reserveA);
-  return rS > 0n ? Number(rU) / 1e6 / (Number(rS) / 1e18) : 1500;
+  return rS > 0n ? Number(rU) / 1e6 / (Number(rS) / 1e18) : 3000;
 };
 function award(s: DemoState, amount: number, reason: string) {
   if (amount <= 0) return;
@@ -272,12 +309,17 @@ export function demoSwap(s0: DemoState, fromRaw: TokenSymbol, toRaw: TokenSymbol
   if (!q) throw new Error('NO_ROUTE');
   if (q.amountOut < minOut) throw new Error('SLIPPAGE');
   if (BigInt(s0.balances[fromRaw] ?? '0') < amountIn) throw new Error('INSUFFICIENT');
-  const s = clone(s0), from = norm(fromRaw), to = norm(toRaw);
+  const from0 = norm(fromRaw), to0 = norm(toRaw);
+  if (from0 !== 'SOUL' && to0 !== 'SOUL' && BigInt(s0.balances.SOUL ?? '0') < q.feeSoul)
+    throw new Error('NEED_SOUL_FEE');
+  const s = clone(s0), from = from0, to = to0;
   s.balances[fromRaw] = (BigInt(s.balances[fromRaw] ?? '0') - amountIn).toString();
   s.balances[toRaw] = (BigInt(s.balances[toRaw] ?? '0') + q.amountOut).toString();
   if (from !== to) {
-    s.rewards.feesCollected[from] = (BigInt(s.rewards.feesCollected[from] ?? '0') + q.feeAmount).toString();
-    let amt = amountIn - q.feeAmount;
+    if (from !== 'SOUL' && to !== 'SOUL')
+      s.balances.SOUL = (BigInt(s.balances.SOUL ?? '0') - q.feeSoul).toString();
+    s.rewards.feesCollected.SOUL = (BigInt(s.rewards.feesCollected.SOUL ?? '0') + q.feeSoul).toString();
+    let amt = from === 'SOUL' ? amountIn - q.feeSoul : amountIn;
     const route = q.route.map(norm);
     for (let i = 1; i < route.length; i++) {
       const p = findPool(s, route[i - 1]!, route[i]!)!;
@@ -292,7 +334,7 @@ export function demoSwap(s0: DemoState, fromRaw: TokenSymbol, toRaw: TokenSymbol
     awardTradeVolume(s, demoValueTusdc(s0, fromRaw, amountIn));
     s.priceHistory = [...s.priceHistory.slice(-47), Math.round(soulPriceTusdc(s))];
   }
-  return { state: s, amountOut: q.amountOut, route: q.route };
+  return { state: s, amountOut: q.amountOut, route: q.route, feeSoul: q.feeSoul };
 }
 export function demoAddLiquidity(s0: DemoState, a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint): DemoState {
   if (BigInt(s0.balances[a] ?? '0') < amtA || BigInt(s0.balances[b] ?? '0') < amtB) throw new Error('INSUFFICIENT');

@@ -81,8 +81,8 @@ const en: typeof ar = {
   percent: 'Percent', newPoolNote: 'Pick a pair and enter initial liquidity', exists: 'Pool exists',
   authRequired: 'Authentication required (PIN + biometric if available)', hide: 'Hide', show: 'Show',
 };
-const uiAr = { reviewSwap: 'مراجعة التبديل', confirmSwap: 'تأكيد التبديل', swapSettings: 'إعدادات التبديل', details: 'التفاصيل', max: 'الأقصى', half: 'النصف', allTokens: 'كل التوكنات', viewAll: 'عرض الكل', startTrading: 'ابدأ التداول', getTestTokens: 'احصل على توكنات اختبار', learnMore: 'اعرف المزيد', liquidity: 'السيولة', points: 'نقطة', noRoute: 'لا يوجد مسار سيولة لهذا الزوج' };
-const uiEn: typeof uiAr = { reviewSwap: 'Review swap', confirmSwap: 'Confirm swap', swapSettings: 'Swap settings', details: 'Details', max: 'Max', half: 'Half', allTokens: 'All tokens', viewAll: 'View all', startTrading: 'Start trading', getTestTokens: 'Get test tokens', learnMore: 'Learn more', liquidity: 'Liquidity', points: 'pts', noRoute: 'No liquidity route for this pair' };
+const uiAr = { reviewSwap: 'مراجعة التبديل', confirmSwap: 'تأكيد التبديل', swapSettings: 'إعدادات التبديل', details: 'التفاصيل', max: 'الأقصى', half: 'النصف', allTokens: 'كل التوكنات', viewAll: 'عرض الكل', startTrading: 'ابدأ التداول', getTestTokens: 'احصل على توكنات اختبار', learnMore: 'اعرف المزيد', liquidity: 'السيولة', points: 'نقطة', noRoute: 'لا يوجد مسار سيولة لهذا الزوج', txFrom: 'من محفظتك', platformFeeSoul: 'رسوم المنصة (SOUL)', txTotal: 'الإجمالي', reject: 'رفض', txPending: 'المعاملة قيد التنفيذ على Sepolia…', txSuccess: 'نجحت المعاملة على البلوكتشين', txFailed: 'فشلت المعاملة', viewOnEtherscan: 'عرض على Etherscan Sepolia ↗', needSoulFee: 'محتاج SOUL لرسوم المنصة عشان تكمل المعاملة دي', buySoul: 'اشتري SOUL' };
+const uiEn: typeof uiAr = { reviewSwap: 'Review swap', confirmSwap: 'Confirm swap', swapSettings: 'Swap settings', details: 'Details', max: 'Max', half: 'Half', allTokens: 'All tokens', viewAll: 'View all', startTrading: 'Start trading', getTestTokens: 'Get test tokens', learnMore: 'Learn more', liquidity: 'Liquidity', points: 'pts', noRoute: 'No liquidity route for this pair', txFrom: 'From your wallet', platformFeeSoul: 'Platform fee (SOUL)', txTotal: 'Total', reject: 'Reject', txPending: 'Transaction pending on Sepolia…', txSuccess: 'Transaction succeeded on-chain', txFailed: 'Transaction failed', viewOnEtherscan: 'View on Etherscan Sepolia ↗', needSoulFee: 'You need SOUL for the platform fee to complete this transaction', buySoul: 'Buy SOUL' };
 export type Dict = typeof ar & typeof extraAr & typeof launchAr & typeof secAr & typeof drawerAr & typeof badgesAr & typeof uiAr;
 const enFull = (): Dict => ({ ...en, ...extraEn, ...launchEn, ...secEn, ...drawerEn, ...badgesEn, ...uiEn });
 const arFull = (): Dict => ({ ...ar, ...extraAr, ...launchAr, ...secAr, ...drawerAr, ...badgesAr, ...uiAr });
@@ -170,8 +170,8 @@ const extraAr = {
   awardTitle: 'منح نقاط يدويًا', awardAddress: 'عنوان المستخدم', awardAmount: 'عدد النقاط', awardBtn: 'منح النقاط',
   configTitle: 'إعدادات العقود', checkinSchedule: 'جدول التسجيل اليومي (أساسي/7و15/يوم30)', stakingAprConfig: 'APR الشرائح (%)',
   applyConfig: 'تطبيق', viewOnlyConfig: 'عرض فقط في المحاكاة',
-  route: 'المسار', feeToProject: 'رسوم 2.5% لمحفظة المشروع', feeAmount: 'مبلغ الرسوم',
-  soulRefPrice: 'مرجع الإطلاق: 1 SOUL ≈ 0.5 ETH ≈ 1,500 tUSDC', soulPriceNote: 'السعر يتحرك مع التداولات وسيولة الاختبار ضحلة — انتبه لتأثير السعر.',
+  route: 'المسار', feeToProject: 'رسوم المنصة بـSOUL لمحفظة المشروع', feeAmount: 'مبلغ الرسوم',
+  soulRefPrice: 'مرجع الإطلاق: 1 SOUL = 1 Sepolia ETH ≈ 3,000 tUSDC', soulPriceNote: 'السعر يتحرك مع التداولات وسيولة الاختبار ضحلة — انتبه لتأثير السعر.',
   highImpact: '⚠ تأثير سعر مرتفع — السيولة ضحلة',
   importToken: 'استيراد توكن مخصص', importTokenAddr: 'عنوان عقد التوكن (Sepolia)', importBtn: 'استيراد', removeToken: 'إزالة',
   customToken: 'مخصص', testToken: 'اختبار', faucetGives: 'تحصل عند المطالبة على', perClaim: 'لكل مطالبة',
@@ -228,8 +228,8 @@ const extraEn: typeof extraAr = {
   awardTitle: 'Award points manually', awardAddress: 'User address', awardAmount: 'Points amount', awardBtn: 'Award points',
   configTitle: 'Contract config', checkinSchedule: 'Check-in schedule (base / day7&15 / day30)', stakingAprConfig: 'Tier APRs (%)',
   applyConfig: 'Apply', viewOnlyConfig: 'View-only in simulation',
-  route: 'Route', feeToProject: '2.5% fee to project wallet', feeAmount: 'Fee amount',
-  soulRefPrice: 'Launch reference: 1 SOUL ≈ 0.5 ETH ≈ 1,500 tUSDC', soulPriceNote: 'Price moves with trades and testnet liquidity is shallow — watch price impact.',
+  route: 'Route', feeToProject: 'Platform fee in SOUL to project wallet', feeAmount: 'Fee amount',
+  soulRefPrice: 'Launch reference: 1 SOUL = 1 Sepolia ETH ≈ 3,000 tUSDC', soulPriceNote: 'Price moves with trades and testnet liquidity is shallow — watch price impact.',
   highImpact: '⚠ High price impact — shallow liquidity',
   importToken: 'Import custom token', importTokenAddr: 'Token contract address (Sepolia)', importBtn: 'Import', removeToken: 'Remove',
   customToken: 'Custom', testToken: 'test', faucetGives: 'Each claim gives you', perClaim: 'per claim',

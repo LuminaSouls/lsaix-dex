@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
+import { useTxConfirm } from '../components/TxConfirm';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, SepoliaFaucetButtons, Sub, TestnetBadge, Title, TokenBadge, TokenPicker, localizeError, s } from '../components/ui';
 import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtCompact, parseAmount, shortAddr } from '../utils/format';
@@ -12,10 +13,10 @@ import { FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH } from '../chain/demo';
 import { estimateFaucetFeeWei, faucetStatus, fetchFaucetTokens } from '../chain/client';
 import { demoValueTusdc, demoTotalStaked } from '../chain/demo';
 import { colors } from '../theme';
-import { ConnectWalletButton } from '../components/ConnectWallet';
 
 export default function Wallet() {
   const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
   const navigation = useNavigation();
   // Drawer deep-link: { section: 'portfolio'|'history'|'faucet', nonce }
   const route = useRoute<{ key: string; name: string; params?: { section?: string; nonce?: number } }>();
@@ -65,13 +66,13 @@ export default function Wallet() {
       const wei = await estimateFaucetFeeWei(app.address).catch(() => null);
       if (wei !== null) feeText = `~${fmt(wei, 18, 6)} Sepolia ETH`;
     }
-    const amounts = faucetList.map((f) => `+${f.amount} ${f.symbol}`).join('\n');
-    Alert.alert(t.faucetClaim,
-      `${amounts}\n\n${t.faucetEstFee}: ${feeText}${app.demoMode ? ` (${t.simulated})` : ''}\n${t.faucetEvery24}\n${app.external ? t.faucetConfirmInWallet : t.faucetConfirmInApp}`,
-      [
-        { text: t.cancel, style: 'cancel' },
-        { text: t.confirm, onPress: () => run(app.doFaucet) },
-      ]);
+    tx.confirm({
+      title: t.faucetClaim,
+      rows: faucetList.map((f) => [f.symbol, `+${f.amount} ${f.symbol}`] as [string, string]),
+      platformFeeSoul: null,
+      networkFee: feeText,
+      action: app.doFaucet,
+    });
   };
   const run = (fn: () => Promise<void>) => {
     setBusy(true); setErr(null);
@@ -83,9 +84,8 @@ export default function Wallet() {
       <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>♛ {t.wallet}</Title>
         <TestnetBadge compact /><DemoBanner /><MainnetBanner /><ErrorText text={err ?? app.error} />
-        <ConnectWalletButton />
         <Card>
-          <Row><Text style={s.label}>{t.address}</Text><Text style={s.value}>{app.guest && !app.external ? t.guest : shortAddr(app.address)}</Text></Row>
+          <Row><Text style={s.label}>{t.address}</Text><Text style={s.value}>{app.guest ? t.guest : shortAddr(app.address)}</Text></Row>
           {app.address && !app.guest && (
             <View style={{ alignItems: 'center', gap: 8 }}>
               <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 16 }}>
@@ -180,6 +180,7 @@ export default function Wallet() {
         </Card>
         </View>
       </ScrollView>
+      {tx.element}
     </Screen>
   );
 }

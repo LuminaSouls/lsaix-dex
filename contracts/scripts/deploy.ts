@@ -14,10 +14,10 @@ import * as path from "path";
  *  - hardhat / localhost (chainId 31337): local smoke test only.
  * Any other chainId is refused.
  *
- * Initial SOUL price: 0.5 ETH. Reference prices: 1 ETH = 3,000 tUSDC, so
- * 1 SOUL = 1,500 tUSDC/tUSDT/tDAI = 0.015 tWBTC (tWBTC ref 100,000) =
- * 75 tLINK (tLINK ref 20). Default seeds fit a 0.2 Sepolia ETH deployer:
- * only 0.1 ETH goes into pools (SOUL/WETH 0.16 SOUL + 0.08 ETH,
+ * Initial SOUL price: 1 Sepolia ETH (1:1). Reference prices: 1 ETH = 3,000
+ * tUSDC, so 1 SOUL = 3,000 tUSDC/tUSDT/tDAI = 0.03 tWBTC (tWBTC ref
+ * 100,000) = 150 tLINK (tLINK ref 20). Default seeds fit a 0.2 Sepolia ETH
+ * deployer: only 0.1 ETH goes into pools (SOUL/WETH 0.08 SOUL + 0.08 ETH,
  * WETH/tUSDC 0.02 ETH + 60 tUSDC), the rest covers deployment gas. WETH
  * pool depth is therefore tiny and ETH trades will have very large price
  * impact until more liquidity is added — see contracts README.
@@ -63,20 +63,20 @@ async function main() {
 
   // --- Seed liquidity defaults (human units, env-configurable) ---------------
   const seed = {
-    soulWethSoul: ethers.parseEther(envAmount("SEED_SOUL_WETH_SOUL", "0.16")),
+    soulWethSoul: ethers.parseEther(envAmount("SEED_SOUL_WETH_SOUL", "0.08")),
     soulWethEth: ethers.parseEther(envAmount("SEED_SOUL_WETH_ETH", "0.08")),
     wethUsdcEth: ethers.parseEther(envAmount("SEED_WETH_USDC_ETH", "0.02")),
     wethUsdcUsdc: ethers.parseUnits(envAmount("SEED_WETH_USDC_USDC", "60"), 6),
     soulUsdcSoul: ethers.parseEther(envAmount("SEED_SOUL_USDC_SOUL", "10")),
-    soulUsdcUsdc: ethers.parseUnits(envAmount("SEED_SOUL_USDC_USDC", "15000"), 6),
+    soulUsdcUsdc: ethers.parseUnits(envAmount("SEED_SOUL_USDC_USDC", "30000"), 6),
     soulUsdtSoul: ethers.parseEther(envAmount("SEED_SOUL_USDT_SOUL", "10")),
-    soulUsdtUsdt: ethers.parseUnits(envAmount("SEED_SOUL_USDT_USDT", "15000"), 6),
+    soulUsdtUsdt: ethers.parseUnits(envAmount("SEED_SOUL_USDT_USDT", "30000"), 6),
     usdcUsdtUsdc: ethers.parseUnits(envAmount("SEED_USDC_USDT_USDC", "10000"), 6),
     usdcUsdtUsdt: ethers.parseUnits(envAmount("SEED_USDC_USDT_USDT", "10000"), 6),
     soulWbtcSoul: ethers.parseEther(envAmount("SEED_SOUL_WBTC_SOUL", "10")),
-    soulWbtcWbtc: ethers.parseUnits(envAmount("SEED_SOUL_WBTC_WBTC", "0.15"), 8),
+    soulWbtcWbtc: ethers.parseUnits(envAmount("SEED_SOUL_WBTC_WBTC", "0.3"), 8),
     soulLinkSoul: ethers.parseEther(envAmount("SEED_SOUL_LINK_SOUL", "10")),
-    soulLinkLink: ethers.parseEther(envAmount("SEED_SOUL_LINK_LINK", "750")),
+    soulLinkLink: ethers.parseEther(envAmount("SEED_SOUL_LINK_LINK", "1500")),
   };
 
   // --- Faucet defaults ---------------------------------------------------------
@@ -228,8 +228,10 @@ async function main() {
   }
 
   // --- Wiring ------------------------------------------------------------------
-  // Trading fee (router default 2.5%) goes to the deployer/project wallet.
+  // Trading fee (router default 2.5%) is collected in SOUL to the
+  // deployer/project wallet; traders must hold SOUL to trade.
   await (await factory.setFeeTo(deployer.address)).wait();
+  await (await router.setSoulToken(addr.soul)).wait();
   // Points: router reports trade volume; staking + check-in mint points.
   await (await points.setReporter(addr.router, true)).wait();
   await (await points.setMinter(addr.staking, true)).wait();

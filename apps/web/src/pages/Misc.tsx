@@ -18,6 +18,7 @@ import { renderGoogleButton } from '../lib/google';
 import { useEffect, useRef } from 'react';
 import { LANGS } from '../i18n';
 import { useApp } from '../state/AppContext';
+import { useTxConfirm } from '../components/TxConfirm';
 import { DemoBadge, Empty, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import {
   FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH, demoAwardManual, demoCreateCode, demoDeactivateCode,
@@ -25,13 +26,13 @@ import {
 } from '../lib/demo';
 import { fmtDate, fmtNum, fmtRaw, fmtUsd, shortAddr, timeAgo } from '../lib/format';
 import { claimFaucetOnchain, createCodeOnchain, setFeeBpsOnchain } from '../lib/onchain';
-import { walletName } from '../lib/wallet';
 import { Hero } from './HomeTrade';
 import { BadgeAdminManager } from '../components/Badges';
 
 export function WalletPage() {
   const app = useApp();
   const { t, demo, setDemo, deployed, address, chainId, connect, disconnect, connecting, toast, errText, addTx, lang, resetDemo, refreshOnchain, onchainBalances, go } = app;
+  const tx = useTxConfirm();
   const [busy, setBusy] = useState(false);
   const bal = (sym: string) => deployed && onchainBalances?.[sym] !== undefined
     ? onchainBalances[sym]! : BigInt(demo.balances[sym] ?? '0');
@@ -43,20 +44,25 @@ export function WalletPage() {
   }).sort((x, y) => y.val - x.val);
   const total = rows.reduce((a, r) => a + r.val, 0);
   const cooldownLeft = FAUCET_COOLDOWN_MS - (Date.now() - demo.lastFaucetAt);
-  const claim = async () => {
-    const amounts = FAUCET_AMOUNTS.map((f) => `+${f.amount} ${f.symbol}`).join('\n');
-    if (!window.confirm(`${t('claimFaucet')}\n${amounts}\n\n${t('faucetEstFee')}: ~${FAUCET_EST_FEE_ETH} Sepolia ETH${deployed ? '' : ` (${t('demoBadge')})`}\n${t('faucetEvery24')}\n${deployed ? t('faucetConfirmInWallet') : t('faucetConfirmInApp')}`)) return;
-    setBusy(true);
-    try {
-      if (deployed) {
-        if (!address) { await connect(); return; }
-        const h = await claimFaucetOnchain(); addTx(t('claimFaucet'), h); toast(t('txSent'), 'ok'); void refreshOnchain();
-      } else {
-        setDemo(demoFaucet(demo));
-        addTx(`${t('claimFaucet')} (${t('demoBadge')})`);
-        toast(t('success'), 'ok');
-      }
-    } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+  const claim = () => {
+    tx.confirm({
+      title: t('claimFaucet'),
+      rows: FAUCET_AMOUNTS.map((f) => [f.symbol, `+${f.amount} ${f.symbol}`] as [string, string]),
+      platformFeeSoul: null,
+      networkFee: `~${FAUCET_EST_FEE_ETH} Sepolia ETH`,
+      action: async () => {
+        setBusy(true);
+        try {
+          if (deployed) {
+            if (!address) { await connect(); return; }
+            const h = await claimFaucetOnchain(); addTx(t('claimFaucet'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
+          }
+          setDemo(demoFaucet(demo));
+          addTx(`${t('claimFaucet')} (${t('demoBadge')})`);
+          toast(t('success'), 'ok');
+        } finally { setBusy(false); }
+      },
+    });
   };
   return (
     <>
@@ -64,6 +70,7 @@ export function WalletPage() {
         <div className="row wrap"><h1 style={{ margin: 0 }}>{t('wallet')}</h1><TestnetBadge /><DemoBadge /></div>
         <p>{t('walletNote')}</p>
       </div>
+      {tx.element}
       <div className="grid cols-3 stats" style={{ marginBottom: 16 }}>
         <Stat k={t('totalValue')} v={fmtUsd(total)} />
         <Stat k={t('myPoints')} v={fmtNum(demo.rewards.points, 0)} />
@@ -102,11 +109,11 @@ export function WalletPage() {
         </div>
         <div className="grid" style={{ gap: 16 }}>
           <div className="card glow">
-            <h3>{t('connectWallet')}</h3>
+            <h3>{t('navWallet')}</h3>
             {address ? (
               <>
                 <p className="mono">{address}</p>
-                <p className="small muted">{walletName()} · {t('network')}: <span className="num">{chainId ?? '—'}</span>
+                <p className="small muted">Google · Sepolia · {t('network')}: <span className="num">{chainId ?? '—'}</span>
                   {chainId === 1 && <> · <span className="danger">{t('mainnetLocked')}</span></>}</p>
                 <div className="row wrap">
                   <button className="btn sm" onClick={() => { void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok'); }}>{t('copyAddress')}</button>
@@ -117,8 +124,8 @@ export function WalletPage() {
             ) : (
               <>
                 <p className="small muted">{t('exploreDemo')} · {t('demoAccount')}</p>
-                <button className="btn primary big block" disabled={connecting} onClick={() => void connect()}>
-                  {connecting ? t('loading') : t('connectWallet')}
+                <button className="btn primary big block" onClick={() => go('settings')}>
+                  G&nbsp;{t('googleSignIn')}
                 </button>
               </>
             )}
@@ -201,7 +208,7 @@ export function AboutPage() {
           <div className="kv"><span className="k">{t('network')}</span><span className="v">Ethereum Sepolia · <span className="num">11155111</span></span></div>
           <div className="kv"><span className="k">Mainnet</span><span className="v danger">🔒 {t('readOnly')}</span></div>
           <div className="kv"><span className="k">{t('ownerWallet')}</span><span className="v mono">{shortAddr(OWNER_ADDRESS)}</span></div>
-          <div className="kv"><span className="k">SOUL</span><span className="v num">1 SOUL = 0.5 ETH = 1,500 tUSDC</span></div>
+          <div className="kv"><span className="k">SOUL</span><span className="v num">1 SOUL = 1 Sepolia ETH = 3,000 tUSDC</span></div>
           <img src={PREVIEW_IMAGE} alt="LuminaSouls DEX app preview"
             style={{ borderRadius: 14, marginTop: 12, maxWidth: '100%' }} loading="lazy" />
           <p className="small muted" style={{ marginTop: 8 }}>
@@ -314,7 +321,7 @@ export function BannedPage() {
 
 export function AdminPage() {
   const app = useApp();
-  const { t, demo, setDemo, deployed, address, connect, isOwner, demoAdmin, setDemoAdmin, adminUnlocked, toast, errText, addTx, lang } = app;
+  const { t, demo, setDemo, deployed, address, connect, isOwner, demoAdmin, setDemoAdmin, adminUnlocked, toast, errText, addTx, lang, go } = app;
   const [code, setCode] = useState('');
   const [pts, setPts] = useState('100');
   const [maxUsers, setMaxUsers] = useState('50');
@@ -334,7 +341,7 @@ export function AdminPage() {
           <div className="kv"><span className="k">{t('ownerWallet')}</span><span className="v mono">{OWNER_ADDRESS}</span></div>
           <div className="kv"><span className="k">{t('connected')}</span><span className="v mono">{address ?? '—'}</span></div>
           <div style={{ height: 12 }} />
-          {!address && <button className="btn primary big block" onClick={() => void connect()}>{t('connectWallet')}</button>}
+          {!address && <button className="btn primary big block" onClick={() => go('settings')}>G&nbsp;{t('googleSignIn')}</button>}
           {!deployed && (
             <label className="row" style={{ marginTop: 16, cursor: 'pointer', minHeight: 44 }}>
               <input type="checkbox" checked={demoAdmin} onChange={(e) => setDemoAdmin(e.target.checked)}

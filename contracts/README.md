@@ -16,7 +16,7 @@ Solidity 0.8.24, Hardhat + TypeScript, OpenZeppelin Contracts v5.
 | --- | --- |
 | `contracts/LuminaFactory.sol` | Creates/registers pairs (CREATE2), `feeTo` (project wallet) + `feeToSetter` |
 | `contracts/LuminaPair.sol` | Pool + LP ERC20 ("Lumina LP" / `L-LP`); mint/burn/swap (k-invariant, **no pair-level fee**), skim/sync, TWAP accumulators, flash-swap callback |
-| `contracts/LuminaRouter.sol` | Add/remove liquidity, exact-in/exact-out swaps (ETH paths, multi-hop), **2.5% trading fee to `feeTo`**, points volume reporting, fee-aware quotes |
+| `contracts/LuminaRouter.sol` | Add/remove liquidity, exact-in/exact-out swaps (ETH paths, multi-hop), **2.5% trading fee in SOUL to `feeTo`**, points volume reporting, fee-aware quotes |
 | `contracts/LuminaPoints.sol` | Non-transferable points: trading volume, social-follow claims, promo codes, minter awards |
 | `contracts/LuminaStaking.sol` | Stake SOUL in 5 tiers for SOUL APR rewards + staking points |
 | `contracts/DailyCheckIn.sol` | Daily check-in streaks awarding points on a 30-day cycle |
@@ -36,14 +36,20 @@ Solidity 0.8.24, Hardhat + TypeScript, OpenZeppelin Contracts v5.
 
 ## Trading fee
 
-**2.5% of every swap's input** (`feeBps = 250`, hard cap `MAX_FEE_BPS = 500`)
-is deducted **once** by the router — including multi-hop paths — and sent to
-the factory's `feeTo` project wallet; the remainder is swapped. ETH-in paths
-pay the fee in native ETH. There is **no pair-level LP fee**: LPs earn
+**2.5% platform fee, always collected in SOUL** (`feeBps = 250`, hard cap
+`MAX_FEE_BPS = 500`), deducted **once** by the router — including multi-hop
+paths — and sent in SOUL to the factory's `feeTo` project wallet, so traders
+must hold SOUL: selling SOUL takes the fee from the input, buying SOUL takes
+it from the output (first-time buyers are not locked out), and any other
+pair charges feeBps% of the input value (converted to SOUL at pool spot,
+direct pair then via WETH/tUSDC) on top from the payer's SOUL balance,
+reverting `InsufficientSoulForFee` if they hold too little. `setSoulToken`
+(feeToSetter) wires the SOUL token at deployment; while unset no fee is
+charged. `getSoulFeeExactIn` quotes the fee for the confirmation UI. There is **no pair-level LP fee**: LPs earn
 nothing from swaps, and the old protocol-LP-fee minting was removed
 (`kLast` is informational only). `getAmountsOut`/`getAmountsIn` include the
 fee, so quotes match execution exactly (exact-out inputs are grossed up).
-If `feeTo` is the zero address, no fee is charged. The factory's
+If `feeTo` is the zero address (or SOUL unset), no fee is charged. The factory's
 `feeToSetter` can change `feeBps` (max 5%) via `router.setFeeBps`.
 Direct pair swaps bypass the fee; the router is the intended entry point.
 `MINIMUM_LIQUIDITY` (1000 wei of LP) is permanently locked on first mint.
@@ -51,19 +57,19 @@ Fee-on-transfer tokens are **not** supported.
 
 ## Initial prices & liquidity (deploy defaults)
 
-SOUL launches at **0.5 ETH**. Reference: 1 ETH = 3,000 tUSDC, so
-1 SOUL = 1,500 tUSDC/tUSDT/tDAI = 0.015 tWBTC (tWBTC ref 100,000) =
-75 tLINK (tLINK ref 20). Seven pools are seeded:
+SOUL launches at **1 SOUL = 1 Sepolia ETH**. Reference: 1 ETH = 3,000 tUSDC, so
+1 SOUL = 3,000 tUSDC/tUSDT/tDAI = 0.03 tWBTC (tWBTC ref 100,000) =
+150 tLINK (tLINK ref 20). Seven pools are seeded:
 
 | Pool | Seed |
 | --- | --- |
-| SOUL/WETH | 0.16 SOUL + 0.08 ETH |
+| SOUL/WETH | 0.08 SOUL + 0.08 ETH |
 | WETH/tUSDC | 0.02 ETH + 60 tUSDC |
-| SOUL/tUSDC | 10 SOUL + 15,000 tUSDC |
-| SOUL/tUSDT | 10 SOUL + 15,000 tUSDT |
+| SOUL/tUSDC | 10 SOUL + 30,000 tUSDC |
+| SOUL/tUSDT | 10 SOUL + 30,000 tUSDT |
 | tUSDC/tUSDT | 10,000 + 10,000 |
-| SOUL/tWBTC | 10 SOUL + 0.15 tWBTC |
-| SOUL/tLINK | 10 SOUL + 750 tLINK |
+| SOUL/tWBTC | 10 SOUL + 0.3 tWBTC |
+| SOUL/tLINK | 10 SOUL + 1,500 tLINK |
 
 Total ETH seeded is 0.1 ETH, fitting a 0.2 Sepolia ETH deployer budget
 (the rest covers deployment gas). **Honest warning:** WETH pool depth is

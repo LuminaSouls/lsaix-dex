@@ -32,7 +32,7 @@ const ar: InfoSectionContent[] = [
       { h: '٤) التبديل (Swap)', lines: [
         'اختر العملة التي تدفعها والتي تستلمها، أدخل المبلغ، وراجع السعر وتأثير السعر والحد الأدنى للاستلام والانزلاق المسموح.',
         'تُخصم رسوم 2.5% من كل صفقة وتذهب لمحفظة المشروع (قابلة للرفع من الأدمن حتى 5% كحد أقصى).',
-        'السيولة التجريبية ضحلة — الصفقات الكبيرة تحرّك السعر كثيرًا. سعر SOUL المرجعي عند الإطلاق: 1 SOUL ≈ 0.5 ETH.',
+        'السيولة التجريبية ضحلة — الصفقات الكبيرة تحرّك السعر كثيرًا. سعر SOUL المرجعي عند الإطلاق: 1 SOUL = 1 Sepolia ETH.',
       ] },
       { h: '٥) إضافة السيولة (Pools)', lines: [
         'اختر مجمعًا وأضف العملتين بنسبة المجمع لتحصل على حصتك من السيولة ورسوم التداول، ويمكنك سحبها في أي وقت.',
@@ -153,7 +153,7 @@ const en: InfoSectionContent[] = [
       { h: '4) Swap', lines: [
         'Pick the token you pay and the token you receive, enter an amount, and review rate, price impact, minimum received and slippage.',
         'A 2.5% fee is taken from every trade to the project wallet (admin may raise it up to a hard 5% cap).',
-        'Testnet liquidity is shallow — large trades move the price a lot. SOUL launch reference: 1 SOUL ≈ 0.5 ETH.',
+        'Testnet liquidity is shallow — large trades move the price a lot. SOUL launch reference: 1 SOUL = 1 Sepolia ETH.',
       ] },
       { h: '5) Add liquidity (Pools)', lines: [
         'Pick a pool and add both tokens at the pool ratio to earn your share of liquidity and trading fees; withdraw any time.',

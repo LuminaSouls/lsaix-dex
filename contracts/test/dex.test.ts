@@ -27,6 +27,7 @@ async function deployFixture() {
   ]);
   // Trading fee (2.5% of swap input) goes to the owner/project wallet.
   await factory.setFeeTo(owner.address);
+  await router.setSoulToken(await soul.getAddress());
   const addrs = {
     weth: await weth.getAddress(),
     soul: await soul.getAddress(),
@@ -282,8 +283,9 @@ describe("Swaps", () => {
   });
 
   it("multi-hop swap tUSDC -> SOUL -> WETH via getAmountsOut path", async () => {
-    const { alice, usdc, weth, router, addrs } = await loadFixture(seededFixture);
+    const { alice, usdc, weth, soul, router, addrs } = await loadFixture(seededFixture);
     await usdc.connect(alice).approve(addrs.router, ethers.MaxUint256);
+    await soul.connect(alice).approve(addrs.router, ethers.MaxUint256); // SOUL platform fee
     const path = [addrs.usdc, addrs.soul, addrs.weth];
     const quoted = await router.getAmountsOut(USDC("500"), path);
     await router.connect(alice).swapExactTokensForTokens(USDC("500"), 0, path, alice.address, DEADLINE());
@@ -393,8 +395,8 @@ describe("Swaps", () => {
   });
 });
 
-describe("Trading fee (router, 2.5% to feeTo)", () => {
-  it("feeTo receives 2.5% of the input token; no LP is minted as protocol fee", async () => {
+describe("Trading fee (router, 2.5% in SOUL to feeTo)", () => {
+  it("selling SOUL: feeTo receives 2.5% in SOUL from the input; no LP is minted as protocol fee", async () => {
     const { alice, bob, soul, router, factory, pairSoulUsdc, addrs } = await loadFixture(seededFixture);
     await factory.setFeeTo(bob.address);
     await soul.connect(alice).approve(addrs.router, ethers.MaxUint256);
@@ -440,6 +442,60 @@ describe("Trading fee (router, 2.5% to feeTo)", () => {
     expect(kB - kA).to.be.lt(kA / 10000n);
   });
 });
+
+  it("buying SOUL: fee is taken from the SOUL output, no prior SOUL needed", async () => {
+    const { alice, bob, soul, usdc, router, factory, addrs } = await loadFixture(seededFixture);
+    await factory.setFeeTo(bob.address);
+    await usdc.connect(alice).approve(addrs.router, ethers.MaxUint256);
+    const quoted = await router.getAmountsOut(USDC("100"), [addrs.usdc, addrs.soul]);
+    const feeSoul = await router.getSoulFeeExactIn(USDC("100"), [addrs.usdc, addrs.soul]);
+    const bobBefore = await soul.balanceOf(bob.address);
+    const aliceBefore = await soul.balanceOf(alice.address);
+    await expect(
+      router.connect(alice).swapExactTokensForTokens(USDC("100"), 0, [addrs.usdc, addrs.soul], alice.address, DEADLINE())
+    ).to.emit(router, "FeeCollected").withArgs(addrs.soul, feeSoul, alice.address);
+    expect((await soul.balanceOf(alice.address)) - aliceBefore).to.equal(quoted[1]); // net
+    expect((await soul.balanceOf(bob.address)) - bobBefore).to.equal(feeSoul);
+    expect(feeSoul).to.be.gt(0);
+  });
+
+  it("non-SOUL pair: fee charged on top in SOUL at spot; full input settles", async () => {
+    const { alice, bob, soul, usdc, weth, router, factory, addrs } = await loadFixture(seededFixture);
+    await factory.setFeeTo(bob.address);
+    await usdc.connect(alice).approve(addrs.router, ethers.MaxUint256);
+    await soul.connect(alice).approve(addrs.router, ethers.MaxUint256);
+    const path = [addrs.usdc, addrs.soul, addrs.weth];
+    const feeSoul = await router.getSoulFeeExactIn(USDC("500"), path);
+    const bobSoulBefore = await soul.balanceOf(bob.address);
+    const aliceSoulBefore = await soul.balanceOf(alice.address);
+    await router.connect(alice).swapExactTokensForTokens(USDC("500"), 0, path, alice.address, DEADLINE());
+    expect((await soul.balanceOf(bob.address)) - bobSoulBefore).to.equal(feeSoul);
+    expect(aliceSoulBefore - (await soul.balanceOf(alice.address))).to.equal(feeSoul);
+    expect(await weth.balanceOf(alice.address)).to.be.gt(0);
+  });
+
+  it("non-SOUL pair with too little SOUL reverts InsufficientSoulForFee", async () => {
+    const { alice, bob, soul, usdc, router, addrs } = await loadFixture(seededFixture);
+    // Drain alice's SOUL to bob so she cannot pay the SOUL fee.
+    await soul.connect(alice).transfer(bob.address, await soul.balanceOf(alice.address));
+    await usdc.connect(alice).approve(addrs.router, ethers.MaxUint256);
+    await soul.connect(alice).approve(addrs.router, ethers.MaxUint256);
+    await expect(
+      router.connect(alice).swapExactTokensForTokens(USDC("500"), 0, [addrs.usdc, addrs.soul, addrs.weth], alice.address, DEADLINE())
+    ).to.be.revertedWithCustomError(router, "InsufficientSoulForFee");
+  });
+
+  it("ETH -> SOUL: fee from output; SOUL -> ETH: fee from input", async () => {
+    const { alice, bob, soul, router, factory, addrs } = await loadFixture(seededFixture);
+    await factory.setFeeTo(bob.address);
+    const bobBefore = await soul.balanceOf(bob.address);
+    await router.connect(alice).swapExactETHForTokens(0, [addrs.weth, addrs.soul], alice.address, DEADLINE(), { value: ETH("1") });
+    expect((await soul.balanceOf(bob.address)) - bobBefore).to.be.gt(0);
+    await soul.connect(alice).approve(addrs.router, ethers.MaxUint256);
+    const bobBefore2 = await soul.balanceOf(bob.address);
+    await router.connect(alice).swapExactTokensForETH(SOUL("100"), 0, [addrs.soul, addrs.weth], alice.address, DEADLINE());
+    expect((await soul.balanceOf(bob.address)) - bobBefore2).to.equal(SOUL("2.5"));
+  });
 
 describe("Faucet", () => {
   async function fundedFaucet() {

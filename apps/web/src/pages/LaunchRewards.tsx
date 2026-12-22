@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { OFFICIAL_LINKS } from '../config';
 import { useApp } from '../state/AppContext';
+import { useTxConfirm } from '../components/TxConfirm';
 import { DemoBadge, Empty, Progress, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import {
   POINTS_PER_THRESHOLD, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
@@ -291,6 +292,7 @@ export function LaunchPage() {
 export function RewardsPage() {
   const app = useApp();
   const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, lang, onchainPoints, refreshOnchain } = app;
+  const tx = useTxConfirm();
   const [handle, setHandle] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -359,16 +361,18 @@ export function RewardsPage() {
             ))}
           </div>
           <div style={{ height: 12 }} />
-          <button className="btn primary big block" disabled={busy || checkedToday} onClick={() => run(async () => {
+          <button className="btn primary big block" disabled={busy || checkedToday} onClick={() => tx.confirm({
+            title: t('dailyCheckin'), rows: [[t('points'), `+${pointsForCycleDay(cycleDayOfStreak(streak + 1), r.schedule)}`]],
+            platformFeeSoul: null, networkFee: deployed ? t('gasPaidInEth') : '~0.0002 Sepolia ETH',
+            action: async () => {
             if (deployed) {
               if (!address) { await connect(); return; }
-              const h = await checkInOnchain(); addTx(t('dailyCheckin'), h); toast(t('txSent'), 'ok'); void refreshOnchain();
-            } else {
-              const res = demoCheckIn(demo); setDemo(res.state);
-              addTx(`${t('dailyCheckin')}: +${res.points} (${t('demoBadge')})`);
-              toast(`+${res.points} ${t('points')} · ${t('currentStreak')}: ${res.streak}`, 'ok');
+              const h = await checkInOnchain(); addTx(t('dailyCheckin'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
             }
-          })}>{checkedToday ? `✓ ${t('checkedInToday')}` : t('checkInNow')}</button>
+            const res = demoCheckIn(demo); setDemo(res.state);
+            addTx(`${t('dailyCheckin')}: +${res.points} (${t('demoBadge')})`);
+            toast(`+${res.points} ${t('points')} · ${t('currentStreak')}: ${res.streak}`, 'ok');
+          } })}>{checkedToday ? `✓ ${t('checkedInToday')}` : t('checkInNow')}</button>
         </div>
         <div className="grid" style={{ gap: 16 }}>
           <div className="card">
@@ -496,6 +500,7 @@ export function RewardsPage() {
           )}
         </div>
       </div>
+      {tx.element}
     </>
   );
 }

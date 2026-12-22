@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
+import { useTxConfirm } from '../components/TxConfirm';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtCountdown, fmtDate, parseAmount } from '../utils/format';
@@ -15,6 +16,8 @@ interface PosView {
 }
 export default function Stake() {
   const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
+  const netFee = app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth;
   const [tier, setTier] = useState(1);
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
@@ -96,7 +99,7 @@ export default function Stake() {
           <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || amountWei === 0n || amountWei > soulBal}
             label={locked ? t.mainnetLocked : amountWei > soulBal ? t.insufficient : `${t.doStake} · ${tierLabel(tiers[tier] ?? tiers[0]!)}`}
-            onPress={() => run(async () => { await app.doStake(amountWei, tier); setAmount(''); setApproved(false); })} />
+            onPress={() => tx.confirm({ title: t.doStake, rows: [[t.stakeAmount, `${fmt(amountWei, 18)} SOUL`], [t.tierFlexible, tierLabel(tiers[tier] ?? tiers[0]!)]], platformFeeSoul: null, networkFee: netFee, total: `${fmt(amountWei, 18)} SOUL`, action: async () => { await app.doStake(amountWei, tier); }, after: () => { setAmount(''); setApproved(false); void load(); } })} />
           {app.demoMode && <Sub>{t.demoTimeNote} {t.stakingPointsFormula}</Sub>}
         </Card>
         <Title>{t.myPositions}</Title>
@@ -116,11 +119,11 @@ export default function Stake() {
               <Row><Text style={s.label}>{t.pendingRewards}</Text><Text style={s.value}>{fmt(p.pendingRewards, 18, 8)} SOUL</Text></Row>
               <Row><Text style={s.label}>{t.pendingPoints}</Text><Text style={s.value}>{p.pendingPoints.toString()} {t.pts}</Text></Row>
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <GhostButton grow label={t.claimRewards} disabled={locked || busy || p.pendingRewards === 0n} onPress={() => run(() => app.doClaimRewards(p.id))} />
-                <GhostButton grow label={t.claimPoints} disabled={locked || busy || p.pendingPoints === 0n} onPress={() => run(() => app.doClaimStakingPoints(p.id))} />
+                <GhostButton grow label={t.claimRewards} disabled={locked || busy || p.pendingRewards === 0n} onPress={() => tx.confirm({ title: t.claimRewards, rows: [[t.pendingRewards, `${fmt(p.pendingRewards, 18, 8)} SOUL`]], platformFeeSoul: null, networkFee: netFee, action: () => app.doClaimRewards(p.id), after: () => void load() })} />
+                <GhostButton grow label={t.claimPoints} disabled={locked || busy || p.pendingPoints === 0n} onPress={() => tx.confirm({ title: t.claimPoints, rows: [[t.pendingPoints, `${p.pendingPoints.toString()} ${t.pts}`]], platformFeeSoul: null, networkFee: netFee, action: () => app.doClaimStakingPoints(p.id), after: () => void load() })} />
               </View>
               <GoldButton danger={early} busy={busy} disabled={locked} label={t.unstake}
-                onPress={() => (early ? setConfirmPos(p) : run(() => app.doUnstake(p.id, false)))} />
+                onPress={() => (early ? setConfirmPos(p) : tx.confirm({ title: t.unstake, rows: [[t.position, `#${p.id} · ${fmt(p.amount, 18)} SOUL`]], platformFeeSoul: null, networkFee: netFee, action: () => app.doUnstake(p.id, false), after: () => void load() }))} />
             </Card>
           );
         })}
@@ -144,6 +147,7 @@ export default function Stake() {
           </Pressable>
         </Pressable>
       </Modal>
+      {tx.element}
     </Screen>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
+import { useTxConfirm } from '../components/TxConfirm';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, TokenBadge, TokenIcon, TokenPicker, s } from '../components/ui';
 import { PriceChart, simulatedSeries } from '../components/PriceChart';
 import { fetchRecentTrades, fetchSyncPrices } from '../chain/client';
@@ -12,6 +13,8 @@ import { colors } from '../theme';
 interface PoolView { a: TokenSymbol; b: TokenSymbol; reserveA: bigint; reserveB: bigint; lpMine: bigint; lpTotal: bigint; feesUsd: number; }
 export default function Pools() {
   const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
+  const netFee = app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth;
   const [selected, setSelected] = useState<PoolView | null>(null);
   const [mode, setMode] = useState<'list' | 'add' | 'remove' | 'create'>('list');
   const [amtA, setAmtA] = useState(''); const [amtB, setAmtB] = useState('');
@@ -152,9 +155,7 @@ export default function Pools() {
             <Sub>{t.reserves}: {fmtCompact(selected.reserveA, tokenBySymbol(selected.a).decimals)} {selected.a} · {fmtCompact(selected.reserveB, tokenBySymbol(selected.b).decimals)} {selected.b}</Sub>
             <Sub>{t.tvl}: {tvl(selected)} · {t.apy}: {apy(selected)} · {t.yourLp}: {fmt(selected.lpMine, 18)}</Sub>
             {amountForm(selected.a, selected.b)}
-            <GoldButton busy={busy} disabled={locked} label={t.addLiquidity} onPress={() => run(
-              () => app.doAdd(selected.a, selected.b, parseAmount(amtA, tokenBySymbol(selected.a).decimals), parseAmount(amtB, tokenBySymbol(selected.b).decimals)),
-              () => setMode('list'))} />
+            <GoldButton busy={busy} disabled={locked} label={t.addLiquidity} onPress={() => tx.confirm({ title: `${t.addLiquidity}: ${selected.a}/${selected.b}`, rows: [[selected.a, amtA || '0'], [selected.b, amtB || '0']], platformFeeSoul: null, networkFee: netFee, total: `${amtA || '0'} ${selected.a} + ${amtB || '0'} ${selected.b}`, action: () => app.doAdd(selected.a, selected.b, parseAmount(amtA, tokenBySymbol(selected.a).decimals), parseAmount(amtB, tokenBySymbol(selected.b).decimals)), after: () => setMode('list') })} />
             <GhostButton label={t.removeLiquidity} disabled={selected.lpMine === 0n} onPress={() => setMode('remove')} />
             <GhostButton label={t.back} onPress={() => setMode('list')} />
           </Card>
@@ -166,7 +167,7 @@ export default function Pools() {
             <View style={{ flexDirection: 'row', gap: 8 }}>{[25, 50, 75, 100].map((v) => <GhostButton grow key={v} label={pct === v ? `✓ ${v}%` : `${v}%`} onPress={() => setPct(v)} />)}</View>
             <Field value={String(pct)} onChangeText={(v) => setPct(Math.max(0, Math.min(100, Number(v) || 0)))} keyboardType="number-pad" placeholder={t.percent} />
             {selected.lpTotal > 0n && <Sub>≈ {fmt(selected.lpMine * BigInt(pct) / 100n * selected.reserveA / selected.lpTotal, tokenBySymbol(selected.a).decimals)} {selected.a} + {fmt(selected.lpMine * BigInt(pct) / 100n * selected.reserveB / selected.lpTotal, tokenBySymbol(selected.b).decimals)} {selected.b}</Sub>}
-            <GoldButton busy={busy} disabled={locked || pct === 0} label={t.removeLiquidity} onPress={() => run(() => app.doRemove(selected.a, selected.b, pct), () => setMode('list'))} />
+            <GoldButton busy={busy} disabled={locked || pct === 0} label={t.removeLiquidity} onPress={() => tx.confirm({ title: `${t.removeLiquidity}: ${selected.a}/${selected.b}`, rows: [[t.percent, `${pct}%`], [t.yourLp, `${fmt(selected.lpMine, 18)} LP`]], platformFeeSoul: null, networkFee: netFee, action: () => app.doRemove(selected.a, selected.b, pct), after: () => setMode('list') })} />
             <GhostButton label={t.back} onPress={() => setMode('list')} />
           </Card>
         )}
@@ -177,14 +178,12 @@ export default function Pools() {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}><TokenPicker value={newA} exclude={newB} onChange={setNewA} /><TokenPicker value={newB} exclude={newA} onChange={setNewB} /></View>
             {pools.some((p) => (p.a === newA && p.b === newB) || (p.a === newB && p.b === newA)) && <Sub>{t.exists}</Sub>}
             {amountForm(newA, newB)}
-            <GoldButton busy={busy} disabled={locked} label={t.createPool} onPress={() => run(
-              () => app.doCreatePool(newA, newB,
-                parseAmount(amtA, tokenBySymbol(newA).decimals), parseAmount(amtB, tokenBySymbol(newB).decimals)),
-              () => setMode('list'))} />
+            <GoldButton busy={busy} disabled={locked} label={t.createPool} onPress={() => tx.confirm({ title: `${t.createPool}: ${newA}/${newB}`, rows: [[newA, amtA || '0'], [newB, amtB || '0']], platformFeeSoul: null, networkFee: netFee, total: `${amtA || '0'} ${newA} + ${amtB || '0'} ${newB}`, action: () => app.doCreatePool(newA, newB, parseAmount(amtA, tokenBySymbol(newA).decimals), parseAmount(amtB, tokenBySymbol(newB).decimals)), after: () => setMode('list') })} />
             <GhostButton label={t.back} onPress={() => setMode('list')} />
           </Card>
         )}
       </ScrollView>
+      {tx.element}
     </Screen>
   );
 }

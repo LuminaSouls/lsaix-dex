@@ -40,9 +40,10 @@ export const POOL_PAIRS: [TokenSymbol, TokenSymbol][] = [
   ['WETH', 'tUSDC'], ['SOUL', 'tWBTC'], ['SOUL', 'tLINK'], ['tUSDC', 'tDAI'],
 ];
 
-/** Launch reference prices (testnet): 1 SOUL = 0.5 ETH = 1,500 tUSDC (ETH ref 3,000),
- *  1 SOUL = 0.015 tWBTC, 1 SOUL = 75 tLINK. Prices move with trades. */
-export const SOUL_REF = { eth: 0.5, tusdc: 1500, twbtc: 0.015, tlink: 75 } as const;
+/** Launch reference prices (testnet): 1 SOUL = 1 Sepolia ETH = 3,000 tUSDC
+ *  (ETH ref 3,000), 1 SOUL = 0.03 tWBTC, 1 SOUL = 150 tLINK. Prices move
+ *  with trades. Platform trading fees are charged in SOUL (see demo.ts). */
+export const SOUL_REF = { eth: 1, tusdc: 3000, twbtc: 0.03, tlink: 150 } as const;
 
 /** Faucet claim amounts (defaults; on-chain read via getFaucetTokens when deployed). */
 /** Faucet claim: 0.01 SOUL (the core token) once every 24h. The user pays
@@ -57,6 +58,7 @@ export const SEPOLIA_FAUCETS: { name: string; url: string }[] = [
   { name: 'Alchemy Sepolia Faucet', url: 'https://www.alchemy.com/faucets/ethereum-sepolia' },
 ];
 
-/** Trading fee: 2.5% default to the project wallet, admin-capped at 5% (500 bps). */
+/** Platform trading fee: 2.5% default, admin-capped at 5% (500 bps), always
+ *  collected in SOUL to the project wallet. */
 export const DEFAULT_FEE_BPS = 250;
 export const MAX_FEE_BPS = 500;

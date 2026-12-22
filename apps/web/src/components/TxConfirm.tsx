@@ -1,0 +1,103 @@
+import { useState } from 'react';
+import { useApp } from '../state/AppContext';
+import { shortAddr } from '../lib/format';
+
+/**
+ * Wallet-style (MetaMask-like) transaction confirmation modal. Every
+ * value-moving action goes through this before execution: type, from,
+ * amounts, platform fee in SOUL (own line), Sepolia ETH network fee
+ * (own line), total, Confirm/Reject. After confirming: pending →
+ * success/failed with the Etherscan Sepolia link when a hash exists.
+ */
+export interface TxRequest {
+  title: string;
+  rows: [string, string][];
+  platformFeeSoul?: string | null;
+  networkFee: string;
+  total?: string;
+  /** Returns tx hash when on-chain. */
+  action: () => Promise<string | void>;
+  after?: () => void;
+}
+
+type Status = 'confirm' | 'pending' | 'success' | 'failed';
+
+export function useTxConfirm() {
+  const app = useApp();
+  const { t, address, deployed, errText } = app;
+  const [req, setReq] = useState<TxRequest | null>(null);
+  const [status, setStatus] = useState<Status>('confirm');
+  const [err, setErr] = useState<string | null>(null);
+  const [hash, setHash] = useState<string | null>(null);
+
+  const confirm = (r: TxRequest) => { setReq(r); setStatus('confirm'); setErr(null); setHash(null); };
+  const close = () => { if (status !== 'pending') setReq(null); };
+  const execute = async () => {
+    if (!req) return;
+    setStatus('pending'); setErr(null);
+    try {
+      const h = await req.action();
+      if (typeof h === 'string' && h.startsWith('0x')) setHash(h);
+      req.after?.();
+      setStatus('success');
+    } catch (e) {
+      setStatus('failed');
+      setErr(errText(e));
+    }
+  };
+
+  const element = req ? (
+    <div className="modal-back" onClick={close}>
+      <div className="modal" role="dialog" aria-label={req.title} onClick={(e) => e.stopPropagation()}>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ color: 'var(--gold)', fontSize: 26 }}>♛</div>
+          <h2 style={{ margin: '4px 0' }}>{req.title}</h2>
+          <p className="xs muted">Sepolia Testnet · {deployed ? 'Ethereum Sepolia' : t('demoBadge')}</p>
+        </div>
+        <div className="swap-box">
+          <div className="kv"><span className="k">{t('txFrom')}</span>
+            <span className="v mono">{address ? shortAddr(address) : '—'}</span></div>
+          {req.rows.map(([label, value]) => (
+            <div className="kv" key={label}><span className="k">{label}</span>
+              <span className="v num">{value}</span></div>
+          ))}
+        </div>
+        <div style={{ height: 10 }} />
+        {req.platformFeeSoul != null && (
+          <div className="kv"><span className="k">{t('platformFeeSoul')}</span>
+            <span className="v num" style={{ color: 'var(--gold)' }}>{req.platformFeeSoul}</span></div>
+        )}
+        <div className="kv"><span className="k">{t('faucetEstFee')}</span>
+          <span className="v num">{req.networkFee}</span></div>
+        {req.total && (
+          <div className="kv" style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+            <span className="k"><b>{t('txTotal')}</b></span>
+            <span className="v num" style={{ color: 'var(--gold)' }}><b>{req.total}</b></span></div>
+        )}
+        {status === 'pending' && <p className="small" style={{ textAlign: 'center' }}>⏳ {t('txPending')}</p>}
+        {status === 'success' && (
+          <p className="small" style={{ textAlign: 'center', color: 'var(--success)', fontWeight: 800 }}>
+            ✓ {deployed ? t('txSuccess') : t('demoBadge')}</p>
+        )}
+        {status === 'failed' && (
+          <p className="small danger" style={{ textAlign: 'center', fontWeight: 800 }}>✕ {t('txFailed')}</p>
+        )}
+        {err && <div className="notice danger">{err}</div>}
+        {hash && (
+          <a className="btn ghost block" target="_blank" rel="noopener noreferrer"
+            href={`https://sepolia.etherscan.io/tx/${hash}`}>{t('viewTx')} ↗</a>
+        )}
+        <div style={{ height: 12 }} />
+        {status === 'confirm' && (<>
+          <button className="btn primary big block" onClick={() => void execute()}>{t('confirm')}</button>
+          <div style={{ height: 8 }} />
+          <button className="btn ghost block" onClick={close}>{t('reject')}</button>
+        </>)}
+        {(status === 'success' || status === 'failed') && (
+          <button className="btn primary big block" onClick={close}>{t('done')}</button>
+        )}
+      </div>
+    </div>
+  ) : null;
+  return { confirm, element };
+}

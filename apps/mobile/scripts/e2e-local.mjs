@@ -51,34 +51,48 @@ const router = await deploy(owner, 'contracts/LuminaRouter.sol/LuminaRouter.json
 const points = await deploy(owner, 'contracts/LuminaPoints.sol/LuminaPoints.json', [owner.address]);
 const staking = await deploy(owner, 'contracts/LuminaStaking.sol/LuminaStaking.json',
   [soul.address, points.address, owner.address]);
+const checkIn = await deploy(owner, 'contracts/DailyCheckIn.sol/DailyCheckIn.json', [points.address, owner.address]);
+const faucet = await deploy(owner, 'contracts/Faucet.sol/Faucet.json',
+  [owner.address, soul.address, usdc.address, parseEther('0.01'), 0n, 86400n]);
 console.log({ soul: soul.address, usdc: usdc.address, router: router.address, staking: staking.address });
 
 await send(owner, factory.address, factory.abi, 'setFeeTo', [owner.address]);
+await send(owner, router.address, router.abi, 'setSoulToken', [soul.address]);
 await send(owner, points.address, points.abi, 'setReporter', [router.address, true]);
 await send(owner, points.address, points.abi, 'setMinter', [staking.address, true]);
+await send(owner, points.address, points.abi, 'setMinter', [checkIn.address, true]);
+await send(owner, soul.address, soul.abi, 'transfer', [faucet.address, E(100)]);
 await send(owner, router.address, router.abi, 'setPointsConfig', [points.address, usdc.address]);
 
 console.log('Seeding SOUL/tUSDC pool + funding staking + user balances…');
 await send(owner, soul.address, soul.abi, 'approve', [router.address, 2n ** 255n]);
 await send(owner, usdc.address, usdc.abi, 'approve', [router.address, 2n ** 255n]);
 await send(owner, router.address, router.abi, 'addLiquidity',
-  [soul.address, usdc.address, E(100000), parseUnits('50000', 6), 0n, 0n, owner.address, deadline]);
+  [soul.address, usdc.address, E(10000), parseUnits('30000000', 6), 0n, 0n, owner.address, deadline]);
+await send(owner, router.address, router.abi, 'addLiquidityETH',
+  [soul.address, E(100), 0n, 0n, owner.address, deadline], E(100)); // 1 SOUL = 1 ETH
 await send(owner, soul.address, soul.abi, 'approve', [staking.address, E(100000)]);
 await send(owner, staking.address, staking.abi, 'fundRewards', [E(100000)]);
 await send(owner, soul.address, soul.abi, 'transfer', [user.address, E(5000)]);
 await send(owner, usdc.address, usdc.abi, 'transfer', [user.address, parseUnits('50000', 6)]);
 
-console.log('SWAP: user buys SOUL with 1,500 tUSDC (app call: approve + swapExactTokensForTokens)');
+console.log('SWAP: user buys SOUL with 3,000 tUSDC (fee in SOUL from output)');
 const soulBefore = await read(soul.address, soul.abi, 'balanceOf', [user.address]);
 const amounts = await read(router.address, router.abi, 'getAmountsOut',
-  [parseUnits('1500', 6), [usdc.address, soul.address]]);
+  [parseUnits('3000', 6), [usdc.address, soul.address]]);
 console.log(`  quote out=${amounts[1]} wei SOUL (fee bps=${await read(router.address, router.abi, 'feeBps')})`);
-await send(user, usdc.address, usdc.abi, 'approve', [router.address, parseUnits('1500', 6)]);
+await send(user, usdc.address, usdc.abi, 'approve', [router.address, parseUnits('3000', 6)]);
+const ownerSoulBefore = await read(soul.address, soul.abi, 'balanceOf', [owner.address]);
+const feeSoulBuy = await read(router.address, router.abi, 'getSoulFeeExactIn', [parseUnits('3000', 6), [usdc.address, soul.address]]);
 await send(user, router.address, router.abi, 'swapExactTokensForTokens',
-  [parseUnits('1500', 6), (amounts[1] * 99n) / 100n, [usdc.address, soul.address], user.address, deadline]);
+  [parseUnits('3000', 6), (amounts[1] * 99n) / 100n, [usdc.address, soul.address], user.address, deadline]);
 const soulAfterBuy = await read(soul.address, soul.abi, 'balanceOf', [user.address]);
 assert(soulAfterBuy > soulBefore, 'SOUL balance increased after buy');
 console.log(`  SOUL ${soulBefore} -> ${soulAfterBuy}`);
+const ownerSoulAfter = await read(soul.address, soul.abi, 'balanceOf', [owner.address]);
+assert(feeSoulBuy > 0n && ownerSoulAfter - ownerSoulBefore === feeSoulBuy,
+  `platform fee in SOUL reached project wallet (${feeSoulBuy} wei)`);
+console.log(`  platform fee in SOUL to project wallet: ${feeSoulBuy} wei`);
 
 console.log('SWAP: user sells 100 SOUL back to tUSDC');
 const usdcBefore = await read(usdc.address, usdc.abi, 'balanceOf', [user.address]);
@@ -102,4 +116,24 @@ await send(user, staking.address, staking.abi, 'unstake', [0n, false]);
 const finalSoul = await read(soul.address, soul.abi, 'balanceOf', [user.address]);
 assert(finalSoul >= balAfterClaim + E(1000), 'principal returned on unstake');
 console.log(`  final SOUL balance ${finalSoul}`);
-console.log('\nE2E LOCAL: ALL TRANSACTIONS SUCCEEDED (swap buy/sell, stake, claimRewards, claimStakingPoints, unstake)');
+console.log('SWAP: user buys SOUL with 1 ETH (swapExactETHForTokens, fee in SOUL)');
+const ownerSoulBeforeEth = await read(soul.address, soul.abi, 'balanceOf', [owner.address]);
+await send(user, router.address, router.abi, 'swapExactETHForTokens',
+  [0n, [weth.address, soul.address], user.address, deadline + 40n * 86400n], E(1)); // after 30d time-travel
+assert((await read(soul.address, soul.abi, 'balanceOf', [owner.address])) > ownerSoulBeforeEth,
+  'ETH swap paid SOUL fee to project wallet');
+
+console.log('FAUCET: user claims 0.01 SOUL; CHECK-IN: daily points');
+const soulBeforeFaucet = await read(soul.address, soul.abi, 'balanceOf', [user.address]);
+await send(user, faucet.address, faucet.abi, 'claim', []);
+assert((await read(soul.address, soul.abi, 'balanceOf', [user.address])) - soulBeforeFaucet === parseEther('0.01'),
+  'faucet paid exactly 0.01 SOUL');
+const ptsBefore = await read(points.address, points.abi, 'points', [user.address]);
+await send(user, checkIn.address, checkIn.abi, 'checkIn', []);
+const ptsAfter = await read(points.address, points.abi, 'points', [user.address]);
+assert(ptsAfter > ptsBefore, 'check-in granted points');
+console.log(`  points ${ptsBefore} -> ${ptsAfter}`);
+
+const feeLogs = await pub.getLogs({ address: router.address, fromBlock: 0n });
+console.log(`  router events on-chain: ${feeLogs.length} logs (incl. FeeCollected)`);
+console.log('\nE2E LOCAL: ALL TRANSACTIONS SUCCEEDED (ETH swap, token swap buy/sell + SOUL fees, stake, claimRewards, claimStakingPoints, unstake, faucet, check-in)');

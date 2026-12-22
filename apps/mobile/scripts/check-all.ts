@@ -53,12 +53,37 @@ check('auto wallet: fresh mnemonic -> account; same seed -> same address (re-log
 
 /* ---- Trading (demo) ---- */
 let s = seedDemo();
-check('quote SOUL->tUSDC includes 2.5% fee, sane price', () => {
+check('quote SOUL->tUSDC: 2.5% fee in SOUL, price ~3000 tUSDC (1:1 ETH)', () => {
   const q = demoQuote(s, 'SOUL', 'tUSDC', 10n * E18);
   assert(!!q && q.amountOut > 0n);
   assert(q!.feeAmount === (10n * E18 * 250n) / 10000n, `fee ${q!.feeAmount}`);
   const perSoul = Number(q!.amountOut) / 1e6 / 10;
-  assert(perSoul > 1000 && perSoul < 1600, `price ${perSoul}`);
+  assert(perSoul > 2500 && perSoul < 3200, `price ${perSoul}`); // 1 SOUL = 1 ETH = ~3000 tUSDC
+});
+
+check('platform fee in SOUL: buy from output, other pair on top, no SOUL = blocked', () => {
+  const s0 = seedDemo();
+  // Buying SOUL: fee taken from output, project ledger credited in SOUL.
+  const qb = demoQuote(s0, 'tUSDC', 'SOUL', 3000n * 10n ** 6n)!;
+  assert(qb.feeSoul > 0n && qb.amountOut === qb.grossOut - qb.feeSoul, 'buy fee from output');
+  const rb = demoSwap(s0, 'tUSDC', 'SOUL', 3000n * 10n ** 6n, 0n);
+  assert(BigInt(rb.state.rewards.feesCollected.SOUL ?? '0') === qb.feeSoul, 'fee ledger SOUL');
+  // Non-SOUL pair: fee on top from SOUL balance.
+  const soulBefore = bal(s0, 'SOUL');
+  const qo = demoQuote(s0, 'tUSDC', 'WETH', 3000n * 10n ** 6n)!;
+  assert(qo.feeSoul > 0n, 'other-pair fee priced in SOUL');
+  const ro = demoSwap(s0, 'tUSDC', 'WETH', 3000n * 10n ** 6n, 0n);
+  assert(bal(ro.state, 'SOUL') === soulBefore - qo.feeSoul, 'fee debited from SOUL balance');
+  // No SOUL balance: trade blocked with NEED_SOUL_FEE.
+  const broke = JSON.parse(JSON.stringify(s0)) as typeof s0;
+  broke.balances.SOUL = '0';
+  let blocked = false;
+  try { demoSwap(broke, 'tUSDC', 'WETH', 3000n * 10n ** 6n, 0n); }
+  catch (e) { blocked = e instanceof Error && e.message === 'NEED_SOUL_FEE'; }
+  assert(blocked, 'NEED_SOUL_FEE when SOUL balance too low');
+  // But buying SOUL still works with zero SOUL (fee from output).
+  const rBuy = demoSwap(broke, 'tUSDC', 'SOUL', 3000n * 10n ** 6n, 0n);
+  assert(rBuy.amountOut > 0n, 'first SOUL buy not locked out');
 });
 check('swap buy: tUSDC -> SOUL updates balances immediately', () => {
   const before = bal(s, 'SOUL');

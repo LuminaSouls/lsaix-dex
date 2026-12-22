@@ -168,7 +168,7 @@ no email/password anywhere.
   tWBTC (8), tLINK (18), each with icon/color; picker has search, favorites
   (persisted), balances, and custom-token import by contract address
   (symbol/decimals read via ERC20, persisted locally, removable).
-- Demo pools seeded at launch reference **1 SOUL = 0.5 ETH = 1,500 tUSDC**
+- Demo pools seeded at launch reference **1 SOUL = 1 Sepolia ETH = 3,000 tUSDC**
   (ETH ref 3,000), 1 SOUL = 0.015 tWBTC, 1 SOUL = 75 tLINK: SOUL/WETH,
   SOUL/tUSDC, SOUL/tUSDT, tUSDC/tUSDT, WETH/tUSDC, SOUL/tWBTC, SOUL/tLINK
   (+ tUSDC/tDAI so tDAI is routable). Price moves with trades; UI warns on

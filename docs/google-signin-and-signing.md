@@ -1,4 +1,4 @@
-# Google-only sign-in, admin email, Connect Wallet, release signing
+# Google-only sign-in, admin email, automatic wallet, release signing
 
 ## Sign-in (mobile)
 - The only sign-in is **Continue with Google** (`expo-auth-session/providers/google`,
@@ -24,8 +24,8 @@ openid/email/profile scopes only).
 `apps/mobile/app.json` → `expo.extra` is filled with the public client IDs
 (safe to publish; they are identifiers, not secrets):
 - `googleAndroidClientId` — Android OAuth client
-  `940494595333-avr6l7p8s5suv1g4sgq5eh0c0a5m4t9s.apps.googleusercontent.com`
-  (package `xyz.luminasouls.dex` + release signing SHA-1 `FE:28:…`)
+  `940494595333-f8nk6k9l8e5a6d2c9a9v7bg2h2j4eq7q.apps.googleusercontent.com`
+  (package `xyz.luminasouls.dex` + EC release signing SHA-1 `81:5B:…`)
 - `googleWebClientId` — Web OAuth client (also the web app default)
 - `googleIosClientId` — not created yet (iOS later; Android is unaffected)
 
@@ -41,21 +41,17 @@ repo — only its SHA-256 hash (trimmed, lower-cased) in
 On-chain admin writes still require the owner wallet signature; the
 contracts enforce `onlyOwner` regardless of the UI check.
 
-## Connect Wallet
-After Google sign-in, **Connect Wallet** (Home, Wallet, Settings; web header)
-lists MetaMask, OKX Wallet, Trust Wallet, Coinbase Wallet, Binance Wallet
-and WalletConnect.
-- Web: connects for real through the injected browser wallet
-  (MetaMask/OKX/etc.); if none is installed the row opens the install page.
-- Mobile: each row opens the wallet app via deep link; the address is then
-  pasted to connect/link it (watch-only) to the Google account, and can be
-  disconnected. Trading signs with the automatic Google wallet.
-- WalletConnect needs a Project ID (`EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID`);
-  until configured it is labeled "coming soon" rather than faking a QR flow.
+## Wallet (Google only — no Connect Wallet)
+There is **no Connect Wallet** anywhere (mobile or web). Signing in with
+Google provisions the automatic in-app wallet; its address and balances
+are what the header, ☰ drawer and Wallet screen show, and every
+transaction is confirmed in the in-app wallet-style confirmation sheet
+(platform fee in SOUL and Sepolia ETH network fee on separate lines)
+before it is sent on-chain.
 
 ## Release signing (stable key)
 A fixed release keystore lives **outside** this repo, at
-`~/workspace/lsaix-dex-signing2/` on the build machine (SHA-1 `FE:28:…`,
+`~/workspace/lsaix-dex-signing3/` on the build machine (EC key, SHA-1 `81:5B:…`,
 matching the Android OAuth client above). CI uses it when these
 GitHub Actions secrets exist, and falls back to debug signing otherwise:
 - `ANDROID_KEYSTORE_BASE64`

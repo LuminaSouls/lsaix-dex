@@ -60,7 +60,7 @@ interface Ctx {
   lang: Lang; t: Dict; rtl: boolean; setLang: (l: Lang) => void;
   chainId: ChainId; setChainId: (c: ChainId) => void;
   demoMode: boolean; demo: DemoState | null; resetSimulation: () => Promise<void>;
-  meta: WalletMeta | null; address: Address | null; guest: boolean; external: Address | null;
+  meta: WalletMeta | null; address: Address | null; guest: boolean;
   unlocked: boolean; account: LocalAccount | null; secretKind: SecretKind | null;
   biometricEnabled: boolean; setBiometricEnabled: (v: boolean) => void;
   balances: Record<string, bigint>; poolsOnChain: OnChainPool[]; loading: boolean; error: string | null;
@@ -70,7 +70,7 @@ interface Ctx {
   removeCustomToken: (symbol: string) => Promise<void>;
   feeBps: number; isOwner: boolean; adminUnlocked: boolean; ownerAddress: Address;
   refresh: () => Promise<void>;
-  enterGuest: () => void; setExternal: (a: Address | null) => void;
+  enterGuest: () => void;
   unlock: (pin: string) => Promise<void>; lock: () => void;
   adoptWallet: (meta: WalletMeta, account: LocalAccount, kind: SecretKind) => void;
   removeWallet: () => Promise<void>;
@@ -163,7 +163,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [account, setAccount] = useState<LocalAccount | null>(null);
   const [secretKind, setSecretKind] = useState<SecretKind | null>(null);
   const [guest, setGuest] = useState(false);
-  const [external, setExternalState] = useState<Address | null>(null);
   const [biometricEnabled, setBiometricState] = useState(true);
   const [demo, setDemo] = useState<DemoState | null>(null);
   const [balances, setBalances] = useState<Record<string, bigint>>(zeroBalances());
@@ -209,7 +208,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
         secretRef.current = w.secret;
         setMeta(w.meta); setAccount(w.account); setSecretKind('mnemonic');
-        setGuest(false); setExternalState(null);
+        setGuest(false);
         // Record the automatic link (Google account <-> created wallet).
         const links = await loadWalletLinks();
         if (!links.some((l) => l.sub === prof.sub
@@ -231,7 +230,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [google.profile?.sub]);
   const demoMode = !isDeployed;
-  const address = account?.address ?? meta?.address ?? external ?? (guest ? ('0x000000000000000000000000000000000000dEaD' as Address) : null);
+  const address = account?.address ?? meta?.address ?? (guest ? ('0x000000000000000000000000000000000000dEaD' as Address) : null);
   // Admin identity = the UNLOCKED built-in wallet only. A watch-only/external
   // address, a locked wallet's public meta, or guest mode must never unlock
   // admin: anyone can type the owner's public address into "external wallet".
@@ -255,7 +254,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void persistPrefs({ lang: l });
   }, [persistPrefs]);
   const setBiometricEnabled = useCallback((v: boolean) => { setBiometricState(v); void persistPrefs({ biometric: v }); }, [persistPrefs]);
-  const setExternal = useCallback((a: Address | null) => { setExternalState(a); void persistPrefs({ external: a }); }, [persistPrefs]);
 
   const logActivity = useCallback(async (kind: string, label: string, simulated: boolean, hash?: string, status: Activity['status'] = 'success') => {
     const item: Activity = { id: `${Date.now()}-${Math.random()}`, kind, label, at: Date.now(), hash, simulated, status };
@@ -303,10 +301,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // shapes before use so a crafted entry can't inject a fake owner
         // address, a javascript: explorer link, or a crash-loop token.
         if (prefsRaw) {
-          const p = JSON.parse(prefsRaw) as { lang?: Lang; biometric?: boolean; external?: Address | null };
+          const p = JSON.parse(prefsRaw) as { lang?: Lang; biometric?: boolean };
           if (isLang(p.lang)) setLangState(p.lang);
           if (typeof p.biometric === 'boolean') setBiometricState(p.biometric);
-          if (p.external && isAddress(p.external)) setExternalState(p.external);
         }
         if (actRaw) {
           const list = (JSON.parse(actRaw) as Activity[]).filter((a) =>
@@ -394,7 +391,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lang, t, rtl: lang === 'ar', setLang, chainId,
     setChainId: (c: ChainId) => { if (c === 11155111 || c === 1) setChainId(c); }, demoMode, demo,
     resetSimulation: async () => { await applyDemo(await resetDemo()); },
-    meta, address, guest, external, unlocked: !!account, account, secretKind,
+    meta, address, guest, unlocked: !!account, account, secretKind,
     biometricEnabled, setBiometricEnabled, balances, poolsOnChain, loading, error, activity, refresh,
     tokens: [...BUILTIN_TOKENS, ...customTokens,
       ...(demoMode && demo ? demo.launch.tokens
@@ -422,7 +419,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setCustomTokens(next); registerCustomTokens(next);
       await AsyncStorage.setItem(CUSTOM, JSON.stringify(next));
     },
-    enterGuest: () => setGuest(true), setExternal,
+    enterGuest: () => setGuest(true),
     unlock: async () => {
       // Legacy PIN unlock is gone; Google sign-in opens the wallet.
       if (google.profile) {
@@ -433,12 +430,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     lock: () => {
       secretRef.current = null; walletSubRef.current = null;
-      setAccount(null); setSecretKind(null); setGuest(false); setExternalState(null);
+      setAccount(null); setSecretKind(null); setGuest(false);
       void google.signOut();
     },
     signOut: async () => {
       secretRef.current = null; walletSubRef.current = null;
-      setAccount(null); setSecretKind(null); setGuest(false); setExternalState(null);
+      setAccount(null); setSecretKind(null); setGuest(false);
       await google.signOut();
     },
     adoptWallet: (m, acc, kind) => { setMeta(m); setAccount(acc); setSecretKind(kind); setGuest(false); },
@@ -869,7 +866,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       else { requireTrading(); await runTx('setBadgeWhitelist', `#${id}`, async () => B.setBadgeWhitelistOnChain(requireAccount(), id, users, allowed)); }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [lang, t, setLang, chainId, demoMode, demo, meta, address, guest, external, account, secretKind, biometricEnabled, setBiometricEnabled, balances, poolsOnChain, loading, error, activity, refresh, applyDemo, logActivity, setExternal, customTokens, feeBps, isOwner, adminUnlocked, adminByEmail, launchedTokens, modRecord, warnDismissed, chainInvalidAttempts, refreshModeration, chainEscrowCase, google, walletLinks, platformSettings]);
+  }), [lang, t, setLang, chainId, demoMode, demo, meta, address, guest, account, secretKind, biometricEnabled, setBiometricEnabled, balances, poolsOnChain, loading, error, activity, refresh, applyDemo, logActivity, customTokens, feeBps, isOwner, adminUnlocked, adminByEmail, launchedTokens, modRecord, warnDismissed, chainInvalidAttempts, refreshModeration, chainEscrowCase, google, walletLinks, platformSettings]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

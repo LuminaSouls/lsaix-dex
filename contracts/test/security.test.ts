@@ -60,6 +60,7 @@ async function fixture() {
   })) addrs[k] = await c.getAddress();
 
   await factory.setFeeTo(feeWallet.address);
+  await router.setSoulToken(await soul.getAddress());
   await points.setReporter(addrs.router, true);
   await points.setMinter(addrs.staking, true);
   await points.setMinter(addrs.checkIn, true);
@@ -621,13 +622,15 @@ describe("Security: presale manipulation", () => {
 });
 
 describe("Security: points farming", () => {
-  it("wash trading cost: 10 points costs >=250 tUSDC fee; sell-back earns no volume", async () => {
+  it("wash trading cost: 10 points costs the 2.5% SOUL fee; sell-back earns no volume", async () => {
     const ctx = await loadFixture(fixture);
     const { alice, feeWallet, router, points, usdc, soul, addrs } = ctx;
-    const feeBefore = await usdc.balanceOf(feeWallet.address);
+    const feeBefore = await soul.balanceOf(feeWallet.address);
+    const feeSoul = await router.getSoulFeeExactIn(USDC("10000"), [addrs.usdc, addrs.soul]);
     await router.connect(alice).swapExactTokensForTokens(USDC("10000"), 0, [addrs.usdc, addrs.soul], alice.address, DEADLINE());
     expect(await points.points(alice.address)).to.equal(10);
-    expect((await usdc.balanceOf(feeWallet.address)) - feeBefore).to.equal(USDC("250")); // 2.5%
+    expect(feeSoul).to.be.gt(0);
+    expect((await soul.balanceOf(feeWallet.address)) - feeBefore).to.equal(feeSoul); // 2.5% in SOUL
     // Sell the SOUL back: path[0] != tUSDC, no volume, another 2.5% fee in SOUL.
     const soulOut = await soul.balanceOf(alice.address);
     await router.connect(alice).swapExactTokensForTokens(SOUL("100"), 0, [addrs.soul, addrs.usdc], alice.address, DEADLINE());
@@ -662,16 +665,18 @@ describe("Security: points farming", () => {
 
   it("self-swap through own pool still pays the 2.5% fee out of the attacker's pocket", async () => {
     const ctx = await loadFixture(fixture);
-    const { attacker, feeWallet, router, points, usdc, addrs } = ctx;
+    const { attacker, feeWallet, router, points, usdc, soul, addrs } = ctx;
     const x = await ethers.deployContract("TestToken", ["Own", "OWN", 18, TOK("1000000"), attacker.address]);
     const xAddr = await x.getAddress();
     await x.connect(attacker).approve(addrs.router, ethers.MaxUint256);
     await router.connect(attacker).addLiquidity(xAddr, addrs.usdc, TOK("100000"), USDC("50000"), 0, 0, attacker.address, DEADLINE());
-    const feeBefore = await usdc.balanceOf(feeWallet.address);
+    const feeBefore = await soul.balanceOf(feeWallet.address);
+    const feeSoul = await router.getSoulFeeExactIn(USDC("10000"), [addrs.usdc, xAddr]);
     await router.connect(attacker).swapExactTokensForTokens(USDC("10000"), 0, [addrs.usdc, xAddr], attacker.address, DEADLINE());
     expect(await points.points(attacker.address)).to.equal(10);
-    // Fee left to the project wallet even though attacker is sole LP.
-    expect((await usdc.balanceOf(feeWallet.address)) - feeBefore).to.equal(USDC("250"));
+    // SOUL fee left to the project wallet even though attacker is sole LP.
+    expect(feeSoul).to.be.gt(0);
+    expect((await soul.balanceOf(feeWallet.address)) - feeBefore).to.equal(feeSoul);
   });
 
   it("staking: stake/unstake cycling and many-small-positions rounding favor the protocol", async () => {
@@ -816,12 +821,10 @@ describe("Security: AMM core", () => {
     await expect(
       router.connect(alice).swapTokensForExactTokens(SOUL("100"), amounts2[0] - 1n, [addrs.usdc, addrs.soul], alice.address, DEADLINE())
     ).to.be.revertedWithCustomError(router, "ExcessiveInputAmount");
-    // Fee dust.
-    const feeBefore = await usdc.balanceOf(feeWallet.address);
-    await router.connect(alice).swapExactTokensForTokens(39n, 0, [addrs.usdc, addrs.soul], alice.address, DEADLINE());
-    expect(await usdc.balanceOf(feeWallet.address)).to.equal(feeBefore);
-    await router.connect(alice).swapExactTokensForTokens(40n, 0, [addrs.usdc, addrs.soul], alice.address, DEADLINE());
-    expect((await usdc.balanceOf(feeWallet.address)) - feeBefore).to.equal(1n);
+    // Fee dust (selling SOUL, fee in SOUL wei): 39 wei fee-free, 40 pays 1.
+    expect(await router.getSoulFeeExactIn(39n, [addrs.soul, addrs.usdc])).to.equal(0);
+    expect(await router.getSoulFeeExactIn(40n, [addrs.soul, addrs.usdc])).to.equal(1);
+    void feeWallet;
     void soul;
   });
 });
@@ -887,15 +890,14 @@ describe("Security: ETH handling", () => {
     expect(await launchpad.hasRefunded(id, rejecterAddr)).to.equal(false);
   });
 
-  it("feeTo rejecting ETH blocks ETH-in swaps/finalize until owner fixes feeTo (documented trust)", async () => {
+  it("feeTo rejecting ETH no longer blocks ETH-in swaps (fee in SOUL); finalize still blocked until fixed", async () => {
     const ctx = await loadFixture(fixture);
     const { alice, carol, factory, router, launchpad, feeWallet, addrs } = ctx;
     const rejecter = await ethers.deployContract("RejectETH", { value: ETH("1") });
     await factory.setFeeTo(await rejecter.getAddress());
-    await expect(
-      router.connect(alice).swapExactETHForTokens(0, [addrs.weth, addrs.soul], alice.address, DEADLINE(), { value: ETH("0.1") })
-    ).to.be.reverted;
-    // Token-in swap still works (fee paid in token).
+    // ETH-in swap works: platform fee is SOUL (ERC20), not ETH.
+    await router.connect(alice).swapExactETHForTokens(0, [addrs.weth, addrs.soul], alice.address, DEADLINE(), { value: ETH("0.1") });
+    // Token-in swap still works (fee paid in SOUL).
     await router.connect(alice).swapExactTokensForTokens(USDC("100"), 0, [addrs.usdc, addrs.soul], alice.address, DEADLINE());
     await factory.setFeeTo(feeWallet.address);
     await router.connect(alice).swapExactETHForTokens(0, [addrs.weth, addrs.soul], alice.address, DEADLINE(), { value: ETH("0.1") });
@@ -936,5 +938,47 @@ describe("Security: integer/rounding dust", () => {
     expect(await staking.pendingRewards(alice.address, 0)).to.equal(0);
     await expect(staking.connect(alice).claimRewards(0)).to.be.revertedWithCustomError(staking, "NoRewardsToClaim");
     await staking.connect(alice).unstake(0, false); // principal back in full
+  });
+});
+
+describe("Security: SOUL platform fee attacks", () => {
+  it("spot manipulation can shrink but not zero the SOUL fee (documented testnet limit)", async () => {
+    const ctx = await loadFixture(fixture);
+    const { attacker, router, usdc, soul, pairSoulUsdc, addrs } = ctx;
+    const x = await ethers.deployContract("TestToken", ["Own2", "OWN2", 18, TOK("1000000"), attacker.address]);
+    const xAddr = await x.getAddress();
+    await x.connect(attacker).approve(addrs.router, ethers.MaxUint256);
+    await router.connect(attacker).addLiquidity(xAddr, addrs.usdc, TOK("100000"), USDC("50000"), 0, 0, attacker.address, DEADLINE());
+    const feeBefore = await router.getSoulFeeExactIn(USDC("10000"), [addrs.usdc, xAddr]);
+    // Donate tUSDC into SOUL/tUSDC + sync: SOUL spot price rises, so the
+    // SOUL-denominated fee for a tUSDC-input trade shrinks.
+    await usdc.connect(attacker).transfer(await pairSoulUsdc.getAddress(), USDC("50000"));
+    await pairSoulUsdc.sync();
+    const feeAfter = await router.getSoulFeeExactIn(USDC("10000"), [addrs.usdc, xAddr]);
+    expect(feeAfter).to.be.lt(feeBefore);
+    expect(feeAfter).to.be.gt(0); // never fee-free; donation cost >> fee saved
+    void soul;
+  });
+
+  it("circular buy/sell SOUL loses the 2.5% SOUL fee both ways (no free wash)", async () => {
+    const ctx = await loadFixture(fixture);
+    const { alice, feeWallet, router, usdc, soul, addrs } = ctx;
+    const feeBefore = await soul.balanceOf(feeWallet.address);
+    const usdcBefore = await usdc.balanceOf(alice.address);
+    await router.connect(alice).swapExactTokensForTokens(USDC("10000"), 0, [addrs.usdc, addrs.soul], alice.address, DEADLINE());
+    const soulBought = (await router.getAmountsOut(SOUL("1"), [addrs.soul, addrs.usdc]))[1];
+    void soulBought;
+    await router.connect(alice).swapExactTokensForTokens(SOUL("100"), 0, [addrs.soul, addrs.usdc], alice.address, DEADLINE());
+    expect((await soul.balanceOf(feeWallet.address)) - feeBefore).to.be.gt(SOUL("2.5")); // both legs paid
+    expect(await usdc.balanceOf(alice.address)).to.be.lt(usdcBefore); // round trip loses value
+  });
+
+  it("only feeToSetter can set the SOUL fee token / fee bps", async () => {
+    const ctx = await loadFixture(fixture);
+    const { attacker, router, addrs } = ctx;
+    await expect(router.connect(attacker).setSoulToken(addrs.usdc))
+      .to.be.revertedWithCustomError(router, "Forbidden");
+    await expect(router.connect(attacker).setFeeBps(0))
+      .to.be.revertedWithCustomError(router, "Forbidden");
   });
 });

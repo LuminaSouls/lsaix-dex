@@ -59,6 +59,7 @@ async function rewardsFixture() {
   };
 
   await factory.setFeeTo(owner.address);
+  await router.setSoulToken(addrs.soul);
   await points.setReporter(addrs.router, true);
   await points.setReporter(owner.address, true); // direct reportTrade tests
   await points.setMinter(addrs.staking, true);
@@ -673,11 +674,12 @@ describe("Router trading fee", () => {
     expect((await usdc.balanceOf(alice.address)) - aliceUsdcBefore).to.equal(quoted[1]);
   });
 
-  it("ETH->token: fee taken in ETH to feeTo", async () => {
+  it("ETH->SOUL: fee taken in SOUL from the output to feeTo", async () => {
     const { alice, bob, soul, router, factory, addrs } = await loadFixture(rewardsFixture);
     await factory.setFeeTo(bob.address);
     const quoted = await router.getAmountsOut(ETH("1"), [addrs.weth, addrs.soul]);
-    const bobEthBefore = await ethers.provider.getBalance(bob.address);
+    const bobSoulBefore = await soul.balanceOf(bob.address);
+    const feeSoul = await router.getSoulFeeExactIn(ETH("1"), [addrs.weth, addrs.soul]);
     const aliceSoulBefore = await soul.balanceOf(alice.address);
     await expect(
       router.connect(alice).swapExactETHForTokens(0, [addrs.weth, addrs.soul], alice.address, DEADLINE(), {
@@ -685,8 +687,8 @@ describe("Router trading fee", () => {
       })
     )
       .to.emit(router, "FeeCollected")
-      .withArgs(addrs.weth, ETH("0.025"), alice.address);
-    expect((await ethers.provider.getBalance(bob.address)) - bobEthBefore).to.equal(ETH("0.025"));
+      .withArgs(addrs.soul, feeSoul, alice.address);
+    expect((await soul.balanceOf(bob.address)) - bobSoulBefore).to.equal(feeSoul);
     expect((await soul.balanceOf(alice.address)) - aliceSoulBefore).to.equal(quoted[1]);
   });
 
@@ -705,16 +707,17 @@ describe("Router trading fee", () => {
     expect((await ethers.provider.getBalance(alice.address)) - aliceEthBefore + gas).to.equal(quoted[1]);
   });
 
-  it("multi-hop charges the fee once on the initial input", async () => {
+  it("multi-hop charges the SOUL fee once (on top, at spot)", async () => {
     const { alice, bob, soul, usdc, weth, router, factory, addrs } = await loadFixture(rewardsFixture);
     await factory.setFeeTo(bob.address);
     const path = [addrs.usdc, addrs.soul, addrs.weth];
     const quoted = await router.getAmountsOut(USDC("1000"), path);
     const bobUsdcBefore = await usdc.balanceOf(bob.address);
     const bobSoulBefore = await soul.balanceOf(bob.address);
+    const feeSoul = await router.getSoulFeeExactIn(USDC("1000"), path);
     await router.connect(alice).swapExactTokensForTokens(USDC("1000"), 0, path, alice.address, DEADLINE());
-    expect((await usdc.balanceOf(bob.address)) - bobUsdcBefore).to.equal(USDC("25")); // 2.5% once
-    expect(await soul.balanceOf(bob.address)).to.equal(bobSoulBefore); // no second-hop fee
+    expect(await usdc.balanceOf(bob.address)).to.equal(bobUsdcBefore); // fee is in SOUL, not input token
+    expect((await soul.balanceOf(bob.address)) - bobSoulBefore).to.equal(feeSoul); // 2.5% of value, once
     expect(await weth.balanceOf(alice.address)).to.equal(quoted[2]);
   });
 

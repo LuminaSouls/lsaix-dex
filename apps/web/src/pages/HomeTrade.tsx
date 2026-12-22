@@ -5,6 +5,7 @@ import { DemoBadge, Empty, PriceChart, Stat, TestnetBadge, TokenIcon, TokenPicke
 import { demoQuote, demoSwap, demoValueTusdc, soulPriceTusdc } from '../lib/demo';
 import { fmtNum, fmtRaw, fmtUsd, parseAmount, timeAgo } from '../lib/format';
 import { quoteOnchain, readFeeBps, swapOnchain } from '../lib/onchain';
+import { useTxConfirm } from '../components/TxConfirm';
 
 export function Hero({ compact = false }: { compact?: boolean }) {
   const { t, go } = useApp();
@@ -95,7 +96,7 @@ export function HomePage() {
         <div className="card glow">
           <div className="row between"><h3 style={{ margin: 0 }}>{t('priceChart')}</h3><DemoBadge /></div>
           <PriceChart data={demo.priceHistory} height={220} />
-          <p className="small muted">1 SOUL = <span className="num">0.5 ETH = {fmtNum(price, 0)} tUSDC</span> · {t('demoDataNote')}</p>
+          <p className="small muted">1 SOUL = <span className="num">1 Sepolia ETH = {fmtNum(price, 0)} tUSDC</span> · {t('demoDataNote')}</p>
         </div>
         <TrendingPools />
       </div>
@@ -123,10 +124,12 @@ export function TradePage() {
   const [amount, setAmount] = useState('1500');
   const [picker, setPicker] = useState<'from' | 'to' | null>(null);
   const [busy, setBusy] = useState(false);
-  const [review, setReview] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [chainQuote, setChainQuote] = useState<bigint | null>(null);
+  const [chainFeeSoul, setChainFeeSoul] = useState<bigint>(0n);
+  const tx = useTxConfirm();
+  const soulBal = useBalance('SOUL');
   const [feeBps, setFeeBps] = useState<number>(demo.rewards.feeBps);
   const fromBal = useBalance(from);
   const toBal = useBalance(to);
@@ -140,18 +143,19 @@ export function TradePage() {
     if (amountIn <= 0n) { setChainQuote(null); return; }
     let live = true;
     const id = setTimeout(() => {
-      quoteOnchain(from, to, amountIn).then((q) => { if (live) setChainQuote(q.amountOut); }).catch(() => { if (live) setChainQuote(null); });
+      quoteOnchain(from, to, amountIn).then((q) => { if (live) { setChainQuote(q.amountOut); setChainFeeSoul(q.feeSoul); } }).catch(() => { if (live) setChainQuote(null); });
     }, 350);
     return () => { live = false; clearTimeout(id); };
   }, [deployed, from, to, amountIn]);
 
   const amountOut = deployed ? chainQuote : (quote?.amountOut ?? null);
-  const feeAmount = (amountIn * BigInt(feeBps)) / 10000n;
+  const feeSoul = deployed ? chainFeeSoul : (quote?.feeSoul ?? 0n);
+  const needSoulFee = from !== 'SOUL' && to !== 'SOUL' && feeSoul > soulBal && amountIn > 0n;
   const minOut = amountOut ? (amountOut * BigInt(Math.round((100 - slippage) * 100))) / 10000n : 0n;
   const insufficient = amountIn > fromBal;
   const wrongChain = !!address && chainId !== null && chainId !== 11155111;
 
-  const doSwap = async () => {
+  const doSwap = async (): Promise<string | void> => {
     if (amountIn <= 0n || !amountOut) return;
     setBusy(true);
     try {
@@ -161,6 +165,7 @@ export function TradePage() {
         addTx(`${t('swap')}: ${amount} ${from} → ${to}`, hash);
         toast(t('txSent'), 'ok');
         void refreshOnchain();
+        return hash;
       } else {
         const res = demoSwap(demo, from, to, amountIn, minOut);
         const trade = {
@@ -172,8 +177,23 @@ export function TradePage() {
         addTx(`${t('swap')}: ${amount} ${from} → ${fmtRaw(res.amountOut, to, 6)} ${to} (${t('demoBadge')})`);
         toast(t('swapDone'), 'ok');
       }
-    } catch (e) { toast(errText(e), 'err'); }
-    finally { setBusy(false); }
+    } finally { setBusy(false); }
+  };
+  const openConfirm = () => {
+    if (!amountOut) return;
+    tx.confirm({
+      title: t('confirmSwap'),
+      rows: [
+        [t('youPay'), `${fmtRaw(amountIn, from, 6)} ${from}`],
+        [t('youReceive'), `${fmtRaw(amountOut, to, 6)} ${to}`],
+        [t('minReceived'), `${fmtRaw(minOut, to, 6)} ${to}`],
+        [t('route'), quote ? quote.route.join(' → ') : `${from} → ${to}`],
+      ],
+      platformFeeSoul: `${(feeBps / 100).toFixed(2)}% · ${fmtRaw(feeSoul, 'SOUL', 6)} SOUL`,
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      total: `${fmtRaw(amountIn, from, 6)} ${from}${from !== 'SOUL' && to !== 'SOUL' ? ` + ${fmtRaw(feeSoul, 'SOUL', 6)} SOUL` : ''}`,
+      action: doSwap,
+    });
   };
 
   const tokenBtn = (sym: TokenSymbol, which: 'from' | 'to') => (
@@ -241,7 +261,7 @@ export function TradePage() {
               <div className="kv"><span className="k">{t('route')}</span>
                 <span className="v num">{quote ? quote.route.join(' → ') : `${from} → ${to}`}</span></div>
               <div className="kv"><span className="k">{t('fee')} ({(feeBps / 100).toFixed(2)}%)</span>
-                <span className="v num">{fmtRaw(feeAmount, from, 6)} {from} · {t('feeToProject')}</span></div>
+                <span className="v num">{fmtRaw(feeSoul, 'SOUL', 6)} SOUL · {t('feeToProject')}</span></div>
               <div className="kv"><span className="k">{t('priceImpact')}</span>
                 <span className="v num">{quote ? `${quote.priceImpactPct.toFixed(2)}%` : '—'}</span></div>
               <div className="kv"><span className="k">{t('minReceived')}</span>
@@ -250,8 +270,13 @@ export function TradePage() {
                 <span className="v mono">{OWNER_ADDRESS.slice(0, 10)}…{OWNER_ADDRESS.slice(-6)}</span></div>
             </div>
             )}
-            <button className="btn primary big block" disabled={busy || amountIn <= 0n || !amountOut || insufficient}
-              onClick={() => setReview(true)}>
+            {needSoulFee && (
+              <div className="notice danger">{t('needSoulFee')} ({fmtRaw(feeSoul, 'SOUL', 6)} SOUL){' '}
+                <button className="btn sm" onClick={() => { setFrom('ETH'); setTo('SOUL'); }}>{t('buySoul')}</button>
+              </div>
+            )}
+            <button className="btn primary big block" disabled={busy || amountIn <= 0n || !amountOut || insufficient || needSoulFee}
+              onClick={openConfirm}>
               {busy ? t('swapping') : insufficient ? t('insufficient') : amountIn <= 0n ? t('enterAmount') : t('reviewSwap')}
             </button>
             {!deployed && <p className="xs muted" style={{ marginTop: 8 }}>{t('demoSwapNote')}</p>}
@@ -266,38 +291,7 @@ export function TradePage() {
           <RecentTrades limit={4} />
         </div>
       </div>
-      {review && (
-        <div className="modal-back" onClick={() => setReview(false)}>
-          <div className="modal" role="dialog" aria-label={t('reviewSwap')} onClick={(e) => e.stopPropagation()}>
-            <h2>{t('reviewSwap')}</h2>
-            <div className="swap-box">
-              <div className="row"><TokenIcon sym={from} size={34} />
-                <span className="grow"><b className="num" style={{ fontSize: 20 }}>{fmtRaw(amountIn, from, 6)} {from}</b><br />
-                <span className="xs muted">{t('youPay')}</span></span></div>
-              <div style={{ textAlign: 'center', color: 'var(--gold)', fontWeight: 900 }}>↓</div>
-              <div className="row"><TokenIcon sym={to} size={34} />
-                <span className="grow"><b className="num" style={{ fontSize: 20 }}>{amountOut ? fmtRaw(amountOut, to, 6) : '0'} {to}</b><br />
-                <span className="xs muted">{t('youReceive')}</span></span></div>
-            </div>
-            <div style={{ height: 10 }} />
-            <div className="kv"><span className="k">{t('priceImpact')}</span>
-              <span className="v num">{quote ? `${quote.priceImpactPct.toFixed(2)}%` : '—'}</span></div>
-            <div className="kv"><span className="k">{t('minReceived')}</span>
-              <span className="v num">{amountOut ? `${fmtRaw(minOut, to, 6)} ${to}` : '—'}</span></div>
-            <div className="kv"><span className="k">{t('fee')} ({(feeBps / 100).toFixed(2)}%)</span>
-              <span className="v num">{fmtRaw(feeAmount, from, 6)} {from} · {t('feeToProject')}</span></div>
-            <div className="kv"><span className="k">{t('route')}</span>
-              <span className="v num">{quote ? quote.route.join(' → ') : `${from} → ${to}`}</span></div>
-            <div style={{ height: 14 }} />
-            <button className="btn primary big block" disabled={busy}
-              onClick={() => { setReview(false); void doSwap(); }}>
-              {busy ? t('swapping') : t('confirmSwap')}
-            </button>
-            <div style={{ height: 8 }} />
-            <button className="btn ghost block" onClick={() => setReview(false)}>{t('cancel')}</button>
-          </div>
-        </div>
-      )}
+      {tx.element}
       {settingsOpen && (
         <div className="modal-back" onClick={() => setSettingsOpen(false)}>
           <div className="modal" role="dialog" aria-label={t('swapSettings')} onClick={(e) => e.stopPropagation()}>
