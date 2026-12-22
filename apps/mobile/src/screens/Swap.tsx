@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, TokenIcon, TokenPicker, s } from '../components/ui';
+import { ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, Title, TokenIcon, TokenPicker, s } from '../components/ui';
 import { PriceChart, simulatedSeries } from '../components/PriceChart';
 import { findPool } from '../chain/demo';
 import { tokenBySymbol, type TokenSymbol } from '../config/tokens';
@@ -103,7 +103,7 @@ export default function Swap() {
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28, alignItems: 'center' }}>
         <View style={{ width: '100%', maxWidth: 480, gap: 14 }}>
-          <DemoBanner /><MainnetBanner /><ErrorText text={err ?? app.error} />
+          <MainnetBanner /><ErrorText text={err ?? app.error} />
           {/* ---- Central swap card (Uniswap/PancakeSwap-style layout) ---- */}
           <View style={{
             backgroundColor: colors.card, borderColor: 'rgba(245,196,81,0.35)', borderWidth: 1,

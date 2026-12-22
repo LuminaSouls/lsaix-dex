@@ -19,12 +19,13 @@
 
 ## Google OAuth client IDs — configured ✅
 Google Cloud project: **`luminasouls-dex`**. OAuth consent screen is
-currently in **Testing** status (test users only — add testers in Google
-Cloud Console, or publish the app when ready for the public).
+**In production** (published; any Google user can sign in, basic
+openid/email/profile scopes only).
 `apps/mobile/app.json` → `expo.extra` is filled with the public client IDs
 (safe to publish; they are identifiers, not secrets):
-- `googleAndroidClientId` — Android OAuth client (package `xyz.luminasouls.dex`
-  + release signing SHA-1)
+- `googleAndroidClientId` — Android OAuth client
+  `940494595333-avr6l7p8s5suv1g4sgq5eh0c0a5m4t9s.apps.googleusercontent.com`
+  (package `xyz.luminasouls.dex` + release signing SHA-1 `FE:28:…`)
 - `googleWebClientId` — Web OAuth client (also the web app default)
 - `googleIosClientId` — not created yet (iOS later; Android is unaffected)
 
@@ -53,7 +54,9 @@ and WalletConnect.
   until configured it is labeled "coming soon" rather than faking a QR flow.
 
 ## Release signing (stable key)
-A fixed release keystore lives **outside** this repo. CI uses it when these
+A fixed release keystore lives **outside** this repo, at
+`~/workspace/lsaix-dex-signing2/` on the build machine (SHA-1 `FE:28:…`,
+matching the Android OAuth client above). CI uses it when these
 GitHub Actions secrets exist, and falls back to debug signing otherwise:
 - `ANDROID_KEYSTORE_BASE64`
 - `ANDROID_KEYSTORE_PASSWORD`

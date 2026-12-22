@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import {
   NavigationContainer, DarkTheme, createNavigationContainerRef,
@@ -9,18 +9,27 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from './src/state/AppContext';
 import Onboarding from './src/screens/Onboarding';
-import Home from './src/screens/Home';
 import Swap from './src/screens/Swap';
-import Pools from './src/screens/Pools';
-import Stake from './src/screens/Stake';
-import Launch from './src/screens/Launch';
-import Rewards from './src/screens/Rewards';
-import Wallet from './src/screens/Wallet';
-import More from './src/screens/More';
-import About from './src/screens/About';
-import Admin from './src/screens/Admin';
-import Settings from './src/screens/Settings';
-import Info from './src/screens/Info';
+// Heavy screens are required lazily on first render so cold start only
+// evaluates the sign-in + swap path (fast open, PancakeSwap-style).
+const lazyScreen = (load: () => { default: React.ComponentType }) => {
+  let Comp: React.ComponentType | null = null;
+  return function LazyScreen(props: object) {
+    if (!Comp) Comp = load().default;
+    return <Comp {...props} />;
+  };
+};
+const Home = lazyScreen(() => require('./src/screens/Home'));
+const Pools = lazyScreen(() => require('./src/screens/Pools'));
+const Stake = lazyScreen(() => require('./src/screens/Stake'));
+const Launch = lazyScreen(() => require('./src/screens/Launch'));
+const Rewards = lazyScreen(() => require('./src/screens/Rewards'));
+const Wallet = lazyScreen(() => require('./src/screens/Wallet'));
+const More = lazyScreen(() => require('./src/screens/More'));
+const About = lazyScreen(() => require('./src/screens/About'));
+const Admin = lazyScreen(() => require('./src/screens/Admin'));
+const Settings = lazyScreen(() => require('./src/screens/Settings'));
+const Info = lazyScreen(() => require('./src/screens/Info'));
 import { colors } from './src/theme';
 import { BannedScreen, WarnedBanner } from './src/components/ui';
 import { Drawer, GlobalHeader } from './src/components/Drawer';
@@ -50,9 +59,8 @@ function Root() {
   const [currentRoute, setCurrentRoute] = useState('Trade');
   const [lastDrawerKey, setLastDrawerKey] = useState<string | null>(null);
   const routeRef = useRef('Trade');
-  if (app.loading && !app.demo) {
-    return <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={colors.gold} size="large" /></View>;
-  }
+  // No blocking spinner: paint the sign-in screen immediately while local
+  // state restores in the background (fast cold start).
   const needsOnboarding = !app.unlocked; // Google-only sign-in gate
   if (needsOnboarding) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><Onboarding /></SafeAreaView>;
   // Banned: platform blocked except appeal + official links (BannedScreen).

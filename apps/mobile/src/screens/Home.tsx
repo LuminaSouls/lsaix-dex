@@ -3,8 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
 import {
-  Card, DemoBanner, GhostButton, MainnetBanner, PromoBanner, Row, Screen, Sub,
-  TestnetBadge, Title, s,
+  Card, DemoBanner, GhostButton, MainnetBanner, Row, Screen, Sub, Title, s,
 } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, shortAddr } from '../utils/format';
@@ -34,8 +33,6 @@ export default function Home() {
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>⌂ {t.homeWelcome}</Title>
-        <PromoBanner height={130} />
-        <TestnetBadge compact />
         <DemoBanner /><MainnetBanner />
         {!!app.platformSettings.announcementVisible && !!app.platformSettings.announcement && (
           <View style={{

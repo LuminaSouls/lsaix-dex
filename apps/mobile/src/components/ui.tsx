@@ -56,18 +56,18 @@ export function MainnetBanner() {
   if (chainId !== 1) return null;
   return <View style={s.locked}><Text style={s.lockedText}>🔒 {t.mainnetLocked}</Text></View>;
 }
-const promoImg = require('../../assets/testnet-promo.jpg');
-const badgeImg = require('../../assets/testnet-badge.png');
+// Images are required inside the components so cold start never decodes
+// banner art that is not on the first screen.
 /** Official promo/testnet banner image (About header + trade banner). */
 export function PromoBanner({ height = 150 }: { height?: number }) {
-  return <Image source={promoImg} style={{ width: '100%', height, borderRadius: radius, borderColor: colors.goldDark, borderWidth: 1 }} resizeMode="cover" />;
+  return <Image source={require('../../assets/testnet-promo.jpg')} style={{ width: '100%', height, borderRadius: radius, borderColor: colors.goldDark, borderWidth: 1 }} resizeMode="cover" />;
 }
 /** Glowing TESTNET badge: generated badge art + bilingual warning text. */
 export function TestnetBadge({ compact }: { compact?: boolean }) {
   const { t } = useApp();
   return (
     <View style={s.testnet}>
-      <Image source={badgeImg} style={{ width: compact ? 92 : 132, height: compact ? 48 : 69, borderRadius: 8 }} resizeMode="cover" />
+      <Image source={require('../../assets/testnet-badge.png')} style={{ width: compact ? 92 : 132, height: compact ? 48 : 69, borderRadius: 8 }} resizeMode="cover" />
       <Text style={s.testnetText}>{t.testnetBadge}</Text>
     </View>
   );
