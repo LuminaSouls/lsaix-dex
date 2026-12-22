@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
+import { useTxConfirm } from '../components/TxConfirm';
+import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCountdown, fmtDate, parseAmount, shortAddr } from '../utils/format';
 import { demoPresaleState, presaleTokensRequired, type DemoPresale } from '../chain/demo';
@@ -21,6 +22,8 @@ interface PView {
 type Mode = 'browse' | 'detail' | 'createToken' | 'createPresale' | 'mine';
 export default function Launch() {
   const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
+  const netFee = app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth;
   const [mode, setMode] = useState<Mode>('browse');
   const [selected, setSelected] = useState<PView | null>(null);
   const [chainList, setChainList] = useState<PresaleView[]>([]);
@@ -47,7 +50,7 @@ export default function Launch() {
     try {
       const [list, fee] = await Promise.all([fetchPresales(app.address), fetchCreationFee()]);
       setChainList(list); setCreationFee(fee);
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); }
     finally { setLoading(false); }
   }, [onChain, app.address]);
   useEffect(() => { void load(); }, [load, app.activity.length]);
@@ -67,11 +70,11 @@ export default function Launch() {
   const sel = selected ? list.find((x) => x.id === selected.id) ?? selected : null;
   const stateLabel = [t.stateUpcoming, t.stateActive, t.stateSuccess, t.stateFailed, t.stateFinalized, t.stateCancelled];
   const stateColor = [colors.muted, colors.success, colors.gold, colors.danger, colors.violet, colors.danger];
-  const run = (fn: () => Promise<void>, after?: () => void) => {
-    setBusy(true); setErr(null);
-    fn().then(() => { Alert.alert(t.success, app.demoMode ? t.simulated : t.txSent); after?.(); void load(); })
-      .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
-      .finally(() => setBusy(false));
+  // Every Launchpad transaction goes through the wallet-style confirm sheet.
+  const run = (title: string, rows: [string, string][], fn: () => Promise<void>, after?: () => void) => {
+    tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
+      action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } },
+      after: () => { after?.(); void load(); } });
   };
   const progressBar = (p: PView) => {
     const pct = p.hardCap > 0n ? Math.min(100, Number(p.raised * 10000n / p.hardCap) / 100) : 0;
@@ -89,8 +92,8 @@ export default function Launch() {
         <Row>
           {safeHttpsUrl(p.logoUrl) ? <Image source={{ uri: safeHttpsUrl(p.logoUrl) }} style={{ width: 40, height: 40, borderRadius: 20 }} />
             : <Text style={{ fontSize: 30 }}>🚀</Text>}
-          <View style={{ flex: 1 }}>
-            <Text style={s.value}>{p.name} ({p.symbol}){app.demoMode ? ` · ${t.demo}` : ''}</Text>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={s.value} numberOfLines={1}>{p.name} ({p.symbol}){app.demoMode ? ` · ${t.demo}` : ''}</Text>
             <Text style={s.label}>{p.description}</Text>
           </View>
           <View style={{ backgroundColor: colors.bg2, borderColor: stateColor[p.state], borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 }}>
@@ -174,21 +177,21 @@ export default function Launch() {
             <Field value={contrib} onChangeText={setContrib} placeholder="0.1" keyboardType="decimal-pad" />
             <Sub>{t.estTokens}: {fmt(parseAmount(contrib, 18) * sel.tokensPerEth / 10n ** 18n, 18, 2)} {sel.symbol}</Sub>
             <GoldButton busy={busy} disabled={locked || parseAmount(contrib, 18) === 0n} label={t.contribute}
-              onPress={() => run(() => app.doContribute(sel.id, parseAmount(contrib, 18)), () => setContrib(''))} />
+              onPress={() => run(`${t.contribute}: ${sel.symbol}`, [[t.contributeAmount, `${contrib || '0'} ETH`], [t.estTokens, `${fmt(parseAmount(contrib, 18) * sel.tokensPerEth / 10n ** 18n, 18, 2)} ${sel.symbol}`]], () => app.doContribute(sel.id, parseAmount(contrib, 18)), () => setContrib(''))} />
           </Card>}
           {sel.state === 4 && sel.myContribution > 0n && (
             <GoldButton busy={busy} disabled={locked} label={`${t.claimTokens} (${fmt(sel.myContribution * sel.tokensPerEth / 10n ** 18n, 18, 2)} ${sel.symbol})`}
-              onPress={() => run(() => app.doClaimPresale(sel.id))} />
+              onPress={() => run(`${t.claimTokens}: ${sel.symbol}`, [[t.claimTokens, `${fmt(sel.myContribution * sel.tokensPerEth / 10n ** 18n, 18, 2)} ${sel.symbol}`]], () => app.doClaimPresale(sel.id))} />
           )}
           {(sel.state === 3 || sel.state === 5) && sel.myContribution > 0n && (
             <GoldButton busy={busy} disabled={locked} label={`${t.refund} (${fmt(sel.myContribution, 18, 4)} ETH)`}
-              onPress={() => run(() => app.doRefundPresale(sel.id))} />
+              onPress={() => run(t.refund, [[t.refund, `${fmt(sel.myContribution, 18, 4)} ETH`]], () => app.doRefundPresale(sel.id))} />
           )}
           {sel.state === 2 && (
-            <GoldButton busy={busy} disabled={locked} label={t.finalize} onPress={() => run(() => app.doFinalizePresale(sel.id))} />
+            <GoldButton busy={busy} disabled={locked} label={t.finalize} onPress={() => run(`${t.finalize}: ${sel.symbol}`, [[t.raised, `${fmt(sel.raised, 18, 4)} ETH`]], () => app.doFinalizePresale(sel.id))} />
           )}
           {sel.mine && sel.state !== 4 && sel.state !== 5 && (
-            <GoldButton danger busy={busy} disabled={locked} label={t.cancelPresale} onPress={() => run(() => app.doCancelPresale(sel.id))} />
+            <GoldButton danger busy={busy} disabled={locked} label={t.cancelPresale} onPress={() => run(`${t.cancelPresale}: ${sel.symbol}`, [[t.raised, `${fmt(sel.raised, 18, 4)} ETH`]], () => app.doCancelPresale(sel.id))} />
           )}
         </>}
 
@@ -202,7 +205,10 @@ export default function Launch() {
           <Field value={tkDesc} onChangeText={setTkDesc} placeholder={t.description} multiline maxLength={280} />
           <GoldButton busy={busy} disabled={locked || !tkName.trim() || !tkSymbol.trim() || parseAmount(tkSupply, 18) === 0n}
             label={t.deployToken}
-            onPress={() => run(() => app.doCreateToken(tkName.trim(), tkSymbol.trim(), parseAmount(tkSupply, 18), tkLogo.trim(), tkDesc.trim()),
+            onPress={() => run(`${t.createToken}: ${tkSymbol.trim()}`,
+              [[t.tokenName, tkName.trim()], [t.totalSupply, `${tkSupply} ${tkSymbol.trim()}`],
+               [t.creationFee, `${fmt(app.demoMode ? BigInt(app.demo?.launch.creationFeeEth ?? '0') : creationFee, 18, 4)} ETH`]],
+              () => app.doCreateToken(tkName.trim(), tkSymbol.trim(), parseAmount(tkSupply, 18), tkLogo.trim(), tkDesc.trim()),
               () => { setPsSymbol(tkSymbol.trim()); setMode('createPresale'); })} />
         </Card>}
 
@@ -246,7 +252,10 @@ export default function Launch() {
             label={t.createPresale}
             onPress={() => {
               const start = Date.now() + (parseFloat(psStartH) || 0) * 3600000;
-              run(() => app.doCreatePresale({
+              run(`${t.createPresale}: ${psSymbol}`,
+                [[t.tokensRequired, `${fmt(psRequired, 18, 2)} ${psSymbol}`],
+                 [t.softCap, `${psSoft} ETH`], [t.hardCap, `${psHard} ETH`]],
+                () => app.doCreatePresale({
                 symbol: psSymbol, tokenAddress: isAddress(psAddr.trim()) ? psAddr.trim() as Address : undefined,
                 tokensPerEth: parseAmount(psRate, 18), listingTokensPerEth: parseAmount(psListRate, 18),
                 softCap: parseAmount(psSoft, 18), hardCap: parseAmount(psHard, 18),
@@ -260,6 +269,7 @@ export default function Launch() {
         <GhostButton label={t.refresh} onPress={() => { void app.refresh(); void load(); }} />
         <Sub>{shortAddr(app.address)}</Sub>
       </ScrollView>
+      {tx.element}
     </Screen>
   );
 }

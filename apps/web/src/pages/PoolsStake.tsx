@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { POOL_PAIRS, type TokenSymbol } from '../config';
 import { useApp } from '../state/AppContext';
 import { DemoBadge, Empty, Progress, Stat, TestnetBadge, TokenIcon, TokenPicker, useBalance } from '../components/ui';
@@ -7,7 +7,7 @@ import {
   demoPendingPoints, demoPendingRewards, demoRemoveLiquidity, demoStake, demoTotalStaked,
   demoUnstake, demoValueTusdc, findPool,
 } from '../lib/demo';
-import { fmtDate, fmtNum, fmtRaw, fmtUsd, parseAmount } from '../lib/format';
+import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, parseAmount } from '../lib/format';
 import { useTxConfirm } from '../components/TxConfirm';
 import { addLiquidityOnchain, claimStakingRewardsOnchain, readLpBalance, readPool, removeLiquidityOnchain, stakeOnchain, unstakeOnchain } from '../lib/onchain';
 
@@ -99,9 +99,9 @@ export function PoolsPage() {
                     <span className="badge testnet">Sepolia</span>
                   </div>
                   <div className="pool-stats">
-                    <div><span className="k">TVL</span><b className="num">{fmtUsd(tvl)}</b></div>
-                    <div><span className="k">{t('apr')}</span><b className="num">{apr.toFixed(1)}%</b></div>
-                    <div><span className="k">{t('statsVolume')} 24h</span><b className="num">{fmtUsd(p.volumeUsd24h)}</b></div>
+                    <div><span className="k">TVL</span><b className="num">{deployed ? '—' : fmtUsdCompact(tvl)}</b></div>
+                    <div><span className="k">{t('apr')}</span><b className="num">{deployed ? '—' : `${apr.toFixed(1)}%`}</b></div>
+                    <div><span className="k">{t('statsVolume')} 24h</span><b className="num">{deployed ? '—' : fmtUsdCompact(p.volumeUsd24h)}</b></div>
                   </div>
                   <div className="kv"><span className="k">{t('yourShare')}</span>
                     <span className="v num">{share > 0 ? `${share.toFixed(2)}%` : '—'}</span></div>
@@ -186,6 +186,18 @@ export function StakePage() {
   const soulBal = useBalance('SOUL');
   const active = demo.rewards.positions.filter((p) => p.active);
   const totalStaked = useMemo(() => demoTotalStaked(demo), [demo]);
+  const [, setTick] = useState(0);
+  useEffect(() => { const iv = setInterval(() => setTick((x) => x + 1), 30000); return () => clearInterval(iv); }, []);
+  const myStaked = active.reduce((a, x) => a + BigInt(x.amount), 0n);
+  const myPending = active.reduce((a, x) => a + demoPendingRewards(x), 0n);
+  const myPendingPts = active.reduce((a, x) => a + demoPendingPoints(x), 0);
+  const tiers = STAKE_TIERS.map((x) => ({ ...x, aprBps: demo.rewards.tierAprBps[x.tier] ?? x.aprBps }));
+  const bestTier = tiers.reduce((b, x) => (x.aprBps > b.aprBps ? x : b), tiers[0]!);
+  const selTier = tiers.find((x) => x.tier === tier) ?? tiers[0]!;
+  const amtWei = parseAmount(amount, 'SOUL');
+  const estYearly = amtWei * BigInt(selTier.aprBps) / 10000n;
+  const setPct = (pct: number) => setAmount(fmtRaw(soulBal * BigInt(pct) / 100n, 'SOUL', 18).replace(/,/g, ''));
+  const countdown = (ms: number) => { const d = Math.floor(ms / 86400000), h = Math.floor(ms % 86400000 / 3600000), m = Math.floor(ms % 3600000 / 60000); return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`; };
   const run = async (fn: () => Promise<void> | void) => {
     setBusy(true);
     try { await fn(); } finally { setBusy(false); }
@@ -210,34 +222,52 @@ export function StakePage() {
   return (
     <>
       <div className="page-head">
-        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('stake')}</h1><TestnetBadge /><DemoBadge /></div>
+        <div className="row wrap"><h1 style={{ margin: 0 }}>♛ {t('stake')}</h1><TestnetBadge /><DemoBadge /></div>
         <p>{t('earlyPenalty')}</p>
       </div>
-      <div className="grid cols-3 stats" style={{ marginBottom: 16 }}>
-        <Stat k={t('totalStaked')} v={`${fmtRaw(totalStaked, 'SOUL', 2)} SOUL`} />
-        <Stat k={t('rewardsPool')} v={`${fmtNum(DEMO_REWARDS_POOL_SOUL, 0)} SOUL`} />
-        <Stat k={t('balance')} v={`${fmtRaw(soulBal, 'SOUL', 4)} SOUL`} />
+      <div className="card stake-hero" style={{ marginBottom: 16 }}>
+        <div className="row between wrap">
+          <div>
+            <span className="muted small">{t('myStakedTotal')}</span>
+            <div className="stake-hero-total num">{deployed ? '—' : `${fmtRaw(myStaked, 'SOUL', 4)} SOUL`}</div>
+          </div>
+          <span className="badge testnet">{active.length} {t('myStakes')}</span>
+        </div>
+        <div className="stake-tiles">
+          <div className="stake-tile"><span className="k">{t('pendingRewards')}</span><span className="v num">{deployed ? '—' : `${fmtRaw(myPending, 'SOUL', 6)} SOUL`}</span></div>
+          <div className="stake-tile"><span className="k">{t('pendingPoints')}</span><span className="v num">{deployed ? '—' : `${myPendingPts} ${t('points')}`}</span></div>
+          <div className="stake-tile"><span className="k">{t('totalStaked')}</span><span className="v num">{deployed ? '—' : `${fmtRaw(totalStaked, 'SOUL', 2)} SOUL`}</span></div>
+          <div className="stake-tile"><span className="k">{t('rewardsPool')}</span><span className="v num">{deployed ? '—' : `${fmtNum(DEMO_REWARDS_POOL_SOUL, 0)} SOUL`}</span></div>
+        </div>
       </div>
-      <div className="grid cols-4" style={{ marginBottom: 16 }}>
-        {STAKE_TIERS.map((x) => (
-          <button key={x.tier} className={`card tier-card${tier === x.tier ? ' selected' : ''}`}
+      <h2>{t('choosePlan')}</h2>
+      <div className="stake-plans">
+        {tiers.map((x) => (
+          <button key={x.tier} className={`card stake-plan${tier === x.tier ? ' selected' : ''}`}
             style={{ color: 'inherit' }} onClick={() => setTier(x.tier)} aria-pressed={tier === x.tier}>
-            <div className="muted small">{x.days === 0 ? t('flexible') : `${x.days} ${t('days')}`}</div>
-            <div className="apr num">{((demo.rewards.tierAprBps[x.tier] ?? x.aprBps) / 100).toFixed(0)}%</div>
+            {x.tier === bestTier.tier && <span className="stake-best">{t('bestPlan')}</span>}
+            <div className="plan-name">{x.days === 0 ? `🔓 ${t('flexible')}` : `🔒 ${x.days} ${t('days')}`}</div>
+            <div className="apr num">{(x.aprBps / 100).toFixed(0)}%</div>
             <div className="small muted">{t('apr')}</div>
-            <div className="small">{t('pointsMultiplier')}: <b className="num">×{(x.multiplierBps / 10000).toFixed(1)}</b></div>
+            <span className="stake-mult">{t('pointsMultiplier')} <b className="num">×{(x.multiplierBps / 10000).toFixed(1)}</b></span>
+            {tier === x.tier && <div style={{ color: 'var(--success)', fontWeight: 900, marginTop: 6 }}>✓</div>}
           </button>
         ))}
-        <div className="card glow">
-          <label className="field"><span>{t('stakeAmount')} (SOUL)</span>
-            <input className="input" dir="ltr" inputMode="decimal" value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} /></label>
-          <div className="row wrap" style={{ marginBottom: 12 }}>
-            {['1', '10', '50'].map((v) => <button key={v} className="chip" onClick={() => setAmount(v)}>{v}</button>)}
-            <button className="chip" onClick={() => setAmount(fmtRaw(soulBal, 'SOUL', 8).replace(/,/g, ''))}>{t('max')}</button>
-          </div>
-          <button className="btn primary big block" disabled={busy} onClick={doStake}>{t('stakeNow')}</button>
+      </div>
+      <div className="card glow" style={{ marginBottom: 16 }}>
+        <label className="field"><span>{t('stakeAmount')} (SOUL) · {t('availableBalance')}: <span className="num">{fmtRaw(soulBal, 'SOUL', 4)} SOUL</span></span>
+          <input className="input" dir="ltr" inputMode="decimal" value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} /></label>
+        <div className="row wrap" style={{ marginBottom: 12 }}>
+          {[25, 50, 75].map((pct) => <button key={pct} className="chip" onClick={() => setPct(pct)}>{pct}%</button>)}
+          <button className="chip" onClick={() => setPct(100)}>{t('max')}</button>
         </div>
+        <div className="kv"><span className="k">{t('lockPeriod')}</span>
+          <span className="v num">{selTier.days === 0 ? t('flexible') : `${selTier.days} ${t('days')}`} · {(selTier.aprBps / 100).toFixed(0)}% APR · ×{(selTier.multiplierBps / 10000).toFixed(1)}</span></div>
+        <div className="kv"><span className="k">{t('estYearlyRewards')}</span>
+          <span className="v num" style={{ color: 'var(--gold)' }}>≈ {fmtRaw(estYearly, 'SOUL', 4)} SOUL</span></div>
+        <div style={{ height: 10 }} />
+        <button className="btn primary big block" disabled={busy || amtWei <= 0n || amtWei > soulBal} onClick={doStake}>{t('stakeNow')}</button>
       </div>
       <div className="card">
         <h2>{t('myStakes')}</h2>
@@ -248,20 +278,20 @@ export function StakePage() {
               const unlocked = Date.now() >= p.unlockTime;
               const pct = meta.days === 0 ? 100 : Math.min(100, ((Date.now() - p.startTime) / (meta.days * 86400000)) * 100);
               return (
-                <div key={p.id} className="card">
-                  <div className="row between">
-                    <b className="num">{fmtRaw(p.amount, 'SOUL', 4)} SOUL</b>
+                <div key={p.id} className="card stake-pos">
+                  <div className="row between wrap">
+                    <span className="stake-pos-amt num">{fmtRaw(p.amount, 'SOUL', 4)} SOUL</span>
                     <span className={`badge ${unlocked ? 'live' : 'demo'}`}>
                       {meta.days === 0 ? t('flexible') : `${meta.days} ${t('days')}`} · {(p.aprBps / 100).toFixed(0)}%
                     </span>
                   </div>
                   <div style={{ height: 8 }} /><Progress pct={pct} />
                   <div className="kv"><span className="k">{t('unlocksAt')}</span>
-                    <span className="v">{meta.days === 0 || unlocked ? t('unlocked') : fmtDate(p.unlockTime, lang)}</span></div>
-                  <div className="kv"><span className="k">{t('pendingRewards')}</span>
-                    <span className="v num">{fmtRaw(demoPendingRewards(p), 'SOUL', 6)} SOUL</span></div>
-                  <div className="kv"><span className="k">{t('pendingPoints')}</span>
-                    <span className="v num">{demoPendingPoints(p)} {t('points')}</span></div>
+                    <span className="v">{meta.days === 0 || unlocked ? t('unlocked') : `${fmtDate(p.unlockTime, lang)} (${countdown(p.unlockTime - Date.now())})`}</span></div>
+                  <div className="stake-tiles" style={{ gridTemplateColumns: 'repeat(2, minmax(0,1fr))', marginTop: 8 }}>
+                    <div className="stake-tile"><span className="k">{t('pendingRewards')}</span><span className="v num">{fmtRaw(demoPendingRewards(p), 'SOUL', 6)} SOUL</span></div>
+                    <div className="stake-tile"><span className="k">{t('pendingPoints')}</span><span className="v num">{demoPendingPoints(p)} {t('points')}</span></div>
+                  </div>
                   {!unlocked && meta.days > 0 && <p className="xs" style={{ color: 'var(--warn)' }}>{t('earlyPenalty')}</p>}
                   <div className="row wrap" style={{ marginTop: 8 }}>
                     <button className="btn sm" disabled={busy} onClick={() => tx.confirm({ title: t('claimRewards'), rows: [[t('pendingRewards'), `${fmtRaw(demoPendingRewards(p), 'SOUL', 6)} SOUL`]], platformFeeSoul: null, networkFee: netFee, action: () => run(async () => {

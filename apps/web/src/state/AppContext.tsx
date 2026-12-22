@@ -16,7 +16,7 @@ import {
   type ModRecord, type EscrowCase,
 } from '../lib/onchain';
 import { setAutoAccount, personalSignAuto } from '../lib/wallet';
-import { openAutoWallet } from '../lib/autowallet';
+import { openAutoWallet, exportAutoWalletPrivateKey } from '../lib/autowallet';
 import {
   googleConfigured, loadGoogleProfile, loadWalletLinks, saveWalletLinks,
   linkMessage, unlinkMessage, googleSignOut as gisSignOut, ensureDriveAccess,
@@ -25,8 +25,8 @@ import {
 } from '../lib/google';
 import { readBalances, readPoints } from '../lib/onchain';
 
-export type Route = 'home' | 'trade' | 'pools' | 'stake' | 'launch' | 'rewards' | 'wallet' | 'about' | 'admin' | 'settings' | 'info';
-export const ROUTES: Route[] = ['home', 'trade', 'pools', 'stake', 'launch', 'rewards', 'wallet', 'about', 'admin', 'settings', 'info'];
+export type Route = 'home' | 'trade' | 'pools' | 'stake' | 'launch' | 'rewards' | 'wallet' | 'about' | 'admin' | 'settings' | 'info' | 'nft';
+export const ROUTES: Route[] = ['home', 'trade', 'pools', 'stake', 'launch', 'rewards', 'wallet', 'about', 'admin', 'settings', 'info', 'nft'];
 const routeFromHash = (): Route => {
   const h = window.location.hash.replace(/^#\/?/, '').split('?')[0] as Route;
   return ROUTES.includes(h) ? h : 'home';
@@ -75,6 +75,7 @@ interface AppCtx {
   cloudBackupUpload: (password: string) => Promise<void>;
   cloudBackupRestore: (password: string) => Promise<boolean>;
   cloudBackupDelete: () => Promise<boolean>;
+  revealPrivateKey: () => Promise<string>;
 }
 const Ctx = createContext<AppCtx | null>(null);
 export const useApp = (): AppCtx => {
@@ -371,6 +372,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => { if (live) setIsAdminEmail(false); });
     return () => { live = false; };
   }, [googleProfile?.email]);
+  const revealPrivateKey = useCallback(async (): Promise<string> => {
+    if (!googleProfile) throw new Error('NO_WALLET');
+    return exportAutoWalletPrivateKey(googleProfile.sub);
+  }, [googleProfile]);
   const value = useMemo<AppCtx>(() => ({
     lang, setLang, t, route, go, section, demo, setDemo, resetDemo,
     address, chainId, connecting, connect, disconnect, switchChain,
@@ -382,14 +387,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     refreshModeration, doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,
     googleProfile, googleConfigured: googleConfigured(), setGoogleProfile, googleSignOut,
     walletLinks, linkWalletToGoogle, unlinkWalletFromGoogle,
-    cloudBackupUpload, cloudBackupRestore, cloudBackupDelete,
+    cloudBackupUpload, cloudBackupRestore, cloudBackupDelete, revealPrivateKey,
   }), [lang, setLang, t, route, go, section, demo, setDemo, resetDemo, address, chainId, connecting,
     connect, disconnect, switchChain, isOwner, isAdminEmail, demoAdmin, onchainBalances, onchainPoints,
     refreshOnchain, favorites, toggleFavorite, slippage, setSlippage, txs, addTx, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, chainInvalidAttempts, refreshModeration,
     doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,
     googleProfile, googleSignOut, walletLinks, linkWalletToGoogle,
-    unlinkWalletFromGoogle, cloudBackupUpload, cloudBackupRestore, cloudBackupDelete]);
+    unlinkWalletFromGoogle, cloudBackupUpload, cloudBackupRestore, cloudBackupDelete, revealPrivateKey]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

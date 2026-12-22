@@ -8,6 +8,8 @@ import { shortAddr } from '../utils/format';
 import { LanguagePicker, TestnetBadge } from './ui';
 import type { InfoSection } from '../content/info';
 
+const logoImg = require('../../assets/logo.webp');
+
 export type DrawerNavigate = (name: string, params?: object) => void;
 
 interface DrawerItem {
@@ -36,12 +38,8 @@ export function GlobalHeader({ onMenu }: { onMenu: () => void }) {
       paddingHorizontal: 16, paddingVertical: 10,
       backgroundColor: colors.bg2, borderBottomColor: 'rgba(245,196,81,0.22)', borderBottomWidth: 1,
     }}>
-      <View style={{
-        width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: colors.gold, borderColor: colors.gold2, borderWidth: 1,
-      }}>
-        <Text style={{ color: colors.goldText, fontSize: 19, fontWeight: '900' }}>♛</Text>
-      </View>
+      <Image source={logoImg} accessibilityLabel="LuminaSouls DEX"
+        style={{ width: 38, height: 38, borderRadius: 19, borderColor: colors.gold2, borderWidth: 1 }} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ color: colors.text, fontWeight: '900', fontSize: 16 }} numberOfLines={1}>
           LuminaSouls <Text style={{ color: colors.gold }}>DEX</Text>
@@ -49,14 +47,6 @@ export function GlobalHeader({ onMenu }: { onMenu: () => void }) {
         <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '700' }} numberOfLines={1}>
           Sepolia Testnet
         </Text>
-      </View>
-      <View style={{
-        flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999,
-        borderWidth: 1, borderColor: 'rgba(245,196,81,0.5)', paddingVertical: 5, paddingHorizontal: 10,
-        backgroundColor: 'rgba(245,196,81,0.08)',
-      }}>
-        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: app.chainId === 11155111 ? colors.success : colors.danger }} />
-        <Text style={{ color: colors.gold, fontSize: 11.5, fontWeight: '800' }}>Sepolia</Text>
       </View>
       {app.address ? (
         <View style={{
@@ -141,6 +131,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     { key: 'faucet', icon: '≋', label: t.faucet, route: 'Wallet', action: () => tabSection('faucet', 'Wallet', 'faucet') },
   ];
   const infoItems: DrawerItem[] = [
+    { key: 'nftmint', icon: '♛', label: app.lang === 'ar' ? 'سك الـNFT' : 'NFT Mint', route: 'NftMint', action: () => go('nftmint', 'More', { screen: 'NftMint' }) },
     { key: 'about', icon: '✦', label: t.aboutUs, route: 'About', action: () => go('about', 'More', { screen: 'About' }) },
     { key: 'howto', icon: '◎', label: t.howToUse, route: 'Info', action: () => info('howto', 'howto') },
     { key: 'links', icon: '⬡', label: t.projectLinks, route: 'Info', action: () => info('links', 'links') },

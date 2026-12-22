@@ -4,6 +4,7 @@
  * Exercises the same pure functions the app screens call, in admin mode
  * (simulated Google session with the admin email) and as a normal user.
  */
+import { referralCodeFor, referrerFromCode } from '../src/chain/referral';
 import {
   seedDemo, demoQuote, demoSwap, demoAddLiquidity, demoRemoveLiquidity,
   demoFaucet, demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints,
@@ -12,7 +13,7 @@ import {
   demoCreateToken, demoCreatePresale, demoContribute, demoFinalize,
   demoClaimPresale, demoCancelPresale, demoModAction, demoConfiscate,
   demoSubmitAppeal, demoEscrowAdmin, demoCaseOf, demoModRecordOf,
-  demoCreateBadge, demoClaimBadge, demoSetBadgeActive, type DemoState,
+  demoCreateBadge, demoClaimBadge, demoSetBadgeActive, demoClaimReferral, type DemoState,
 } from '../src/chain/demo';
 import {
   demoLeaderboard, rankEntries, tierForRank, drawRandomWinners,
@@ -289,6 +290,21 @@ check('leaderboard rank + deterministic random draw + CSV export', () => {
     rank: e.rank, address: e.address, points: e.points, tier: e.tier ?? '',
   })));
   assert(csv.includes(ranked[0]!.address));
+});
+
+check('referral code roundtrip + checksum + self/duplicate rejection', () => {
+  const referrer = '0x1111111111111111111111111111111111111111';
+  const code = referralCodeFor(referrer);
+  assert(referrerFromCode(code)?.toLowerCase() === referrer);
+  assert(referrerFromCode(code.slice(0, -1) + (code.endsWith('0') ? '1' : '0')) === null);
+  let selfThrew = false;
+  try { demoClaimReferral(s, referrer, referrer); } catch { selfThrew = true; }
+  assert(selfThrew);
+  const res = demoClaimReferral(s, '0x2222222222222222222222222222222222222222', referrer);
+  assert(res.points === 50);
+  let dupThrew = false;
+  try { demoClaimReferral(res.state, '0x2222222222222222222222222222222222222222', referrer); } catch { dupThrew = true; }
+  assert(dupThrew);
 });
 
 console.log(results.join('\n'));

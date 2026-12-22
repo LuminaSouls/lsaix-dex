@@ -427,3 +427,49 @@ button.wallet-row:hover:not(:disabled) { border-color: var(--gold); background: 
 
 /* Numbers/symbols always LTR, even in Arabic RTL */
 .num, .kv .v, .stat .v { direction: ltr; unicode-bidi: embed; }
+
+/* ---------- Stake (PancakeSwap Farms/Pools style) ---------- */
+.stake-hero { background: linear-gradient(150deg, var(--card-2), var(--card)); border: 1px solid rgba(245,196,81,.45); box-shadow: var(--shadow-card), var(--glow-violet); }
+.stake-hero-total { font-size: clamp(26px, 5vw, 38px); font-weight: 900; color: var(--gold); overflow-wrap: anywhere; }
+.stake-tiles { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: var(--sp-3); margin-top: var(--sp-4); }
+.stake-tile { background: var(--bg-2); border: 1px solid var(--border-soft); border-radius: var(--r-md); padding: var(--sp-3); min-width: 0; }
+.stake-tile .k { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.stake-tile .v { display: block; font-weight: 800; color: var(--gold); overflow-wrap: anywhere; }
+.stake-plans { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.stake-plan { position: relative; text-align: start; cursor: pointer; font: inherit; }
+.stake-plan:hover { border-color: var(--gold); }
+.stake-plan.selected { border: 2px solid var(--gold); box-shadow: var(--glow-gold); }
+.stake-plan .plan-name { font-weight: 900; font-size: 17px; overflow-wrap: anywhere; }
+.stake-plan .apr { font-size: clamp(26px,4vw,36px); font-weight: 900; color: var(--gold); line-height: 1.1; }
+.stake-best { position: absolute; top: 10px; inset-inline-end: 10px; background: linear-gradient(135deg, var(--gold-2), var(--gold)); color: var(--gold-text); border-radius: var(--r-pill); padding: 2px 9px; font-size: 11px; font-weight: 900; }
+.stake-mult { display: inline-block; margin-top: var(--sp-2); background: var(--bg-2); border: 1px solid var(--border-soft); border-radius: var(--r-pill); padding: 2px 9px; font-size: var(--fs-sm); font-weight: 700; }
+.stake-pos { border: 1px solid var(--border-soft); }
+.stake-pos-amt { font-size: 20px; font-weight: 900; overflow-wrap: anywhere; }
+@media (max-width: 1023px) { .stake-plans { grid-template-columns: repeat(3, minmax(0,1fr)); } .stake-tiles { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+@media (max-width: 639px) { .stake-plans { grid-template-columns: repeat(2, minmax(0,1fr)); } .stake-plan:last-child { grid-column: span 2; } }
+
+/* ---------- Quality pass: responsive/RTL/touch/focus ---------- */
+.hero { min-height: clamp(240px, 38vw, 420px); display: flex; }
+.hero-overlay { position: relative; inset: auto; flex: 1; min-height: inherit; }
+.hero h1 { overflow-wrap: anywhere; }
+.btn.sm { min-height: 44px; }
+:focus-visible { outline: 3px solid rgba(245,196,81,.75); outline-offset: 2px; }
+.modal { max-height: min(88dvh, 720px); }
+.wallet-modal { max-height: min(88dvh, 720px); overflow-y: auto; }
+.kv .v { direction: inherit; unicode-bidi: normal; }
+.kv .v.num, .kv .v.mono { direction: ltr; unicode-bidi: embed; }
+.stat .v { overflow-wrap: normal; white-space: nowrap; }
+.swap-box .top { flex-wrap: wrap; }
+.row > .input.grow { flex: 1 1 180px; }
+table.tbl { min-width: 0; }
+.tbl th, .tbl td { white-space: normal; overflow-wrap: anywhere; }
+.list-item button { font: inherit; color: inherit; }
+.tabbar a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: 2px; }
+.stake-plan .plan-name { padding-inline-end: 52px; }
+@media (max-width: 1100px) { .pool-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } .hide-tablet { display: none !important; } }
+@media (max-width: 639px) {
+  .header-actions .lang-select { display: none; }
+  .header-actions .btn { padding-inline: 12px; }
+  .hero h1 { font-size: clamp(26px, 8vw, 40px); }
+  .footer-in { flex-direction: column; align-items: flex-start; }
+}

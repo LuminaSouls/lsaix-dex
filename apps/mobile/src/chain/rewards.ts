@@ -296,8 +296,8 @@ export const rejectSocialOnChain = (a: LocalAccount, user: Address) => write(a, 
 export const createCodeOnChain = (a: LocalAccount, hash: string, points: number, maxUsers: number, expirySec: number) =>
   write(a, CONTRACTS.points, PA, 'createCode', [hash, BigInt(points), BigInt(maxUsers), BigInt(expirySec)]);
 export const deactivateCodeOnChain = (a: LocalAccount, hash: string) => write(a, CONTRACTS.points, PA, 'deactivateCode', [hash]);
-export const awardPointsOnChain = (a: LocalAccount, user: Address, amount: number) =>
-  write(a, CONTRACTS.points, PA, 'awardPoints', [user, BigInt(amount)]);
+export const awardPointsOnChain = (a: LocalAccount, user: Address, amount: number, reason = 'manual') =>
+  write(a, CONTRACTS.points, PA, 'awardPoints', [user, BigInt(amount), reason]);
 export const faucetPauseOnChain = (a: LocalAccount, pause: boolean) =>
   write(a, CONTRACTS.faucet, faucetAbi, pause ? 'pause' : 'unpause');
 export const faucetSetAmountsOnChain = (a: LocalAccount, soulWei: bigint, usdcRaw: bigint) =>
@@ -315,3 +315,60 @@ export const setScheduleOnChain = (a: LocalAccount, base: number, milestone: num
 export const setTierAprOnChain = (a: LocalAccount, tier: number, aprBps: number) =>
   write(a, CONTRACTS.staking, SA, 'setTierApr', [tier, BigInt(aprBps)]);
 export { waitTx, erc20Abi };
+
+/* ---------------- referrals (no new contract) ----------------
+ * Registration = 0-SOUL Transfer invitee -> referrer (claim record).
+ * Owner approval awards both sides via existing awardPoints(reason). */
+import type { ReferralRecord } from './referral';
+import { referralReason } from './referral';
+const TRANSFER_TOPIC = topicOf('Transfer(address,address,uint256)');
+function decodeReason(data: Hex): string {
+  try {
+    const off = Number(wordAt(data, 1)); const len = Number(BigInt(`0x${data.slice(2 + off * 2, 2 + off * 2 + 64) || '0'}`));
+    const hex = data.slice(2 + off * 2 + 64, 2 + off * 2 + 64 + len * 2);
+    return new TextDecoder().decode(Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16)));
+  } catch { return ''; }
+}
+export async function fetchReferrals(): Promise<ReferralRecord[]> {
+  if (CONTRACTS.soul === ZERO) return [];
+  const [transfers, awards] = await Promise.all([
+    getLogsChunked([CONTRACTS.soul], [TRANSFER_TOPIC]),
+    CONTRACTS.points === ZERO ? Promise.resolve([] as RawLog[])
+      : getLogsChunked([CONTRACTS.points], [topicOf('PointsAwarded(address,uint256,string)')]),
+  ]);
+  const awardMap = new Map<string, number>();
+  for (const l of awards) {
+    const reason = decodeReason(l.data);
+    if (reason.startsWith('referral:')) awardMap.set(`${addrFromTopic(l.topics[1])}:${reason}`, Number(wordAt(l.data, 0)));
+  }
+  const seen = new Set<string>(); const out: ReferralRecord[] = [];
+  for (const l of transfers) {
+    if (wordAt(l.data, 0) !== 0n) continue;
+    const invitee = addrFromTopic(l.topics[1]); const referrer = addrFromTopic(l.topics[2]);
+    if (!invitee || !referrer || invitee === referrer || seen.has(invitee)) continue;
+    seen.add(invitee);
+    const rp = awardMap.get(`${referrer}:${referralReason(invitee, 'referrer')}`) ?? 0;
+    const ip = awardMap.get(`${invitee}:${referralReason(invitee, 'invitee')}`) ?? 0;
+    out.push({ invitee, referrer, blockNumber: l.blockNumber.toString(), hash: l.transactionHash,
+      status: rp > 0 && ip > 0 ? 'approved' : 'pending', referrerPoints: rp, inviteePoints: ip });
+  }
+  return out.reverse();
+}
+export async function claimReferralOnChain(account: LocalAccount, referrer: Address): Promise<Hash> {
+  need(CONTRACTS.soul, 'SOUL');
+  if (referrer.toLowerCase() === account.address.toLowerCase()) throw new Error('REFERRAL_SELF');
+  const existing = await fetchReferrals().catch(() => [] as ReferralRecord[]);
+  if (existing.some((r) => r.invitee === account.address.toLowerCase())) throw new Error('REFERRAL_ALREADY');
+  return write(account, CONTRACTS.soul, erc20Abi, 'transfer', [referrer, 0n]);
+}
+export async function approveReferralOnChain(
+  account: LocalAccount, rec: ReferralRecord, referrerPoints: number, inviteePoints: number,
+): Promise<Hash> {
+  let hash: Hash | null = null;
+  if (rec.referrerPoints <= 0 && referrerPoints > 0)
+    hash = await awardPointsOnChain(account, rec.referrer as Address, referrerPoints, referralReason(rec.invitee, 'referrer'));
+  if (rec.inviteePoints <= 0 && inviteePoints > 0)
+    hash = await awardPointsOnChain(account, rec.invitee as Address, inviteePoints, referralReason(rec.invitee, 'invitee'));
+  if (!hash) throw new Error('REFERRAL_ALREADY');
+  return hash;
+}

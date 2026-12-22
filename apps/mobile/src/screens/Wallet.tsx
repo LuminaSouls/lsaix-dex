@@ -74,11 +74,6 @@ export default function Wallet() {
       action: app.doFaucet,
     });
   };
-  const run = (fn: () => Promise<void>) => {
-    setBusy(true); setErr(null);
-    fn().then(() => Alert.alert(t.success, app.demoMode ? t.simulated : t.txSent))
-      .catch((e) => setErr(localizeError(t, e instanceof Error ? e.message : String(e)))).finally(() => setBusy(false));
-  };
   return (
     <Screen>
       <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
@@ -159,7 +154,12 @@ export default function Wallet() {
           <Field value={amount} onChangeText={setAmount} placeholder={t.amount} keyboardType="decimal-pad" />
           <GoldButton busy={busy} disabled={locked} label={t.send} onPress={() => {
             if (!isAddress(to.trim())) return setErr(t.recipient);
-            run(() => app.doSend(sendSym, to.trim() as Address, parseAmount(amount, tokenBySymbol(sendSym).decimals)));
+            tx.confirm({ title: `${t.send} ${sendSym}`,
+              rows: [[t.recipient, shortAddr(to.trim())], [t.amount, `${amount || '0'} ${sendSym}`]],
+              platformFeeSoul: null,
+              networkFee: app.demoMode ? '~0.0002 Sepolia ETH' : t.gasPaidInEth,
+              total: `${amount || '0'} ${sendSym}`,
+              action: () => app.doSend(sendSym, to.trim() as Address, parseAmount(amount, tokenBySymbol(sendSym).decimals)) });
           }} />
         </Card>
         <View onLayout={(e) => { offsets.current.history = e.nativeEvent.layout.y; }}>

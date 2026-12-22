@@ -21,6 +21,8 @@ export interface DemoRewards {
   positions: DemoPosition[]; codes: DemoCode[];
   checkin: { streak: number; lastDay: number; total: number; history: number[] };
   social: { handle: string; state: number }; // 0 none 1 pending 2 approved 3 rejected
+  referral: { boundReferrer: string; referrerPoints: number; inviteePoints: number;
+    referrals: { invitee: string; points: number; at: number }[] };
   totalPointsIssuedExtra: number; feesCollected: Record<string, string>;
   feeBps: number; faucetPaused: boolean; feeTo: string;
   schedule: [number, number, number]; tierAprBps: number[];
@@ -87,6 +89,7 @@ export const seedRewards = (): DemoRewards => ({
   points: 0, volumeTusdc: '0', pointsLog: [], positions: [], codes: [],
   checkin: { streak: 0, lastDay: -1, total: 0, history: [] },
   social: { handle: '', state: 0 },
+  referral: { boundReferrer: '', referrerPoints: 100, inviteePoints: 50, referrals: [] },
   totalPointsIssuedExtra: 0, feesCollected: {}, feeBps: DEFAULT_FEE_BPS,
   faucetPaused: false, feeTo: '', schedule: [10, 50, 100],
   tierAprBps: STAKE_TIERS.map((x) => x.aprBps),
@@ -513,6 +516,21 @@ export function demoRedeemCode(s0: DemoState, code: string): { state: DemoState;
 }
 export function demoAwardManual(s0: DemoState, amount: number): DemoState {
   const s = clone(s0); award(s, amount, 'admin-award'); return s;
+}
+export function demoClaimReferral(s0: DemoState, myAddress: string, referrer: string): { state: DemoState; points: number } {
+  const s = clone(s0); const r = s.rewards.referral;
+  if (!referrer) throw new Error('REFERRAL_INVALID');
+  if (myAddress && referrer.toLowerCase() === myAddress.toLowerCase()) throw new Error('REFERRAL_SELF');
+  if (r.boundReferrer) throw new Error('REFERRAL_ALREADY');
+  r.boundReferrer = referrer.toLowerCase();
+  award(s, r.inviteePoints, 'referral-invitee');
+  return { state: s, points: r.inviteePoints };
+}
+export function demoSetReferralPoints(s0: DemoState, referrerPoints: number, inviteePoints: number): DemoState {
+  const s = clone(s0);
+  s.rewards.referral.referrerPoints = Math.max(0, Math.min(100000, Math.floor(referrerPoints) || 0));
+  s.rewards.referral.inviteePoints = Math.max(0, Math.min(100000, Math.floor(inviteePoints) || 0));
+  return s;
 }
 export const demoTotalStaked = (s: DemoState): bigint =>
   s.rewards.positions.filter((p) => p.active).reduce((acc, p) => acc + BigInt(p.amount), 0n);

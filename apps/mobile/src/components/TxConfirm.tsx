@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { ErrorText, GhostButton, GoldButton, Row, Sub, Title, localizeError, s } from './ui';
 import { colors } from '../theme';
@@ -20,7 +20,8 @@ export interface TxRequest {
   /** Network fee line, already formatted (Sepolia ETH). */
   networkFee: string;
   total?: string;
-  action: () => Promise<void>;
+  to?: string;
+  action: () => Promise<string | void>;
   after?: () => void;
 }
 
@@ -39,16 +40,11 @@ export function useTxConfirm() {
   const execute = async () => {
     if (!req) return;
     setStatus('pending'); setErr(null);
-    const before = app.activity[0]?.hash ?? null;
     try {
-      await req.action();
+      const h = await req.action();
+      if (typeof h === 'string' && h.startsWith('0x')) setHash(h);
       req.after?.();
       setStatus('success');
-      // Latest activity entry carries the tx hash on-chain.
-      setTimeout(() => {
-        const latest = app.activity[0]?.hash ?? null;
-        if (latest && latest !== before) setHash(latest);
-      }, 50);
     } catch (e) {
       setStatus('failed');
       setErr(localizeError(t, e instanceof Error ? e.message : String(e)));
@@ -65,22 +61,24 @@ export function useTxConfirm() {
   const element = (
     <Modal visible={!!req} transparent animationType="slide" onRequestClose={close}>
       <Pressable style={s.overlay} onPress={close}>
-        <Pressable style={s.sheet} onPress={() => undefined}>
+        <Pressable style={[s.sheet, { maxHeight: '92%' }]} onPress={() => undefined}>
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
           <View style={{ alignItems: 'center', gap: 4 }}>
             <Text style={{ color: colors.gold, fontSize: 26 }}>♛</Text>
             <Title>{req?.title ?? ''}</Title>
             <Sub>Sepolia Testnet · {app.demoMode ? t.simulated : 'Ethereum Sepolia'}</Sub>
           </View>
           <View style={{ backgroundColor: colors.surface, borderRadius: 20, padding: 16, gap: 10 }}>
-            {row(t.txFrom, app.address ? shortAddr(app.address) : '—')}
+            {row(t.txFrom, app.address ?? '—')}
+            {req?.to ? row(t.txTo ?? 'To', req.to) : null}
             {req?.rows.map(([label, value]) => row(label, value))}
           </View>
           <View style={{ gap: 8 }}>
-            {req?.platformFeeSoul != null && row(t.platformFeeSoul, req.platformFeeSoul, true)}
+            {req && row(t.platformFeeSoul, req.platformFeeSoul ?? '0 SOUL', true)}
             {req && row(t.faucetEstFee, req.networkFee)}
             {req?.total && (
               <View style={{ borderTopWidth: 1, borderTopColor: colors.borderSoft, paddingTop: 8 }}>
-                {row(t.txTotal, req.total, true)}
+                {row(`${t.txTotal} (${t.exclNetworkFee ?? 'excl. network fee'})`, req.total, true)}
               </View>
             )}
           </View>
@@ -97,6 +95,7 @@ export function useTxConfirm() {
             <GhostButton label={t.viewOnEtherscan}
               onPress={() => void Linking.openURL(`https://sepolia.etherscan.io/tx/${hash}`)} />
           )}
+          </ScrollView>
           {status === 'confirm' && (
             <>
               <GoldButton label={t.confirm} onPress={() => void execute()} />

@@ -6,7 +6,7 @@ import {
 } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from './src/state/AppContext';
 import Onboarding from './src/screens/Onboarding';
 import Swap from './src/screens/Swap';
@@ -27,6 +27,7 @@ const Rewards = lazyScreen(() => require('./src/screens/Rewards'));
 const Wallet = lazyScreen(() => require('./src/screens/Wallet'));
 const More = lazyScreen(() => require('./src/screens/More'));
 const About = lazyScreen(() => require('./src/screens/About'));
+const NftMint = lazyScreen(() => require('./src/screens/NftMint'));
 const Admin = lazyScreen(() => require('./src/screens/Admin'));
 const Settings = lazyScreen(() => require('./src/screens/Settings'));
 const Info = lazyScreen(() => require('./src/screens/Info'));
@@ -47,6 +48,7 @@ function MoreStack() {
     }}>
       <Stack.Screen name="MoreHome" component={More} options={{ headerShown: false }} />
       <Stack.Screen name="About" component={About} options={{ title: app.t.aboutUs }} />
+      <Stack.Screen name="NftMint" component={NftMint} options={{ title: app.lang === 'ar' ? 'سك الـNFT' : 'NFT Mint' }} />
       <Stack.Screen name="Admin" component={Admin} options={{ title: app.t.adminTitle }} />
       <Stack.Screen name="Settings" component={Settings} options={{ title: app.t.settings }} />
       <Stack.Screen name="Info" component={Info} options={{ title: app.t.info }} />
@@ -54,7 +56,7 @@ function MoreStack() {
   );
 }
 function Root() {
-  const app = useApp();
+  const app = useApp(); const insets = useSafeAreaInsets();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [currentRoute, setCurrentRoute] = useState('Trade');
   const [lastDrawerKey, setLastDrawerKey] = useState<string | null>(null);
@@ -93,20 +95,20 @@ function Root() {
         theme={{ ...DarkTheme, colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg2, text: colors.text, border: colors.border, primary: colors.gold } }}>
         <Tab.Navigator initialRouteName="Trade" screenOptions={{
           headerShown: false,
-          tabBarStyle: { backgroundColor: colors.bg2, borderTopColor: 'rgba(245,196,81,0.22)', height: 62, paddingTop: 6, paddingBottom: 8 },
+          tabBarStyle: { backgroundColor: colors.bg2, borderTopColor: 'rgba(245,196,81,0.22)', height: 62 + insets.bottom, paddingTop: 6, paddingBottom: 8 + insets.bottom },
           tabBarActiveTintColor: colors.gold, tabBarInactiveTintColor: colors.muted,
           tabBarItemStyle: { paddingHorizontal: 2 },
         }}>
           {/* Home is reachable from the drawer; hidden from the tab bar. */}
           <Tab.Screen name="Home" component={Home}
-            options={{ title: app.t.home, tabBarButton: () => null }} />
+            options={{ title: app.t.home, tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
           <Tab.Screen name="Trade" component={Swap} options={{ title: app.t.swap, tabBarLabel: tabLabel(app.t.swap), tabBarIcon: icon('⇅') }} />
           <Tab.Screen name="Pools" component={Pools} options={{ title: app.t.pools, tabBarLabel: tabLabel(app.t.pools), tabBarIcon: icon('✦') }} />
           <Tab.Screen name="Stake" component={Stake} options={{ title: app.t.stake, tabBarLabel: tabLabel(app.t.stake), tabBarIcon: icon('♛') }} />
           <Tab.Screen name="Launch" component={Launch} options={{ title: app.t.launch, tabBarLabel: tabLabel(app.t.launch), tabBarIcon: icon('↗') }} />
           <Tab.Screen name="Rewards" component={Rewards} options={{ title: app.t.rewards, tabBarLabel: tabLabel(app.t.rewards), tabBarIcon: icon('★') }} />
-          <Tab.Screen name="Wallet" component={Wallet} options={{ title: app.t.wallet, tabBarButton: () => null }} />
-          <Tab.Screen name="More" component={MoreStack} options={{ title: app.t.more, tabBarButton: () => null }} />
+          <Tab.Screen name="Wallet" component={Wallet} options={{ title: app.t.wallet, tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+          <Tab.Screen name="More" component={MoreStack} options={{ title: app.t.more, tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
         </Tab.Navigator>
       </NavigationContainer>
       <Drawer

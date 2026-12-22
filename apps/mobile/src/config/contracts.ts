@@ -86,6 +86,7 @@ export const OFFICIAL_LINKS = {
   x: 'https://x.com/LuminaSoulsNFT',
   discord: 'https://discord.gg/6QXdVPdpK6',
   github: 'https://github.com/LuminaSouls',
+  opensea: 'https://opensea.io/collection/lumina-souls-283552440/overview',
 } as const;
 
 /** Live Sepolia pair addresses. */

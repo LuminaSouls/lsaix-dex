@@ -30,7 +30,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   onSelect: (key: string) => void;
 }) {
   const app = useApp();
-  const { t, route, section, go, address, isOwner, isAdminEmail, deployed, googleProfile } = app;
+  const { t, lang, route, section, go, address, isOwner, isAdminEmail, deployed, googleProfile } = app;
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -73,6 +73,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     { key: 'faucet', icon: '≋', label: t('faucet'), route: 'wallet', section: 'faucet', action: () => nav('faucet', 'wallet', 'faucet') },
   ];
   const infoItems: DrawerItem[] = [
+    { key: 'nftmint', icon: '♛', label: lang === 'ar' ? 'سك الـNFT' : 'NFT Mint', route: 'nft', action: () => nav('nftmint', 'nft') },
     { key: 'about', icon: '✦', label: t('navAbout'), route: 'about', action: () => nav('about', 'about') },
     { key: 'howto', icon: '◎', label: t('howToUse'), route: 'info', section: 'howto', action: () => info('howto', 'howto') },
     { key: 'links', icon: '⬡', label: t('projectLinks'), route: 'info', section: 'links', action: () => info('links', 'links') },
@@ -116,7 +117,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
         aria-label={t('menu')} aria-hidden={!open}>
         <div className="drawer-head">
           {googleProfile?.picture ? (
-            <img src={googleProfile.picture} alt="" width={52} height={52}
+            <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={googleProfile.picture} alt="" width={52} height={52}
               style={{ borderRadius: '50%' }} referrerPolicy="no-referrer" />
           ) : (
             <span className="drawer-avatar" aria-hidden>✦</span>

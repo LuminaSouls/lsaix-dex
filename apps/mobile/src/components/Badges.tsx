@@ -68,16 +68,17 @@ export function badgeErrorText(t: Dict, msg: string): string {
   return msg.length > 180 ? `${t.badgeClaimFailed}: ${msg.slice(0, 180)}…` : msg;
 }
 
-function BadgeImage({ b, height = 180 }: { b: BadgeView; height?: number }) {
+function BadgeImage({ b, height = 260 }: { b: BadgeView; height?: number }) {
   const local = b.id === 1 && (b.demo || b.imageURI.includes('first-day'));
   const uri = safeBadgeImageUri(b.imageURI);
+  const [bad, setBad] = useState(false);
   const style = {
-    width: '100%' as const, height, borderRadius: 14,
+    width: '100%' as const, height, aspectRatio: 1, maxHeight: 320, borderRadius: 14,
     borderColor: b.owned ? colors.gold : colors.border, borderWidth: b.owned ? 2 : 1,
     backgroundColor: colors.bg2,
   };
-  if (local) return <Image source={firstDayImg} style={style} resizeMode="cover" accessibilityLabel={b.name} />;
-  if (uri) return <Image source={{ uri }} style={style} resizeMode="cover" accessibilityLabel={b.name} />;
+  if (local && !bad) return <Image source={firstDayImg} style={style} resizeMode="contain" onError={() => setBad(true)} accessibilityLabel={b.name} />;
+  if (uri && !bad) return <Image source={{ uri }} style={style} resizeMode="contain" onError={() => setBad(true)} accessibilityLabel={b.name} />;
   return (
     <View style={{ ...style, alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ color: colors.gold, fontSize: 56, fontWeight: '900' }}>⬟</Text>
@@ -238,6 +239,7 @@ const amountPattern = /^\d+(\.\d+)?$|^\.\d+$/;
  * additionally pass requireAdmin() in AppContext (owner wallet / demo). */
 export function BadgeAdminManager() {
   const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
   const [chain, setChain] = useState<BadgeView[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -268,10 +270,12 @@ export function BadgeAdminManager() {
     : (chain ?? []);
 
   const run = (fn: () => Promise<void>, okMsg: string, after?: () => void) => {
-    setBusy(true); setErr(null); setMsg(null);
-    fn().then(() => { setMsg(`${okMsg}${app.demoMode ? ` (${t.simulated})` : ''}`); after?.(); void load(); })
-      .catch((e) => setErr(badgeErrorText(t, e instanceof Error ? e.message : String(e))))
-      .finally(() => setBusy(false));
+    setErr(null); setMsg(null);
+    tx.confirm({ title: t.badgesTitle, rows: [[t.badgesTitle, okMsg]],
+      platformFeeSoul: null,
+      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } },
+      after: () => { setMsg(`${okMsg}${app.demoMode ? ` (${t.simulated})` : ''}`); after?.(); void load(); } });
   };
   const resetForm = () => {
     setEditingId(null); setName(''); setDesc(''); setImageUrl(''); setKeptImage('');
@@ -372,7 +376,7 @@ export function BadgeAdminManager() {
       <Sub>{t.badgeImageNote}</Sub>
       <GhostButton label={`⬆ ${t.badgeImageUpload}`} onPress={() => void pickImage()} />
       {!!previewUri && (
-        <Image source={{ uri: previewUri }} resizeMode="cover" accessibilityLabel={name || t.badges}
+        <Image source={{ uri: previewUri }} resizeMode="contain" accessibilityLabel={name || t.badges}
           style={{ width: '100%', height: 160, borderRadius: 14, borderColor: colors.goldDark, borderWidth: 1 }} />
       )}
       <Text style={s.label}>{t.badgeConditionType}</Text>
@@ -461,6 +465,7 @@ export function BadgeAdminManager() {
           )}
         </View>
       ))}
+      {tx.element}
     </Card>
   );
 }

@@ -13,14 +13,15 @@ import { colors } from '../theme';
 export default function Settings() {
   const app = useApp(); const { t } = app;
   const [seed, setSeed] = useState<string | null>(null);
+  const [privKey, setPrivKey] = useState<string | null>(null);
   const [extAddr, setExtAddr] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!seed) return undefined;
-    const id = setTimeout(() => setSeed(null), 30_000);
+    if (!seed && !privKey) return undefined;
+    const id = setTimeout(() => { setSeed(null); setPrivKey(null); }, 30_000);
     return () => clearTimeout(id);
-  }, [seed]);
+  }, [seed, privKey]);
   const run = (fn: () => Promise<void>) => {
     setBusy(true); setErr(null);
     fn().catch((e) => setErr(localizeError(t, e instanceof Error ? e.message : String(e))))
@@ -46,9 +47,9 @@ export default function Settings() {
                   <Image source={{ uri: prof.picture }}
                     style={{ width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: colors.gold }} />
                 )}
-                <View style={{ flex: 1 }}>
-                  <Text style={s.value}>{prof.name}</Text>
-                  <Sub>{prof.email}</Sub>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.value} numberOfLines={1}>{prof.name}</Text>
+                  <Text style={{ color: colors.muted, fontSize: 12 }} numberOfLines={1}>{prof.email}</Text>
                 </View>
                 {app.isAdminEmail && (
                   <Text style={{ color: colors.gold, fontWeight: '900' }}>⚑ {t.adminTitle}</Text>
@@ -65,7 +66,6 @@ export default function Settings() {
                     {autoLink ? t.linkStatusLinked : '…'}
                   </Text>
                 </Row>
-                <Text style={{ color: colors.muted, fontSize: 12 }}>{prof.email}</Text>
                 <Text selectable style={{ color: colors.text, fontSize: 12 }}>{app.address}</Text>
                 <GhostButton label={t.copyAddress} disabled={!app.address}
                   onPress={() => run(async () => { await copySensitive(app.address ?? ''); })} />
@@ -110,20 +110,39 @@ export default function Settings() {
                 app.setBiometricEnabled(v);
               })} />
           </Row>
+          <Sub>🔒 {t.walletStaysOnDevice}</Sub>
           <GhostButton label={seed ? t.hide : t.viewSeed} disabled={!app.meta} onPress={() => {
             if (seed) return setSeed(null);
-            run(async () => {
-              if (app.biometricEnabled && !(await biometricGate(t.viewSeed))) {
-                throw new Error(t.authRequired);
-              }
-              setSeed(await app.revealSecret());
-            });
+            Alert.alert(t.viewSeed, t.privateKeyWarn, [
+              { text: t.cancel, style: 'cancel' },
+              { text: t.privateKeyConfirm, style: 'destructive', onPress: () => run(async () => {
+                if (!(await biometricGate(t.viewSeed))) throw new Error(t.authRequired);
+                setSeed(await app.revealSecret());
+              }) },
+            ]);
           }} />
           {seed && <>
             <Sub>{t.seedScreenshotWarn} {t.seedAutoHide}</Sub>
             <Text selectable style={{ color: colors.warn, lineHeight: 22 }}>{seed}</Text>
-            <GhostButton label={t.copyAddress} onPress={() => run(async () => {
+            <GhostButton label={t.copySecret} onPress={() => run(async () => {
               await copySensitive(seed); Alert.alert(t.clipboardWarn);
+            })} />
+          </>}
+          <GhostButton label={privKey ? t.hide : t.exportPrivateKey} disabled={!app.meta} onPress={() => {
+            if (privKey) return setPrivKey(null);
+            Alert.alert(t.exportPrivateKey, t.privateKeyWarn, [
+              { text: t.cancel, style: 'cancel' },
+              { text: t.privateKeyConfirm, style: 'destructive', onPress: () => run(async () => {
+                if (!(await biometricGate(t.exportPrivateKey))) throw new Error(t.authRequired);
+                setPrivKey(await app.revealPrivateKey());
+              }) },
+            ]);
+          }} />
+          {privKey && <>
+            <Sub>⚠️ {t.seedScreenshotWarn} {t.secretAutoHide}</Sub>
+            <Text selectable style={{ color: colors.warn, lineHeight: 22, fontSize: 12 }}>{privKey}</Text>
+            <GhostButton label={t.copySecret} onPress={() => run(async () => {
+              await copySensitive(privKey); Alert.alert(t.clipboardWarn);
             })} />
           </>}
           <GoldButton danger label={t.deleteWallet} disabled={!app.meta}

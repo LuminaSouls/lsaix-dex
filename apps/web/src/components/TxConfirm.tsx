@@ -15,6 +15,7 @@ export interface TxRequest {
   platformFeeSoul?: string | null;
   networkFee: string;
   total?: string;
+  to?: string;
   /** Returns tx hash when on-chain. */
   action: () => Promise<string | void>;
   after?: () => void;
@@ -48,7 +49,7 @@ export function useTxConfirm() {
 
   const element = req ? (
     <div className="modal-back" onClick={close}>
-      <div className="modal" role="dialog" aria-label={req.title} onClick={(e) => e.stopPropagation()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={req.title} onClick={(e) => e.stopPropagation()}>
         <div style={{ textAlign: 'center' }}>
           <div style={{ color: 'var(--gold)', fontSize: 26 }}>♛</div>
           <h2 style={{ margin: '4px 0' }}>{req.title}</h2>
@@ -56,22 +57,21 @@ export function useTxConfirm() {
         </div>
         <div className="swap-box">
           <div className="kv"><span className="k">{t('txFrom')}</span>
-            <span className="v mono">{address ? shortAddr(address) : '—'}</span></div>
+            <span className="v mono" dir="ltr" title={address ?? undefined}>{address ? shortAddr(address) : '—'}</span></div>
+          {req.to && <div className="kv"><span className="k">{t('txTo')}</span><span className="v mono" dir="ltr" title={req.to}>{shortAddr(req.to)}</span></div>}
           {req.rows.map(([label, value]) => (
             <div className="kv" key={label}><span className="k">{label}</span>
               <span className="v num">{value}</span></div>
           ))}
         </div>
         <div style={{ height: 10 }} />
-        {req.platformFeeSoul != null && (
-          <div className="kv"><span className="k">{t('platformFeeSoul')}</span>
-            <span className="v num" style={{ color: 'var(--gold)' }}>{req.platformFeeSoul}</span></div>
-        )}
+        <div className="kv"><span className="k">{t('platformFeeSoul')}</span>
+          <span className="v num" style={{ color: 'var(--gold)' }}>{req.platformFeeSoul ?? '0 SOUL'}</span></div>
         <div className="kv"><span className="k">{t('faucetEstFee')}</span>
           <span className="v num">{req.networkFee}</span></div>
         {req.total && (
           <div className="kv" style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-            <span className="k"><b>{t('txTotal')}</b></span>
+            <span className="k"><b>{t('txTotal')} ({t('exclNetworkFee')})</b></span>
             <span className="v num" style={{ color: 'var(--gold)' }}><b>{req.total}</b></span></div>
         )}
         {status === 'pending' && <p className="small" style={{ textAlign: 'center' }}>⏳ {t('txPending')}</p>}

@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Linking, ScrollView, Text, View } from 'react
 import { useRoute } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
+import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, localizeError, s } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtCountdown, shortAddr } from '../utils/format';
 import {
@@ -18,6 +18,7 @@ import {
 } from '../chain/leaderboard';
 import { rewardsDeployed, OFFICIAL_LINKS } from '../config/contracts';
 import { BadgesGallery } from '../components/Badges';
+import { ReferralCard } from '../components/Referral';
 
 
 export default function Rewards() {
@@ -57,7 +58,7 @@ export default function Rewards() {
     if (!onChain || !app.address) return;
     setLoadingChain(true);
     try { setChain(await fetchRewards(app.address)); }
-    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    catch (e) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); }
     finally { setLoadingChain(false); }
   }, [onChain, app.address]);
   useEffect(() => { void load(); }, [load, app.activity.length]);
@@ -86,12 +87,6 @@ export default function Rewards() {
   const nextReward = app.demoMode ? pointsForCycleDay(nextCycleDay, schedule) : Number(chain?.nextReward ?? pointsForCycleDay(nextCycleDay));
   const msToMidnight = (today + 1) * 86400000 - Date.now();
 
-  const run = (fn: () => Promise<void>, after?: () => void) => {
-    setBusy(true); setErr(null);
-    fn().then(() => { Alert.alert(t.success, app.demoMode ? t.simulated : t.txSent); after?.(); void load(); })
-      .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
-      .finally(() => setBusy(false));
-  };
   const codeErrorText = (msg: string): string =>
     msg.includes('CODE_EXPIRED') ? t.codeExpired
     : msg.includes('CODE_FULL') ? t.codeFull
@@ -129,7 +124,7 @@ export default function Rewards() {
         {loadingChain && <ActivityIndicator color={colors.gold} />}
         <Card>
           <Row><Text style={s.label}>{t.myPoints}{app.demoMode ? ` (${t.simulated})` : ''}</Text>
-            <Text style={{ color: colors.gold, fontSize: 30, fontWeight: '900' }}>{points.toString()} {t.pts}</Text></Row>
+            <Text style={{ color: colors.gold, fontSize: 30, fontWeight: '900' }}>{points.toLocaleString('en-US')} {t.pts}</Text></Row>
           <Row><Text style={s.label}>{t.tradeVolume}</Text><Text style={s.value}>{fmtCompact(volumeRaw, 6)} tUSDC</Text></Row>
           <Text style={s.label}>{t.volumeProgress}: {fmtCompact(intoThreshold, 6)} / {fmtCompact(thresholdRaw, 6)} tUSDC → +{perThreshold} {t.pts}</Text>
           <View style={{ height: 12, borderRadius: 999, backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1, overflow: 'hidden' }}>
@@ -163,7 +158,7 @@ export default function Rewards() {
           </View>
           <Row><Text style={s.label}>{t.totalCheckins}</Text><Text style={s.value}>{totalCheckins}</Text></Row>
           <Row><Text style={s.label}>{t.nextReward}</Text><Text style={s.value}>+{nextReward} {t.pts} ({t.day} {nextCycleDay})</Text></Row>
-          <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0002 Sepolia ETH' : t.gasPaidInEth}</Sub>
+          <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || checkedToday}
             label={locked ? t.mainnetLocked : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
             onPress={() => tx.confirm({ title: t.checkinTitle, rows: [[t.nextReward, `+${nextReward} ${t.pts}`]], platformFeeSoul: null, networkFee: netFee, action: app.doCheckIn })} />
@@ -183,7 +178,10 @@ export default function Rewards() {
           <GhostButton label={t.openX} onPress={() => void Linking.openURL(OFFICIAL_LINKS.x)} />
           <Field value={handle} onChangeText={setHandle} placeholder={t.xHandle} autoCapitalize="none" autoCorrect={false} />
           <GoldButton busy={busy} disabled={locked || !handle.trim() || socialState === 1 || socialState === 2}
-            label={t.submitClaim} onPress={() => run(() => app.doSubmitSocial(handle.trim()), () => setHandle(''))} />
+            label={t.submitClaim} onPress={() => tx.confirm({ title: t.socialTitle,
+              rows: [[t.xHandle, handle.trim()], [t.nextReward, `+${socialPts} ${t.pts}`]],
+              platformFeeSoul: null, networkFee: netFee,
+              action: () => app.doSubmitSocial(handle.trim()), after: () => { setHandle(''); void load(); } })} />
         </Card>
 
         <View onLayout={(e) => { offsets.current.promo = e.nativeEvent.layout.y; }}>
@@ -193,15 +191,19 @@ export default function Rewards() {
           {codeMsg && <Text style={{ color: codeMsg.ok ? colors.success : colors.danger, fontWeight: '700' }}>{codeMsg.text}</Text>}
           {app.invalidCodeAttempts > 0 && <Sub>{t.codeAttempts}: {app.invalidCodeAttempts}</Sub>}
           <GoldButton busy={busy} disabled={locked || !code.trim()} label={t.redeem} onPress={() => {
-            setBusy(true); setCodeMsg(null);
-            app.doRedeemCode(code.trim())
-              .then(() => { setCodeMsg({ ok: true, text: t.codeSuccess }); setCode(''); void load(); })
-              .catch((e) => setCodeMsg({ ok: false, text: codeErrorText(e instanceof Error ? e.message : String(e)) }))
-              .finally(() => setBusy(false));
+            setCodeMsg(null);
+            tx.confirm({ title: t.promoTitle, rows: [[t.promoTitle, code.trim()]],
+              platformFeeSoul: null, networkFee: netFee,
+              action: async () => {
+                try { await app.doRedeemCode(code.trim()); }
+                catch (e) { throw new Error(codeErrorText(e instanceof Error ? e.message : String(e))); }
+              },
+              after: () => { setCodeMsg({ ok: true, text: t.codeSuccess }); setCode(''); void load(); } });
           }} />
         </Card>
         </View>
 
+        <View onLayout={(e) => { offsets.current.referral = e.nativeEvent.layout.y; }}><ReferralCard /></View>
         <View onLayout={(e) => { offsets.current.leaderboard = e.nativeEvent.layout.y; }}>
         <Card>
           <Title>🏆 {t.lbTitle}</Title>
@@ -229,7 +231,7 @@ export default function Rewards() {
               <Text style={{ color: colors.gold, fontWeight: '800' }}>{x.points.toLocaleString()} {t.pts}</Text>
             </Row>
           ))}
-          {lbShown < 500 && <GhostButton label={t.lbShowMore} onPress={() => setLbShown(lbShown + 100)} />}
+          {lbShown < leaderboard.filter((x) => x.rank <= 500).length && <GhostButton label={t.lbShowMore} onPress={() => setLbShown(lbShown + 100)} />}
           <GhostButton label={t.refresh} onPress={() => { void app.refresh(); void load(); }} />
         </Card>
         </View>

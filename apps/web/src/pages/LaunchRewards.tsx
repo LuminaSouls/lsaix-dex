@@ -27,6 +27,7 @@ import {
 } from '../lib/onchain';
 import type { Address } from 'viem';
 import { BadgesGallery } from '../components/Badges';
+import { ReferralCard } from '../components/Referral';
 
 const statusKey = (s: PresaleStatus) =>
   s === 'live' ? 'statusLive' : s === 'upcoming' ? 'statusUpcoming' : s === 'finalized' ? 'statusFinalized'
@@ -38,11 +39,13 @@ function PresaleCard({ p }: { p: DemoPresale }) {
   const [busy, setBusy] = useState(false);
   const st = presaleStatus(p);
   const pct = BigInt(p.hardCap) > 0n ? Number(BigInt(p.raised) * 10000n / BigInt(p.hardCap)) / 100 : 0;
-  const run = async (fn: () => Promise<void> | void) => {
-    setBusy(true);
-    try { await fn(); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+  const tx = useTxConfirm();
+  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
+  const run = (title: string, rows: [string, string][], fn: () => Promise<void> | void) => {
+    tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
+      action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
   };
-  const contribute = () => run(async () => {
+  const contribute = () => run(`${t('contribute')}: ${p.symbol}`, [[t('contributeEth'), `${amt} ETH`]], async () => {
     const v = parseAmount(amt, 'ETH');
     if (deployed) {
       if (!address) { await connect(); return; }
@@ -56,7 +59,7 @@ function PresaleCard({ p }: { p: DemoPresale }) {
   return (
     <div className="card">
       <div className="row">
-        {safeHttpsUrl(p.logoUrl) ? <img src={safeHttpsUrl(p.logoUrl)} alt="" width={40} height={40}
+        {safeHttpsUrl(p.logoUrl) ? <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={safeHttpsUrl(p.logoUrl)} alt="" width={40} height={40}
             style={{ borderRadius: '50%' }} referrerPolicy="no-referrer" loading="lazy" />
           : <TokenIcon sym={p.symbol} size={40} />}
         <span className="grow"><b>{p.name}</b> <span className="muted">({p.symbol})</span><br />
@@ -89,29 +92,30 @@ function PresaleCard({ p }: { p: DemoPresale }) {
       )}
       <div className="row wrap">
         {st === 'ended-ok' && (
-          <button className="btn violet" disabled={busy} onClick={() => run(async () => {
+          <button className="btn violet" disabled={busy} onClick={() => run(`${t('finalize')}: ${p.symbol}`, [[t('raised'), `${fmtRaw(p.raised, 'ETH', 4)} ETH`]], async () => {
             if (deployed) { const h = await finalizePresaleOnchain(p.id); addTx(`${t('finalize')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); }
             else { setDemo(demoFinalizePresale(demo, p.id)); addTx(`${t('finalize')}: ${p.symbol} (${t('demoBadge')})`); toast(t('success'), 'ok'); }
           })}>{t('finalize')}</button>
         )}
         {st === 'finalized' && BigInt(p.myContribution) > 0n && !p.claimed && (
-          <button className="btn primary" disabled={busy} onClick={() => run(async () => {
+          <button className="btn primary" disabled={busy} onClick={() => run(`${t('claim')}: ${p.symbol}`, [[t('myContribution'), `${fmtRaw(p.myContribution, 'ETH', 4)} ETH`]], async () => {
             if (deployed) { const h = await claimPresaleOnchain(p.id); addTx(`${t('claim')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); void refreshOnchain(); }
             else { const r = demoClaimPresale(demo, p.id); setDemo(r.state); toast(`${t('success')}: ${fmtRaw(r.tokens, 'SOUL', 2)} ${p.symbol}`, 'ok'); }
           })}>{t('claim')}</button>
         )}
         {(st === 'ended-fail' || st === 'cancelled') && BigInt(p.myContribution) > 0n && !p.refunded && (
-          <button className="btn danger" disabled={busy} onClick={() => run(async () => {
+          <button className="btn danger" disabled={busy} onClick={() => run(`${t('refund')}: ${p.symbol}`, [[t('refund'), `${fmtRaw(p.myContribution, 'ETH', 4)} ETH`]], async () => {
             if (deployed) { const h = await refundPresaleOnchain(p.id); addTx(`${t('refund')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); void refreshOnchain(); }
             else { const r = demoRefundPresale(demo, p.id); setDemo(r.state); toast(`${t('success')}: ${fmtRaw(r.amount, 'ETH', 4)} ETH`, 'ok'); }
           })}>{t('refund')}</button>
         )}
         {p.mine && st !== 'finalized' && st !== 'cancelled' && !deployed && (
-          <button className="btn sm danger" disabled={busy} onClick={() => run(() => {
+          <button className="btn sm danger" disabled={busy} onClick={() => run(`${t('cancelPresale')}: ${p.symbol}`, [[t('raised'), `${fmtRaw(p.raised, 'ETH', 4)} ETH`]], () => {
             setDemo(demoCancelPresale(demo, p.id)); toast(t('success'), 'ok');
           })}>{t('cancelPresale')}</button>
         )}
       </div>
+      {tx.element}
     </div>
   );
 }
@@ -129,11 +133,13 @@ export function LaunchPage() {
     min: '0.01', max: '2', start: inDays(0), end: inDays(7), liq: '70', lock: '180', desc: '',
   });
   const presales = demo.launch.presales.filter((p) => filter === 'all' || presaleStatus(p) === filter);
-  const run = async (fn: () => Promise<void> | void) => {
-    setBusy(true);
-    try { await fn(); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+  const tx = useTxConfirm();
+  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
+  const run = (title: string, rows: [string, string][], fn: () => Promise<void> | void) => {
+    tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
+      action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
   };
-  const createToken = () => run(async () => {
+  const createToken = () => run(`${t('createToken')}: ${tok.symbol}`, [[t('createToken'), tok.name], [t('creationFee'), `${fmtRaw(demo.launch.creationFeeEth, 'ETH', 3)} ETH`]], async () => {
     const supply = parseAmount(tok.supply, 'SOUL');
     const name = sanitizeText(tok.name, 64);
     const symbol = sanitizeSymbol(tok.symbol).toUpperCase();
@@ -154,7 +160,7 @@ export function LaunchPage() {
       setPre((s) => ({ ...s, symbol: tok.symbol.trim().toUpperCase() }));
     }
   });
-  const createPresale = () => run(async () => {
+  const createPresale = () => run(t('createPresale'), [[t('softCap'), `${pre.soft} ETH`], [t('hardCap'), `${pre.hard} ETH`]], async () => {
     const liqPct = Number(pre.liq); const lockDays = Number(pre.lock);
     if (!Number.isFinite(liqPct) || liqPct < 0 || liqPct > 100
       || !Number.isInteger(lockDays) || lockDays < 0 || lockDays > 3650
@@ -285,6 +291,7 @@ export function LaunchPage() {
         </div>
       )}
       <span hidden>{String(refreshOnchain)}</span>
+      {tx.element}
     </>
   );
 }
@@ -311,9 +318,10 @@ export function RewardsPage() {
       readPoints(address).then((v) => setChainVolume(v.volume)).catch(() => undefined);
     }
   }, [deployed, address]);
-  const run = async (fn: () => Promise<void> | void) => {
-    setBusy(true);
-    try { await fn(); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
+  const run = (title: string, rows: [string, string][], fn: () => Promise<void> | void) => {
+    tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
+      action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
   };
   const [lbCfg] = useState<LeaderboardConfig>(() => {
     try {
@@ -363,7 +371,7 @@ export function RewardsPage() {
           <div style={{ height: 12 }} />
           <button className="btn primary big block" disabled={busy || checkedToday} onClick={() => tx.confirm({
             title: t('dailyCheckin'), rows: [[t('points'), `+${pointsForCycleDay(cycleDayOfStreak(streak + 1), r.schedule)}`]],
-            platformFeeSoul: null, networkFee: deployed ? t('gasPaidInEth') : '~0.0002 Sepolia ETH',
+            platformFeeSoul: null, networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
             action: async () => {
             if (deployed) {
               if (!address) { await connect(); return; }
@@ -392,7 +400,7 @@ export function RewardsPage() {
             <div className="row wrap">
               <input className="input grow" dir="ltr" placeholder="@handle" value={handle}
                 onChange={(e) => setHandle(e.target.value)} aria-label={t('xHandle')} />
-              <button className="btn violet" disabled={busy || !handle.trim()} onClick={() => run(async () => {
+              <button className="btn violet" disabled={busy || !handle.trim()} onClick={() => run(t('socialClaim'), [[t('xHandle'), handle.trim()]], async () => {
                 if (!isPlausibleHandle(handle)) throw new Error('INVALID_HANDLE');
                 const clean = handle.trim().replace(/^@/, '');
                 if (deployed) {
@@ -409,7 +417,7 @@ export function RewardsPage() {
             <div className="row wrap">
               <input className="input grow" dir="ltr" placeholder="LS-XXXX-XXXX-XXXX" maxLength={64} value={code}
                 onChange={(e) => setCode(e.target.value.toUpperCase())} aria-label={t('enterCode')} />
-              <button className="btn primary" disabled={busy || !code.trim()} onClick={() => run(async () => {
+              <button className="btn primary" disabled={busy || !code.trim()} onClick={() => run(t('promoCode'), [[t('promoCode'), code.trim()]], async () => {
                 if (!isPlausiblePromoCode(code)) throw new Error('CODE_INVALID_ATTEMPT');
                 const clean = normalizePromoCode(code);
                 if (deployed) {
@@ -434,6 +442,8 @@ export function RewardsPage() {
           </div>
         </div>
       </div>
+      <div style={{ height: 16 }} />
+      <ReferralCard />
       <div style={{ height: 16 }} />
       <BadgesGallery stats={{
         points: BigInt(Math.max(0, Math.floor(points))),
@@ -481,7 +491,7 @@ export function RewardsPage() {
                 </tr>
               ))}
             </tbody></table></div>
-          {lbShown < 500 && (
+          {lbShown < leaderboard.filter((x) => x.rank <= 500).length && (
             <button className="btn sm" onClick={() => setLbShown(lbShown + 100)}>{t('lbShowMore')}</button>
           )}
           {!deployed && <p className="xs muted">{t('demoDataNote')}</p>}

@@ -26,6 +26,7 @@ export default function Home() {
     ['♜', t.leaderboard, () => go('Rewards', 'leaderboard')],
     ['⬢', t.wallet, () => go('Wallet')],
     ['⬡', t.faucet, () => go('Wallet', 'faucet')],
+    ['♛', app.lang === 'ar' ? 'سك الـNFT' : 'NFT Mint', () => nav.navigate('More', { screen: 'NftMint' })],
     ['◎', t.howToUse, () => nav.navigate('More', { screen: 'Info', params: { section: 'howto', nonce: Date.now() } })],
   ];
   return (

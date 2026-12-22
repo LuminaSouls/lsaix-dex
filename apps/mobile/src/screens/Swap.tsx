@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
-import { ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, Title, TokenIcon, TokenPicker, s } from '../components/ui';
+import { ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, Title, TokenIcon, TokenPicker, s, localizeError } from '../components/ui';
 import { PriceChart, simulatedSeries } from '../components/PriceChart';
 import { findPool } from '../chain/demo';
 import { tokenBySymbol, type TokenSymbol } from '../config/tokens';
@@ -24,6 +24,7 @@ export default function Swap() {
   const [chainFeeSoul, setChainFeeSoul] = useState<bigint>(0n);
   const tx = useTxConfirm();
   const [chainRoute, setChainRoute] = useState<string[]>([]);
+  const [quoting, setQuoting] = useState(false);
   const [deadlineMin, setDeadlineMin] = useState('20');
   const [syncSeries, setSyncSeries] = useState<number[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -38,9 +39,11 @@ export default function Swap() {
   // ETH in demo trades against WETH pools 1:1 for quoting purposes.
   useEffect(() => {
     setApproved(app.demoMode || from === 'ETH');
-    if (app.demoMode || amountIn === 0n) { setChainOut(0n); return; }
+    setChainOut(0n); setChainFeeSoul(0n); setChainRoute([]); setErr(null);
+    if (app.demoMode || amountIn === 0n) { setQuoting(false); return; }
+    setQuoting(true);
     let live = true;
-    onChainQuote(from, to, amountIn).then((q) => { if (live) { setChainOut(q.amountOut); setChainRoute(q.route); setChainFeeSoul(q.feeSoul); } }).catch((e) => { if (live) setErr(e instanceof Error ? e.message : String(e)); });
+    onChainQuote(from, to, amountIn).then((q) => { if (live) { setChainOut(q.amountOut); setChainRoute(q.route); setChainFeeSoul(q.feeSoul); setErr(null); setQuoting(false); } }).catch((e) => { if (live) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); setQuoting(false); } });
     return () => { live = false; };
   }, [app.demoMode, from, to, amountIn]);
   const amountOut = app.demoMode ? (demoQ?.amountOut ?? 0n) : chainOut;
@@ -77,7 +80,7 @@ export default function Swap() {
   const chartSeries = app.demoMode ? simulatedSeries(`${from}/${to}`, midPrice) : syncSeries;
   const locked = app.chainId === 1;
   const insufficient = amountIn > balance;
-  const canSwap = !locked && amountIn > 0n && amountOut > 0n && !insufficient && approved && !needSoulFee;
+  const canSwap = !locked && !quoting && amountIn > 0n && amountOut > 0n && !insufficient && approved && !needSoulFee;
   const executeSwap = () => {
     tx.confirm({
       title: t.confirmSwap,
@@ -86,6 +89,7 @@ export default function Swap() {
         [t.youReceive, `${fmt(amountOut, tokenBySymbol(to).decimals)} ${to}`],
         [t.minReceived, `${fmt(minOut, tokenBySymbol(to).decimals)} ${to}`],
         [t.route, route.join(' → ')],
+        [t.fee, from === 'SOUL' ? 'deducted from input' : to === 'SOUL' ? 'deducted from output (receive is net)' : 'charged additionally in SOUL'],
       ],
       platformFeeSoul: `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeSoul, 18, 6)} SOUL`,
       networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
@@ -156,7 +160,7 @@ export default function Swap() {
                 {[25, 50, 100].map((pct) => (
                   <Pressable key={pct} onPress={() => setAmount(fmt(balance * BigInt(pct) / 100n, tokenBySymbol(from).decimals, tokenBySymbol(from).decimals))}
                     style={({ pressed }) => ({
-                      borderRadius: 999, paddingVertical: 4, paddingHorizontal: 12,
+                      borderRadius: 999, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center',
                       backgroundColor: colors.card2, borderColor: colors.borderSoft, borderWidth: 1,
                       opacity: pressed ? 0.8 : 1,
                     })}>
@@ -209,11 +213,14 @@ export default function Swap() {
             )}
             {!approved && !locked && (
               <GhostButton label={`${t.approve} ${from}`} disabled={amountIn === 0n || busy} onPress={() => {
-                setBusy(true); setErr(null);
                 const addr = tokenBySymbol(from).address;
-                if (!app.account || !addr) { setErr('WALLET_LOCKED_OR_EXTERNAL'); setBusy(false); return; }
-                ensureAllowance(app.account, addr, CONTRACTS.router, amountIn)
-                  .then(() => setApproved(true)).catch((e) => setErr(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
+                if (!app.account || !addr) { setErr('WALLET_LOCKED_OR_EXTERNAL'); return; }
+                tx.confirm({ title: `${t.approve} ${from}`,
+                  rows: [[t.amount, `${fmt(amountIn, tokenBySymbol(from).decimals)} ${from}`]],
+                  platformFeeSoul: null,
+                  networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+                  action: async () => { await ensureAllowance(app.account!, addr, CONTRACTS.router, amountIn); },
+                  after: () => setApproved(true) });
               }} />
             )}
             {needSoulFee && (
@@ -225,7 +232,7 @@ export default function Swap() {
             <GoldButton
               busy={busy}
               disabled={!canSwap}
-              label={locked ? t.mainnetLocked : insufficient ? t.insufficient : amountIn === 0n ? t.enterAmount : t.reviewSwap}
+              label={locked ? t.mainnetLocked : quoting ? t.loading : insufficient ? t.insufficient : amountIn === 0n ? t.enterAmount : t.reviewSwap}
               onPress={executeSwap}
             />
             {app.demoMode && <Sub>{t.demo}</Sub>}

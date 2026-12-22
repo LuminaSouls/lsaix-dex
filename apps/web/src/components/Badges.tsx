@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatUnits, parseUnits, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
+import { useTxConfirm } from './TxConfirm';
 import { DemoBadge, Empty, Progress, TestnetBadge } from './ui';
 import { badgesDeployed, FIRST_DAY_BADGE_IMAGE_LOCAL } from '../config';
 import { fmtDate } from '../lib/format';
@@ -76,12 +77,12 @@ function BadgeImage({ b }: { b: BadgeView }) {
   const local = b.id === 1 && (b.demo || b.imageURI.includes('first-day'));
   const uri = safeBadgeImageUri(b.imageURI);
   const style: React.CSSProperties = {
-    width: '100%', height: 200, objectFit: 'cover', borderRadius: 14, display: 'block',
+    width: '100%', aspectRatio: '1', maxHeight: 320, objectFit: 'contain', borderRadius: 14, display: 'block',
     border: `${b.owned ? 2 : 1}px solid ${b.owned ? 'var(--gold)' : 'var(--border-soft)'}`,
     background: 'var(--bg-2)',
   };
-  if (local) return <img src={FIRST_DAY_BADGE_IMAGE_LOCAL} alt={b.name} style={style} loading="lazy" />;
-  if (uri) return <img src={uri} alt={b.name} style={style} loading="lazy" referrerPolicy="no-referrer" />;
+  if (local) return <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={FIRST_DAY_BADGE_IMAGE_LOCAL} alt={b.name} style={style} loading="lazy" />;
+  if (uri) return <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={uri} alt={b.name} style={style} loading="lazy" referrerPolicy="no-referrer" />;
   return (
     <div style={{ ...style, display: 'grid', placeItems: 'center', textAlign: 'center' }} aria-hidden>
       <div><div style={{ color: 'var(--gold)', fontSize: 56, fontWeight: 900 }}>⬟</div>
@@ -286,6 +287,7 @@ const parseDecimal = (v: string, dec: number): bigint => {
  * writes additionally require the owner wallet (contract enforces it too). */
 export function BadgeAdminManager() {
   const app = useApp();
+  const tx = useTxConfirm();
   const { t, demo, setDemo, deployed, address, isOwner, toast, addTx, lang } = app;
   const [chain, setChain] = useState<BadgeView[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -314,17 +316,22 @@ export function BadgeAdminManager() {
     ? demo.badges.list.map((b) => demoBadgeView(b, demo.badges.owned.includes(b.id), false))
     : (chain ?? []);
 
-  const run = async (fn: () => Promise<void>, okMsg: string, after?: () => void) => {
-    setBusy(true); setErr(null);
-    try {
-      if (deployed && !isOwner) throw new Error('ADMIN_ONLY');
-      await fn();
-      toast(`${okMsg}${!deployed ? ` · ${t('demoBadge')}` : ''}`, 'ok');
-      after?.(); await load();
-    } catch (e) {
-      const text = badgeErrorText(t, e instanceof Error ? e.message : String(e));
-      setErr(text); toast(text, 'err');
-    } finally { setBusy(false); }
+  const run = (fn: () => Promise<void>, okMsg: string, after?: () => void) => {
+    tx.confirm({ title: t('badgesTitle'), rows: [[t('badgesTitle'), okMsg]],
+      platformFeeSoul: null,
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      action: async () => {
+        setBusy(true); setErr(null);
+        try {
+          if (deployed && !isOwner) throw new Error('ADMIN_ONLY');
+          await fn();
+          toast(`${okMsg}${!deployed ? ` · ${t('demoBadge')}` : ''}`, 'ok');
+          after?.(); await load();
+        } catch (e) {
+          const text = badgeErrorText(t, e instanceof Error ? e.message : String(e));
+          setErr(text); throw new Error(text);
+        } finally { setBusy(false); }
+      } });
   };
   const chainWrite = async (label: string, fn: () => Promise<`0x${string}`>) => {
     const hash = await fn();
@@ -373,7 +380,7 @@ export function BadgeAdminManager() {
     const p = confirmParams;
     if (!p) return;
     setConfirmParams(null);
-    await run(async () => {
+    run(async () => {
       if (!deployed) {
         setDemo(editingId ? demoUpdateBadge(demo, editingId, p) : demoCreateBadge(demo, p));
         addTx(`${editingId ? t('badgeSave') : t('badgeCreate')}: ${p.name} (${t('demoBadge')})`);
@@ -451,9 +458,9 @@ export function BadgeAdminManager() {
       </div>
       <p className="small muted">{t('badgeImageNote')} {t('badgeImageUploadNote')}</p>
       {previewUri && (
-        <img src={previewUri} alt={name || t('badges')} referrerPolicy="no-referrer"
+        <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={previewUri} alt={name || t('badges')} referrerPolicy="no-referrer"
           style={{
-            width: '100%', maxWidth: 320, height: 200, objectFit: 'cover', borderRadius: 14,
+            width: '100%', maxWidth: 320, aspectRatio: '1', maxHeight: 320, objectFit: 'contain', borderRadius: 14,
             border: '1px solid var(--gold-dark)', display: 'block', marginBottom: 12,
           }} />
       )}
@@ -559,6 +566,7 @@ export function BadgeAdminManager() {
           </div>
         </div>
       )}
+      {tx.element}
     </div>
   );
 }

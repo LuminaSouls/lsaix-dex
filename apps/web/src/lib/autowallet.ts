@@ -72,3 +72,19 @@ export async function openAutoWallet(sub: string): Promise<PrivateKeyAccount> {
   localStorage.setItem(storageKey(sub), JSON.stringify({ iv: b64(iv), ct: b64(ct) }));
   return privateKeyToAccount(pk);
 }
+
+/**
+ * Export the private key for the signed-in Google account's wallet.
+ * Decrypted in memory only, on explicit user request from Settings
+ * (behind a warning + typed confirmation). The plaintext is never
+ * stored, logged, or transmitted — see docs/SECURITY-AUDIT.md.
+ */
+export async function exportAutoWalletPrivateKey(sub: string): Promise<string> {
+  const raw = localStorage.getItem(storageKey(sub));
+  if (!raw) throw new Error('NO_WALLET');
+  const key = await deviceKey();
+  const { iv, ct } = JSON.parse(raw) as { iv: string; ct: string };
+  const plain = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: unb64(iv) as BufferSource }, key, unb64(ct) as BufferSource);
+  return new TextDecoder().decode(plain);
+}

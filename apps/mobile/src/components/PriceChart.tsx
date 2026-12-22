@@ -47,11 +47,11 @@ export function PriceChart({ title, series, currentLabel, source }: {
     <Card>
       <Row>
         <Text style={s.value}>{t.chart}: {title}</Text>
-        <Text style={{ color: up ? colors.success : colors.danger, fontWeight: '800' }}>
+        {line ? <Text style={{ color: up ? colors.success : colors.danger, fontWeight: '800' }}>
           {up ? '▲' : '▼'} {changePct.toFixed(2)}%
-        </Text>
+        </Text> : null}
       </Row>
-      <Row><Text style={s.label}>{currentLabel}</Text><Text style={s.label}>{min.toPrecision(4)} – {max.toPrecision(4)}</Text></Row>
+      <Row><Text style={s.label}>{currentLabel}</Text>{line ? <Text style={s.label}>{min.toPrecision(4)} – {max.toPrecision(4)}</Text> : null}</Row>
       {line ? (
         <View style={{ alignItems: 'center' }}>
           <Svg width="100%" height={110} viewBox="0 0 320 110" preserveAspectRatio="none">
@@ -59,7 +59,7 @@ export function PriceChart({ title, series, currentLabel, source }: {
             <Polyline points={line} fill="none" stroke={colors.gold} strokeWidth={2.2} />
           </Svg>
         </View>
-      ) : <Sub>{t.loading}</Sub>}
+      ) : <Sub>{t.noTradesYet ?? t.empty ?? 'No trades yet'}</Sub>}
       <Sub>{source === 'demo' ? t.chartDemo : source === 'onchain' ? t.chartOnChain : t.chart}</Sub>
     </Card>
   );

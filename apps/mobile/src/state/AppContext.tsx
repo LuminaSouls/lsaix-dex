@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, I18nManager } from 'react-native';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isAddress, type Address, type LocalAccount } from 'viem';
 import { dict, isLang, type Dict, type Lang } from '../i18n';
@@ -12,7 +12,7 @@ import { isAdminEmail } from '../config/admin';
 import {
   loadDemo, saveDemo, resetDemo, demoSwap, demoAddLiquidity, demoRemoveLiquidity, demoFaucet, demoSend,
   demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints, demoCheckIn, demoSubmitSocial,
-  demoReviewSocial, demoCreateCode, demoDeactivateCode, demoRedeemCode, demoAwardManual, codeHashOf,
+  demoReviewSocial, demoCreateCode, demoDeactivateCode, demoRedeemCode, demoAwardManual, demoClaimReferral, codeHashOf,
   demoCreateToken, demoCreatePresale, demoContribute, demoFinalize, demoClaimPresale,
   demoRefundPresale, demoCancelPresale, demoModAction, demoConfiscate, demoModRecordOf,
   demoRecordInvalidCode, demoCaseOf, demoSubmitAppeal, demoEscrowAdmin,
@@ -45,6 +45,9 @@ export interface PlatformSettings {
   website: string; xUrl: string; discordUrl: string; supportEmail: string;
   features: { trade: boolean; stake: boolean; launch: boolean; checkin: boolean };
   pointsPer10k: number; socialPoints: number;
+  referralReferrerPoints: number; referralInviteePoints: number;
+  nftMintDate: string; nftMintPrice: string; nftOpenSeaUrl: string; nftAnnouncement: string;
+  launchAnnouncement: string; launchMinLiquidityBps: number; launchMaxLockDays: number;
   faucetSoul: number; faucetCooldownHours: number;
 }
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
@@ -53,7 +56,10 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   website: 'https://luminasouls.xyz', xUrl: 'https://x.com/LuminaSoulsNFT',
   discordUrl: '', supportEmail: 'support@luminasouls.xyz',
   features: { trade: true, stake: true, launch: true, checkin: true },
-  pointsPer10k: 10, socialPoints: 50, faucetSoul: 0.01, faucetCooldownHours: 24,
+  pointsPer10k: 10, socialPoints: 50, referralReferrerPoints: 100, referralInviteePoints: 50,
+  nftMintDate: '', nftMintPrice: '', nftOpenSeaUrl: 'https://opensea.io/collection/lumina-souls-283552440/overview',
+  nftAnnouncement: '', launchAnnouncement: '', launchMinLiquidityBps: 5000, launchMaxLockDays: 365,
+  faucetSoul: 0.01, faucetCooldownHours: 24,
 };
 export interface Activity { id: string; kind: string; label: string; at: number; hash?: string; simulated: boolean; status: 'pending' | 'success' | 'failed'; }
 interface Ctx {
@@ -75,6 +81,8 @@ interface Ctx {
   adoptWallet: (meta: WalletMeta, account: LocalAccount, kind: SecretKind) => void;
   removeWallet: () => Promise<void>;
   revealSecret: (pin?: string) => Promise<string>;
+  /** Private key derived on-device from the stored secret; never persisted or sent anywhere. */
+  revealPrivateKey: () => Promise<string>;
   doSwap: (from: TokenSymbol, to: TokenSymbol, amountIn: bigint, minOut: bigint, route?: TokenSymbol[], deadlineMin?: number) => Promise<void>;
   doAdd: (a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint) => Promise<void>;
   doRemove: (a: TokenSymbol, b: TokenSymbol, pct: number) => Promise<void>;
@@ -89,6 +97,8 @@ interface Ctx {
   doCheckIn: () => Promise<void>;
   doSubmitSocial: (handle: string) => Promise<void>;
   doRedeemCode: (code: string) => Promise<void>;
+  doClaimReferral: (referrer: Address) => Promise<void>;
+  doApproveReferral: (rec: import('../chain/referral').ReferralRecord) => Promise<void>;
   /* admin */
   doCreateCode: (code: string, points: number, maxUsers: number, expiryDays: number) => Promise<string>;
   doDeactivateCode: (hash: string) => Promise<void>;
@@ -250,7 +260,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
-    try { I18nManager.allowRTL(true); I18nManager.forceRTL(l === 'ar'); } catch { /* noop */ }
+    // Manual RTL only (Row/drawer flip explicitly): native forceRTL would
+    // double-flip after restart and cancel the manual layout.
     void persistPrefs({ lang: l });
   }, [persistPrefs]);
   const setBiometricEnabled = useCallback((v: boolean) => { setBiometricState(v); void persistPrefs({ biometric: v }); }, [persistPrefs]);
@@ -454,6 +465,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       throw new Error('NO_WALLET');
     },
+    revealPrivateKey: async () => {
+      // Derived in memory only, on explicit user request from Settings
+      // (behind biometric/device lock + warning). Never stored, logged,
+      // or transmitted — see docs/SECURITY-AUDIT.md.
+      let secret = secretRef.current;
+      if (!secret && google.profile) {
+        const w = await provisionGoogleWallet(google.profile.sub);
+        secret = w.secret; secretRef.current = w.secret;
+      }
+      if (!secret) throw new Error('NO_WALLET');
+      if (secretKind === 'privateKey') return secret.startsWith('0x') ? secret : `0x${secret}`;
+      const { mnemonicToAccount } = await import('viem/accounts');
+      const pk = mnemonicToAccount(secret).getHdKey().privateKey;
+      if (!pk) throw new Error('NO_WALLET');
+      return `0x${Array.from(pk).map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+    },
     doSwap: async (from, to, amountIn, minOut, route, deadlineMin) => {
       if (!platformSettings.features.trade) throw new Error('FEATURE_DISABLED');
       requireTrading();
@@ -561,6 +588,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await logActivity('redeem', ok ? 'promo code' : 'invalid promo code attempt', false, hash, ok ? 'success' : 'failed');
         await refresh(); void refreshModeration();
         if (!ok) throw new Error('CODE_INVALID_ATTEMPT');
+      }
+    },
+    doClaimReferral: async (referrer) => {
+      const me = stateRef.current.address;
+      if (me && referrer.toLowerCase() === me.toLowerCase()) throw new Error('REFERRAL_SELF');
+      if (demoMode) await demoAction('referral', referrer.slice(0, 10), (s) => demoClaimReferral(s, me ?? '', referrer).state);
+      else { requireTrading(); await runTx('referral', referrer.slice(0, 10), async () => R.claimReferralOnChain(requireAccount(), referrer)); }
+    },
+    doApproveReferral: async (rec) => {
+      requireAdmin();
+      if (demoMode) await logActivity('referralApprove', rec.invitee.slice(0, 10), true);
+      else {
+        requireTrading();
+        await runTx('referralApprove', rec.invitee.slice(0, 10), async () =>
+          R.approveReferralOnChain(requireAccount(), rec, platformSettings.referralReferrerPoints, platformSettings.referralInviteePoints));
       }
     },
     /* admin */

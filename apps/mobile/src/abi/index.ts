@@ -100,9 +100,7 @@ export const pointsAbi = [
   fn('codeHashes', 'view', [], [{ name: '', type: 'bytes32[]' }]),
   fn('totalCodesCreated', 'view', [], [u256('')]),
   fn('totalCodeRedemptions', 'view', [], [u256('')]),
-  // Manual award is required by the Admin spec but was not in the published
-  // interface; coded to the conventional name — verify against deployed ABI.
-  fn('awardPoints', 'nonpayable', [addr('user'), u256('amount')]),
+  fn('awardPoints', 'nonpayable', [addr('user'), u256('amount'), { name: 'reason', type: 'string' }]),
   { type: 'event', name: 'PointsAwarded', inputs: [{ name: 'user', type: 'address', indexed: true }, { name: 'amount', type: 'uint256', indexed: false }, { name: 'reason', type: 'string', indexed: false }] },
   { type: 'event', name: 'TradeReported', inputs: [{ name: 'user', type: 'address', indexed: true }, { name: 'volume', type: 'uint256', indexed: false }] },
   { type: 'event', name: 'SocialClaimSubmitted', inputs: [{ name: 'user', type: 'address', indexed: true }, { name: 'handle', type: 'string', indexed: false }] },

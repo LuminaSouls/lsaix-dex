@@ -3,7 +3,8 @@ export const fmt = (v: bigint, decimals: number, max = 6): string => {
   const s = formatUnits(v, decimals);
   const [a, b = ''] = s.split('.');
   const frac = b.slice(0, max).replace(/0+$/, '');
-  return frac ? `${a}.${frac}` : (a ?? '0');
+  const grouped = (a ?? '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return frac ? `${grouped}.${frac}` : grouped;
 };
 /** Strict amount parsing: plain decimal only (no sign, no scientific
  *  notation, no thousands separators), bounded length, and fractional

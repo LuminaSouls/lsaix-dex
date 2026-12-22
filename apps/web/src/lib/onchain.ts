@@ -2,7 +2,8 @@
  *  Reads via viem public client; writes via the injected wallet after
  *  requireTradingWallet() asserts Sepolia (mainnet hard-locked). */
 import { keccak256, toBytes, type Address, type Hash } from 'viem';
-import { CONTRACTS, ZERO, tokenBySymbol, type TokenSymbol } from '../config';
+import { CONTRACTS, DEPLOYMENT_BLOCK, ZERO, tokenBySymbol, type TokenSymbol } from '../config';
+import { referralReason, type ReferralRecord } from './referral';
 import {
   erc20Abi, factoryAbi, pairAbi, routerAbi, faucetAbi, pointsAbi,
   stakingAbi, checkinAbi, tokenFactoryAbi, launchpadAbi,
@@ -309,4 +310,70 @@ export async function readLeaderboard(): Promise<{ address: string; points: numb
   }
   return [...totals.entries()].map(([address, points]) => ({ address, points: Number(points) }))
     .sort((a, b) => b.points - a.points).slice(0, 500);
+}
+
+
+/* ---------------- referrals (no new contract) ---------------- */
+type RawLog = { topics: string[]; data: string; transactionHash: Hash; blockNumber: bigint };
+async function logsChunked(address: Address, topic: string): Promise<RawLog[]> {
+  const latest = await publicClient.getBlockNumber(); const out: RawLog[] = [];
+  for (let start = DEPLOYMENT_BLOCK; start <= latest; start += 5000n) {
+    const end = start + 4999n > latest ? latest : start + 4999n;
+    const logs = await publicClient.getLogs({ address, fromBlock: start, toBlock: end, topics: [topic] } as never) as unknown as RawLog[];
+    out.push(...logs);
+  }
+  return out;
+}
+const word = (data: string, i: number): bigint => BigInt(`0x${data.slice(2 + i * 64, 2 + (i + 1) * 64) || '0'}`);
+function decodeReason(data: string): string {
+  try {
+    const off = Number(word(data, 1)); const len = Number(BigInt(`0x${data.slice(2 + off * 2, 2 + off * 2 + 64) || '0'}`));
+    const hex = data.slice(2 + off * 2 + 64, 2 + off * 2 + 64 + len * 2);
+    return new TextDecoder().decode(Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16)));
+  } catch { return ''; }
+}
+export async function readReferrals(): Promise<ReferralRecord[]> {
+  if (CONTRACTS.soul === ZERO) return [];
+  const [transfers, awards] = await Promise.all([
+    logsChunked(CONTRACTS.soul, keccak256(toBytes('Transfer(address,address,uint256)'))),
+    CONTRACTS.points === ZERO ? Promise.resolve([] as RawLog[])
+      : logsChunked(CONTRACTS.points, keccak256(toBytes('PointsAwarded(address,uint256,string)'))),
+  ]);
+  const awardMap = new Map<string, number>();
+  for (const l of awards) {
+    const reason = decodeReason(l.data);
+    if (reason.startsWith('referral:'))
+      awardMap.set(`0x${(l.topics[1] ?? '').slice(-40)}:${reason}`.toLowerCase(), Number(word(l.data, 0)));
+  }
+  const seen = new Set<string>(); const out: ReferralRecord[] = [];
+  for (const l of transfers) {
+    if (word(l.data, 0) !== 0n) continue;
+    const invitee = `0x${(l.topics[1] ?? '').slice(-40)}`.toLowerCase();
+    const referrer = `0x${(l.topics[2] ?? '').slice(-40)}`.toLowerCase();
+    if (invitee.length !== 42 || referrer.length !== 42 || invitee === referrer || seen.has(invitee)) continue;
+    seen.add(invitee);
+    const rp = awardMap.get(`${referrer}:${referralReason(invitee, 'referrer')}`) ?? 0;
+    const ip = awardMap.get(`${invitee}:${referralReason(invitee, 'invitee')}`) ?? 0;
+    out.push({ invitee, referrer, blockNumber: l.blockNumber.toString(), hash: l.transactionHash,
+      status: rp > 0 && ip > 0 ? 'approved' : 'pending', referrerPoints: rp, inviteePoints: ip });
+  }
+  return out.reverse();
+}
+export async function claimReferralOnchain(referrer: Address): Promise<Hash> {
+  const account = await requireTradingWallet();
+  if (referrer.toLowerCase() === account.toLowerCase()) throw new Error('REFERRAL_SELF');
+  const existing = await readReferrals().catch(() => [] as ReferralRecord[]);
+  if (existing.some((r) => r.invitee === account.toLowerCase())) throw new Error('REFERRAL_ALREADY');
+  return write(CONTRACTS.soul, erc20Abi as never, 'transfer', [referrer, 0n]);
+}
+export const awardPointsOnchain = (user: Address, amount: number, reason = 'manual') =>
+  write(CONTRACTS.points, pointsAbi as never, 'awardPoints', [user, BigInt(amount), reason]);
+export async function approveReferralOnchain(rec: ReferralRecord, referrerPoints: number, inviteePoints: number): Promise<Hash> {
+  let hash: Hash | null = null;
+  if (rec.referrerPoints <= 0 && referrerPoints > 0)
+    hash = await awardPointsOnchain(rec.referrer as Address, referrerPoints, referralReason(rec.invitee, 'referrer'));
+  if (rec.inviteePoints <= 0 && inviteePoints > 0)
+    hash = await awardPointsOnchain(rec.invitee as Address, inviteePoints, referralReason(rec.invitee, 'invitee'));
+  if (!hash) throw new Error('REFERRAL_ALREADY');
+  return hash;
 }

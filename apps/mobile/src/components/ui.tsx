@@ -60,7 +60,12 @@ export function GhostButton({ label, onPress, disabled, grow }: { label: string;
 }
 export function Field(props: React.ComponentProps<typeof TextInput>) {
   const { rtl } = useApp();
-  return <TextInput placeholderTextColor={colors.muted} {...props} style={[s.input, { textAlign: rtl ? 'right' : 'left' }, props.style]} />;
+  const ltrField = !!props.keyboardType && props.keyboardType !== 'default'
+    || props.autoCapitalize === 'none' || props.autoCapitalize === 'characters';
+  return <TextInput placeholderTextColor={colors.muted} {...props}
+    style={[s.input, ltrField
+      ? { textAlign: 'left', writingDirection: 'ltr' }
+      : { textAlign: rtl ? 'right' : 'left' }, props.style]} />;
 }
 export function DemoBanner() {
   const { t, demoMode } = useApp();
@@ -170,20 +175,21 @@ export function TokenPicker({ value, onChange, exclude }: { value: TokenSymbol; 
           <Pressable style={s.sheet} onPress={() => undefined}>
             <Title>{t.selectToken}</Title>
             <Field value={query} onChangeText={setQuery} placeholder={t.searchToken} autoCapitalize="none" autoCorrect={false} />
-            <ScrollView style={{ maxHeight: 380 }}>
+            <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
+            {visibleTokens.length === 0 && <Sub>{t.noTokensFound}</Sub>}
             {visibleTokens.map((tok) => (
               <Pressable key={tok.symbol} style={s.tokenRow} onPress={() => { onChange(tok.symbol); setOpen(false); }}>
                 <TokenBadge symbol={tok.symbol} />
-                <View style={{ flex: 1 }}>
-                  <Text style={s.tokenName}>{tok.name}{tok.custom ? ` · ${t.customToken}` : ` · ${t.testToken}`}</Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.tokenName} numberOfLines={1}>{tok.name}{tok.custom ? ` · ${t.customToken}` : ` · ${t.testToken}`}</Text>
                   <Text style={s.sub}>{t.balance}: {fmt(balances[tok.symbol] ?? 0n, tok.decimals, 4)}</Text>
                 </View>
-                <Pressable onPress={() => toggleFav(tok.symbol)} style={{ padding: 6 }}>
+                <Pressable onPress={() => toggleFav(tok.symbol)} style={{ padding: 10, minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
                   <Text style={{ color: favs.includes(tok.symbol) ? colors.gold : colors.muted, fontSize: 18 }}>{favs.includes(tok.symbol) ? '★' : '☆'}</Text>
                 </Pressable>
                 {tok.custom && (
-                  <Pressable onPress={() => void app.removeCustomToken(tok.symbol)} style={{ padding: 6 }}>
-                    <Text style={{ color: colors.danger, fontWeight: '800' }}>✕ {t.removeToken}</Text>
+                  <Pressable onPress={() => void app.removeCustomToken(tok.symbol)} style={{ padding: 10, minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ color: colors.danger, fontWeight: '800', fontSize: 18 }}>✕</Text>
                   </Pressable>
                 )}
               </Pressable>
@@ -196,7 +202,7 @@ export function TokenPicker({ value, onChange, exclude }: { value: TokenSymbol; 
               setImporting(true); setImportErr(null);
               app.importCustomToken(importAddr.trim() as Address)
                 .then((tok) => { onChange(tok.symbol); setImportAddr(''); setOpen(false); })
-                .catch((e) => setImportErr(e instanceof Error ? e.message : String(e)))
+                .catch((e) => setImportErr(localizeError(t, e instanceof Error ? e.message : String(e))))
                 .finally(() => setImporting(false));
             }} />
           </Pressable>
@@ -231,13 +237,13 @@ export const s = StyleSheet.create({
   langRowActive: { backgroundColor: 'rgba(245,196,81,0.14)', borderColor: colors.goldDark },
   chev: { color: colors.gold, fontSize: 18 },
   overlay: { flex: 1, backgroundColor: 'rgba(10,4,24,0.7)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: colors.bg2, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, gap: 10, borderColor: colors.border, borderWidth: 1, width: '100%', maxWidth: 520, alignSelf: 'center' },
+  sheet: { backgroundColor: colors.bg2, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, gap: 10, maxHeight: '92%', borderColor: colors.border, borderWidth: 1, width: '100%', maxWidth: 520, alignSelf: 'center' },
   tokenRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
   tokenName: { color: colors.text, fontWeight: '700', flexShrink: 1 },
   testnet: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#2a1a05', borderColor: colors.gold, borderWidth: 1, borderRadius: 12, padding: 8 },
   testnetText: { color: colors.gold, fontWeight: '800', fontSize: 12, lineHeight: 17, flex: 1 },
   label: { color: colors.muted, fontSize: 13, flexShrink: 1 },
-  value: { color: colors.text, fontSize: 15, fontWeight: '700', flexShrink: 1, writingDirection: 'ltr' },
+  value: { color: colors.text, fontSize: 15, fontWeight: '700', flexShrink: 1, minWidth: 0 },
   bigAmount: { color: colors.text, fontSize: 26, fontWeight: '800' },
 });
 
@@ -251,9 +257,17 @@ export function localizeError(t: Dict, msg: string): string {
     CODE_FULL: t.codeFull, CODE_ALREADY: t.codeAlready, FAUCET_ABUSE: t.faucetAbuse,
     COOLDOWN: t.faucetWait, NEED_SOUL_FEE: t.needSoulFee, NO_SEPOLIA_ETH: t.needSepoliaEth, BANNED: t.bannedTitle, INVALID_AMOUNT: t.invalidAmount,
     INVALID_LOGO_URL: t.invalidLogo, ADMIN_ONLY: t.adminLocked,
+    REFERRAL_INVALID: t.referralInvalid ?? 'Invalid referral code',
+    REFERRAL_SELF: t.referralSelf ?? 'You cannot refer yourself',
+    REFERRAL_ALREADY: t.referralAlready ?? 'Referral already registered',
   };
   if (msg.includes('InsufficientSoulForFee')) return t.needSoulFee;
-  return map[msg] ?? msg;
+  if (map[msg]) return map[msg];
+  if (/insufficient funds|exceeds balance/i.test(msg)) return t.insufficient;
+  if (/user rejected|denied/i.test(msg)) return t.txRejected ?? t.error;
+  if (/network|fetch|timeout|RPC/i.test(msg)) return t.networkError ?? t.error;
+  // Never dump raw RPC/viem payloads into the UI.
+  return msg.length > 140 || msg.includes('{') || msg.includes('0x') ? t.error : msg;
 }
 export function WarnedBanner() {
   const app = useApp(); const { t } = app;
@@ -280,6 +294,7 @@ export function BannedScreen() {
   const [text, setText] = useState(''); const [evidence, setEvidence] = useState('');
   const [contact, setContact] = useState(''); const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   if (!rec || rec.status !== 2) return null;
   const soul = c ? (typeof c.soul === 'bigint' ? c.soul : BigInt(c.soul)) : 0n;
   const eth = c ? (typeof c.eth === 'bigint' ? c.eth : BigInt(c.eth)) : 0n;
@@ -315,13 +330,26 @@ export function BannedScreen() {
             <Field value={contact} onChangeText={setContact} placeholder={t.appealContact}
               autoCapitalize="none" maxLength={120} />
             <ErrorText text={msg} />
-            <GoldButton label={t.appealSubmit} busy={busy} disabled={!text.trim()} onPress={() => {
-              setBusy(true); setMsg(null);
-              app.doSubmitAppeal(c.id, text, evidence.trim(), contact.trim())
-                .then(() => setMsg(t.appealSent))
-                .catch((e) => setMsg(localizeError(t, e instanceof Error ? e.message : String(e))))
-                .finally(() => setBusy(false));
-            }} />
+            {!confirming ? (
+              <GoldButton label={t.appealSubmit} disabled={!text.trim()}
+                onPress={() => setConfirming(true)} />
+            ) : (
+              <View style={{ gap: 8 }}>
+                <Title>{t.appealTitle}</Title>
+                <Row><Text style={s.label}>{t.txFrom}</Text><Text style={s.value}>{app.address ?? '—'}</Text></Row>
+                <Row><Text style={s.label}>{t.caseId}</Text><Text style={s.value}>#{c.id}</Text></Row>
+                <Row><Text style={s.label}>{t.faucetEstFee}</Text>
+                  <Text style={s.value}>{app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Text></Row>
+                <GoldButton label={t.confirm} busy={busy} onPress={() => {
+                  setBusy(true); setMsg(null);
+                  app.doSubmitAppeal(c.id, text, evidence.trim(), contact.trim())
+                    .then(() => { setMsg(t.appealSent); setConfirming(false); })
+                    .catch((e) => setMsg(localizeError(t, e instanceof Error ? e.message : String(e))))
+                    .finally(() => setBusy(false));
+                }} />
+                <GhostButton label={t.reject} disabled={busy} onPress={() => setConfirming(false)} />
+              </View>
+            )}
           </Card>
         )}
         <Card>
@@ -329,10 +357,18 @@ export function BannedScreen() {
           <GhostButton label={t.appealX} onPress={() => void Linking.openURL(OFFICIAL_LINKS.x)} />
           <GhostButton label={t.appealDiscord} onPress={() => void Linking.openURL(OFFICIAL_LINKS.discord)} />
           <GhostButton label={t.website} onPress={() => void Linking.openURL(OFFICIAL_LINKS.website)} />
-          {app.demoMode && app.address && (
+          {app.demoMode && app.address && (<>
             <GhostButton label={t.demoUnbanSelf}
-              onPress={() => void app.doModAction('unban', app.address!, 'demo self-test')} />
-          )}
+              onPress={() => setConfirming(true)} />
+            {confirming && !c && (
+              <GoldButton label={t.confirm} busy={busy} onPress={() => {
+                setBusy(true);
+                app.doModAction('unban', app.address!, 'demo self-test')
+                  .catch((e) => setMsg(localizeError(t, e instanceof Error ? e.message : String(e))))
+                  .finally(() => { setBusy(false); setConfirming(false); });
+              }} />
+            )}
+          </>)}
         </Card>
       </ScrollView>
     </Screen>

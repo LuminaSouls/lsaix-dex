@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
-import { ErrorText, LanguagePicker, Screen, localizeError } from '../components/ui';
+import { ErrorText, Field, LanguagePicker, Screen, localizeError } from '../components/ui';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PENDING_REF_KEY } from '../components/Referral';
 import { TermsCheckbox } from '../components/Legal';
 import { colors, glow, radius } from '../theme';
+
+const logoImg = require('../../assets/logo.webp');
 
 /**
  * Google-only sign-in. One screen, one button: after Google succeeds a
@@ -15,6 +19,7 @@ export default function Onboarding() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [agreed, setAgreed] = useState(false);
+  const [refCode, setRefCode] = useState('');
   const preparing = !!app.googleProfile && !app.unlocked;
   const signIn = async () => {
     setBusy(true); setErr(null);
@@ -32,7 +37,8 @@ export default function Onboarding() {
         paddingHorizontal: 22, paddingVertical: 28,
       }}>
         <View style={{ alignItems: 'center', gap: 8 }}>
-          <Text style={{ color: colors.gold, fontSize: 52, lineHeight: 58 }}>♛</Text>
+          <Image source={logoImg} accessibilityLabel="LuminaSouls DEX"
+            style={{ width: 96, height: 96, borderRadius: 48, borderWidth: 2, borderColor: colors.gold }} />
           <Text style={{
             color: colors.text, fontSize: 34, fontWeight: '900',
             textAlign: 'center', letterSpacing: 0.3,
@@ -75,6 +81,9 @@ export default function Onboarding() {
               <Text style={{ color: colors.muted }}>{t.googlePreparingWallet}</Text>
             </View>
           ) : (<>
+            <Field value={refCode} maxLength={80} autoCapitalize="characters" autoCorrect={false}
+              placeholder={app.lang === 'ar' ? 'كود دعوة صديق (اختياري)' : 'Friend invite code (optional)'}
+              onChangeText={(v) => { const c = v.toUpperCase(); setRefCode(c); void AsyncStorage.setItem(PENDING_REF_KEY, c); }} />
             <TermsCheckbox agreed={agreed} setAgreed={setAgreed} />
             <Pressable
               onPress={() => void signIn()}

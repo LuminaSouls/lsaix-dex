@@ -42,13 +42,23 @@ export const ErrorBox = ({ text, onRetry }: { text: string; onRetry?: () => void
 /** Balance for a symbol: on-chain when deployed+connected, else demo ledger. */
 export function useBalance(sym: TokenSymbol): bigint {
   const { demo, deployed, onchainBalances } = useApp();
-  if (deployed && onchainBalances && onchainBalances[sym] !== undefined) return onchainBalances[sym]!;
+  if (deployed) return onchainBalances?.[sym] ?? 0n; // never demo balances live
   return BigInt(demo.balances[sym] ?? '0');
+}
+export function SafeImg({ src, alt, style, className }: {
+  src?: string; alt: string; style?: React.CSSProperties; className?: string;
+}) {
+  const [bad, setBad] = useState(false);
+  if (!src || bad) return (
+    <span className={className} style={{ display: 'grid', placeItems: 'center', background: 'var(--card-3)',
+      color: 'var(--gold)', fontWeight: 900, ...style }} aria-label={alt}>✦</span>);
+  return <img src={src} alt={alt} className={className} style={{ objectFit: 'cover', ...style }}
+    loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} />;
 }
 export function TokenPicker({ open, onClose, onPick, exclude }: {
   open: boolean; onClose: () => void; onPick: (s: TokenSymbol) => void; exclude?: TokenSymbol;
 }) {
-  const { t, favorites, toggleFavorite, demo } = useApp();
+  const { t, favorites, toggleFavorite, demo, deployed, onchainBalances } = useApp();
   const [q, setQ] = useState('');
   const list = useMemo(() => {
     const extra = demo.launch.tokens
@@ -77,7 +87,7 @@ export function TokenPicker({ open, onClose, onPick, exclude }: {
                 <span className="grow">
                   <b>{tok.symbol}</b><br /><span className="small muted">{tok.name}</span>
                 </span>
-                <span className="num small muted">{fmtRaw(demo.balances[tok.symbol] ?? '0', tok.symbol, 4)}</span>
+                <span className="num small muted">{deployed ? fmtRaw(onchainBalances?.[tok.symbol] ?? 0n, tok.symbol, 4) : fmtRaw(demo.balances[tok.symbol] ?? '0', tok.symbol, 4)}</span>
               </button>
               <button className={`fav-btn${favorites.includes(tok.symbol) ? ' on' : ''}`}
                 aria-label={`${t('favorites')} ${tok.symbol}`} onClick={() => toggleFavorite(tok.symbol)}>★</button>

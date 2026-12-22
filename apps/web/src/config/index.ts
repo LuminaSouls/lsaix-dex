@@ -118,6 +118,7 @@ export const OFFICIAL_LINKS = {
   x: 'https://x.com/LuminaSoulsNFT',
   discord: 'https://discord.gg/6QXdVPdpK6',
   github: 'https://github.com/LuminaSouls',
+  opensea: 'https://opensea.io/collection/lumina-souls-283552440/overview',
 } as const;
 
 /* ---------------- Tokens ---------------- */
@@ -167,8 +168,9 @@ export const SEPOLIA_FAUCETS: { name: string; url: string }[] = [
 /** Trading fee: 2.5% default to the project wallet, admin-capped at 5%. */
 export const DEFAULT_FEE_BPS = 250;
 export const MAX_FEE_BPS = 500;
-export const PROMO_IMAGE = 'luminasouls-dex-sepolia-testnet.webp';
-export const LOGO_IMAGE = 'logo.webp';
-export const PREVIEW_IMAGE = 'app-preview.webp';
-/** Local copy of seeded badge #1 art (First Day) for demo / image fallback. */
-export const FIRST_DAY_BADGE_IMAGE_LOCAL = 'badge-first-day.webp';
+/* Brand/UI images are embedded data URIs (see ../assets/images) so they
+ * render on static hosts even when binary asset files are not uploaded. */
+export {
+  LOGO_IMAGE, PROMO_IMAGE, PREVIEW_IMAGE, FIRST_DAY_BADGE_IMAGE_LOCAL,
+  NFT_SEASON0_IMAGE, NFT_SOUL_IMAGE, NFT_FIRST_DAY_IMAGE,
+} from '../assets/images';

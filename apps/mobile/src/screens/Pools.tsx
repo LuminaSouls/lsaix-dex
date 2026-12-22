@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, TokenBadge, TokenIcon, TokenPicker, s } from '../components/ui';
+import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, TokenBadge, TokenIcon, TokenPicker, s, localizeError } from '../components/ui';
 import { PriceChart, simulatedSeries } from '../components/PriceChart';
 import { fetchRecentTrades, fetchSyncPrices } from '../chain/client';
 import { demoValueTusdc } from '../chain/demo';
@@ -41,7 +41,7 @@ export default function Pools() {
   const run = (fn: () => Promise<void>, after?: () => void) => {
     setBusy(true); setErr(null);
     fn().then(() => { Alert.alert(t.success, app.demoMode ? t.simulated : t.txSent); after?.(); })
-      .catch((e) => setErr(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
+      .catch((e) => setErr(localizeError(t, e instanceof Error ? e.message : String(e)))).finally(() => setBusy(false));
   };
   // Rough USD TVL using tUSDC as numeraire where possible (display only).
   const tvlNum = (p: PoolView): number => {

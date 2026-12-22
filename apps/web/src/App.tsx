@@ -10,6 +10,7 @@ import { PoolsPage, StakePage } from './pages/PoolsStake';
 import { LaunchPage, RewardsPage } from './pages/LaunchRewards';
 import { AboutPage, AdminPage, SettingsPage, WalletPage } from './pages/Misc';
 import { InfoPage } from './pages/Info';
+import { NftMintPage } from './pages/NftMint';
 import { Drawer, HamburgerButton } from './components/Drawer';
 
 const NAV: { route: Route; key: MsgKey; icon: string; tab?: boolean; primary?: boolean }[] = [
@@ -78,7 +79,7 @@ function Shell() {
       </header>
       <WarnedBanner />
       <main className="main">
-        {banned && route !== 'about' && route !== 'info' ? <BannedPage /> : <>
+        {banned && route !== 'about' && route !== 'info' && route !== 'nft' ? <BannedPage /> : <>
         {route === 'home' && <HomePage />}
         {route === 'trade' && <TradePage />}
         {route === 'pools' && <PoolsPage />}
@@ -90,6 +91,7 @@ function Shell() {
         {route === 'admin' && <AdminPage />}
         {route === 'settings' && <SettingsPage />}
         {route === 'info' && <InfoPage />}
+        {route === 'nft' && <NftMintPage />}
         </>}
       </main>
       <footer className="footer">

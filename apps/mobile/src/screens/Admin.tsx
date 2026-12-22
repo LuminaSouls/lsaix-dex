@@ -14,7 +14,7 @@ import { publicClient } from '../chain/client';
 import * as Crypto from 'expo-crypto';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
+import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtDate, parseAmount, shortAddr } from '../utils/format';
 import { codeHashOf, demoTotalStaked, STAKE_TIERS } from '../chain/demo';
@@ -22,6 +22,8 @@ import { fetchAdminStats, fetchPendingSocial, fetchCodeOnChain, type AdminStats 
 import { fetchLaunchStats, type LaunchStats } from '../chain/launch';
 import { tokenBySymbol } from '../config/tokens';
 import { BadgeAdminManager } from '../components/Badges';
+import { ReferralAdmin } from '../components/Referral';
+import { useTxConfirm } from '../components/TxConfirm';
 
 interface LocalCode { hash: string; code: string; points: number; maxUsers: number; expiryDays: number; createdAt: number; }
 const CODES_KEY = 'lsaix.adminCodes.v1';
@@ -33,6 +35,7 @@ async function generateCode(): Promise<string> {
 }
 export default function Admin() {
   const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [launchStats, setLaunchStats] = useState<LaunchStats | null>(null);
@@ -79,7 +82,7 @@ export default function Admin() {
         fetchAdminStats(), fetchLaunchStats().catch(() => null), fetchPendingSocial(),
       ]);
       setStats(st); setLaunchStats(ls); setPending(pend);
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); }
     finally { setLoadingStats(false); }
   }, [app.demoMode]);
   useEffect(() => { void load(); }, [load]);
@@ -122,10 +125,18 @@ export default function Admin() {
       </ScrollView></Screen>
     );
   }
-  const run = (fn: () => Promise<void>, after?: () => void) => {
+  // Every admin transaction goes through the wallet-style confirm sheet.
+  const run = (fn: () => Promise<void>, after?: () => void, title?: string, rows?: [string, string][]) => {
+    tx.confirm({ title: title ?? t.adminTitle, rows: rows ?? [[t.adminTitle, title ?? t.confirm]],
+      platformFeeSoul: null,
+      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } },
+      after: () => { after?.(); void load(); } });
+  };
+  const runLocal = (fn: () => Promise<void>) => {
     setBusy(true); setErr(null);
-    fn().then(() => { Alert.alert(t.success, app.demoMode ? t.simulated : t.txSent); after?.(); void load(); })
-      .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+    fn().then(() => Alert.alert(t.success, t.txSent))
+      .catch((e) => setErr(localizeError(t, e instanceof Error ? e.message : String(e))))
       .finally(() => setBusy(false));
   };
   const demo = app.demo;
@@ -208,8 +219,8 @@ export default function Admin() {
             {statRow(t.launchFeesStat, fmt(launchStats.totalFees, 18, 4))}
           </> : <Sub>{t.loading}</Sub>}
           <Row>
-            <GhostButton label={`${t.pauseLaunchpad}`} disabled={locked || busy} onPress={() => run(() => app.doPauseLaunchpad(true))} />
-            <GhostButton label={t.unpause} disabled={locked || busy} onPress={() => run(() => app.doPauseLaunchpad(false))} />
+            <GhostButton grow label={`${t.pauseLaunchpad}`} disabled={locked || busy} onPress={() => run(() => app.doPauseLaunchpad(true))} />
+            <GhostButton grow label={t.unpause} disabled={locked || busy} onPress={() => run(() => app.doPauseLaunchpad(false))} />
           </Row>
           <Text style={s.label}>{t.setProjectFee}</Text>
           <Row><Field value={projFee} onChangeText={setProjFee} keyboardType="number-pad" style={{ flex: 1 }} />
@@ -229,7 +240,7 @@ export default function Admin() {
           <Text style={s.label}>{t.feeBpsTitle} · {t.currentFee}: {(app.feeBps / 100).toFixed(2)}%</Text>
           <Row><Field value={feeBpsInput} onChangeText={setFeeBpsInput} keyboardType="number-pad" style={{ flex: 1 }} />
             <GhostButton label={t.setFeeBps} disabled={locked || busy || (parseInt(feeBpsInput, 10) || 0) > 500}
-              onPress={() => run(() => app.doSetFeeBps(parseInt(feeBpsInput, 10) || 0))} /></Row>
+              onPress={() => run(() => app.doSetFeeBps(parseInt(feeBpsInput, 10) || 0), undefined, t.feeToTitle, [[t.platformFeeSoul, `${((parseInt(feeBpsInput, 10) || 0) / 100).toFixed(2)}%`]])} /></Row>
           {(parseInt(feeBpsInput, 10) || 0) > 500 && <ErrorText text="max 500 bps (5%)" />}
         </Card>
 
@@ -237,8 +248,8 @@ export default function Admin() {
           <Title>{t.faucetAdmin}</Title>
           <Row><Text style={s.label}>{faucetPaused === null || faucetPaused === undefined ? '—' : faucetPaused ? t.pausedState : t.runningState}</Text>
             <Row>
-              <GhostButton label={t.pause} disabled={locked || busy} onPress={() => run(() => app.doFaucetPause(true))} />
-              <GhostButton label={t.unpause} disabled={locked || busy} onPress={() => run(() => app.doFaucetPause(false))} />
+              <GhostButton grow label={t.pause} disabled={locked || busy} onPress={() => run(() => app.doFaucetPause(true))} />
+              <GhostButton grow label={t.unpause} disabled={locked || busy} onPress={() => run(() => app.doFaucetPause(false))} />
             </Row></Row>
           <Text style={s.label}>SOUL / tUSDC / cooldown (h)</Text>
           <Row>
@@ -252,7 +263,7 @@ export default function Admin() {
           <Sub>{t.currentFeeTo}: {app.demoMode ? (demo?.rewards.feeTo || '—') : (stats?.feeTo || '—')}</Sub>
           <Field value={feeTo} onChangeText={setFeeTo} placeholder="0x…" autoCapitalize="none" />
           <GoldButton busy={busy} disabled={locked || !isAddress(feeTo.trim())} label={t.setFeeTo}
-            onPress={() => run(() => app.doSetFeeTo(feeTo.trim() as Address), () => setFeeTo(''))} />
+            onPress={() => run(() => app.doSetFeeTo(feeTo.trim() as Address), () => setFeeTo(''), t.setFeeTo, [[t.address, feeTo.trim()]])} />
         </Card>
 
         <Card>
@@ -312,8 +323,8 @@ export default function Admin() {
             <View key={p.user} style={{ gap: 6 }}>
               <Text style={s.value}>{shortAddr(p.user)}{p.handle ? ` · @${p.handle.replace(/^@/, '')}` : ''}</Text>
               <Row>
-                <GhostButton label={t.approveClaim} disabled={locked || busy} onPress={() => run(() => app.doReviewSocial(p.user, true))} />
-                <GhostButton label={t.rejectClaim} disabled={locked || busy} onPress={() => run(() => app.doReviewSocial(p.user, false))} />
+                <GhostButton grow label={t.approveClaim} disabled={locked || busy} onPress={() => run(() => app.doReviewSocial(p.user, true))} />
+                <GhostButton grow label={t.rejectClaim} disabled={locked || busy} onPress={() => run(() => app.doReviewSocial(p.user, false))} />
               </Row>
             </View>
           ))}
@@ -324,7 +335,7 @@ export default function Admin() {
           <Field value={awardAddr} onChangeText={setAwardAddr} placeholder={t.awardAddress} autoCapitalize="none" />
           <Field value={awardAmt} onChangeText={setAwardAmt} placeholder={t.awardAmount} keyboardType="number-pad" />
           <GoldButton busy={busy} disabled={locked || !isAddress(awardAddr.trim())} label={t.awardBtn}
-            onPress={() => run(() => app.doAwardPoints(awardAddr.trim() as Address, parseInt(awardAmt, 10) || 0))} />
+            onPress={() => run(() => app.doAwardPoints(awardAddr.trim() as Address, parseInt(awardAmt, 10) || 0), undefined, t.awardTitle, [[t.address, awardAddr.trim()], [t.myPoints, awardAmt]])} />
         </Card>
 
 
@@ -334,7 +345,7 @@ export default function Admin() {
           <Field value={modAddr} onChangeText={setModAddr} placeholder={t.modSearch}
             autoCapitalize="none" autoCorrect={false} maxLength={42} />
           <Row>
-            <GhostButton label={t.modSearch} disabled={!isAddress(modAddr.trim())} onPress={() => run(async () => {
+            <GhostButton label={t.modSearch} disabled={!isAddress(modAddr.trim())} onPress={() => runLocal(async () => {
               const target = modAddr.trim() as Address;
               if (app.demoMode && demo) {
                 const r = demoModRecordOf(demo, target);
@@ -368,10 +379,7 @@ export default function Admin() {
           {(() => {
             const target = isAddress(modAddr.trim()) ? modAddr.trim() as Address : null;
             const confirm = (label: string, body: string, fn: () => Promise<void>) =>
-              Alert.alert(t.modConfirmTitle, `${label} — ${target ? shortAddr(target) : ''}\n${body}`, [
-                { text: t.cancel, style: 'cancel' },
-                { text: t.confirm, style: 'destructive', onPress: () => run(fn) },
-              ]);
+              run(fn, undefined, label, [[t.address, target ?? '—'], [t.bannedReason, body || '—']]);
             const act = (action: 'warn' | 'ban' | 'unban' | 'clearWarnings', label: string) => () => {
               if (target) confirm(label, modReason, () => app.doModAction(action, target, modReason));
             };
@@ -381,12 +389,12 @@ export default function Admin() {
             };
             return <>
               <Row>
-                <GhostButton label={t.modWarn} disabled={locked || busy || !target} onPress={act('warn', t.modWarn)} />
-                <GhostButton label={t.modBan} disabled={locked || busy || !target} onPress={act('ban', t.modBan)} />
+                <GhostButton grow label={t.modWarn} disabled={locked || busy || !target} onPress={act('warn', t.modWarn)} />
+                <GhostButton grow label={t.modBan} disabled={locked || busy || !target} onPress={act('ban', t.modBan)} />
               </Row>
               <Row>
-                <GhostButton label={t.modUnban} disabled={locked || busy || !target} onPress={act('unban', t.modUnban)} />
-                <GhostButton label={t.modClearWarnings} disabled={locked || busy || !target} onPress={act('clearWarnings', t.modClearWarnings)} />
+                <GhostButton grow label={t.modUnban} disabled={locked || busy || !target} onPress={act('unban', t.modUnban)} />
+                <GhostButton grow label={t.modClearWarnings} disabled={locked || busy || !target} onPress={act('clearWarnings', t.modClearWarnings)} />
               </Row>
               <Row>
                 <GhostButton label={t.modConfiscatePoints} disabled={locked || busy || !target} onPress={conf('points', t.modConfiscatePoints)} />
@@ -441,18 +449,18 @@ export default function Admin() {
                     <GhostButton label={t.escrowApprove} disabled={locked || busy || c.status > 1}
                       onPress={() => Alert.alert(t.modConfirmTitle, t.escrowApprove, [
                         { text: t.cancel, style: 'cancel' },
-                        { text: t.confirm, onPress: () => run(() => app.doEscrowAdmin('approve', c.id, modReason, unbanToo)) },
+                        { text: t.confirm, onPress: () => run(() => app.doEscrowAdmin('approve', c.id, modReason, unbanToo), undefined, t.escrowApprove, [[t.caseId, `#${c.id}`], [t.address, c.user], [t.bannedReason, modReason || '—']]) },
                       ])} />
                     <GhostButton label={t.escrowReject} disabled={locked || busy || c.status !== 1}
                       onPress={() => Alert.alert(t.modConfirmTitle, t.escrowReject, [
                         { text: t.cancel, style: 'cancel' },
-                        { text: t.confirm, style: 'destructive', onPress: () => run(() => app.doEscrowAdmin('reject', c.id, modReason, false)) },
+                        { text: t.confirm, style: 'destructive', onPress: () => run(() => app.doEscrowAdmin('reject', c.id, modReason, false), undefined, t.escrowReject, [[t.caseId, `#${c.id}`], [t.address, c.user], [t.bannedReason, modReason || '—']]) },
                       ])} />
                   </Row>
                   <GhostButton label={t.escrowRelease} disabled={locked || busy || !releaseOk}
                     onPress={() => Alert.alert(t.modConfirmTitle, t.escrowRelease, [
                       { text: t.cancel, style: 'cancel' },
-                      { text: t.confirm, style: 'destructive', onPress: () => run(() => app.doEscrowAdmin('release', c.id, modReason, false)) },
+                      { text: t.confirm, style: 'destructive', onPress: () => run(() => app.doEscrowAdmin('release', c.id, modReason, false), undefined, t.escrowRelease, [[t.caseId, `#${c.id}`], [t.address, c.user], [t.bannedReason, modReason || '—']]) },
                     ])} />
                   {!releaseOk && c.status <= 1 && <Sub>{t.escrowReleaseLocked} ({fmtDate(c.graceEndsAt)})</Sub>}
                 </View>
@@ -483,10 +491,10 @@ export default function Admin() {
           <Text style={s.label}>{t.lbSnapshotDate}</Text>
           <Field value={lbCfg.snapshotDate} onChangeText={(v) => setLbCfg({ ...lbCfg, snapshotDate: v })}
             placeholder="2027-01-15" autoCapitalize="none" maxLength={10} />
-          <GhostButton label={t.lbSaveConfig} onPress={() => run(async () => {
+          <GhostButton label={t.lbSaveConfig} onPress={() => runLocal(async () => {
             await AsyncStorage.setItem(LB_CONFIG_KEY, JSON.stringify(lbCfg));
           })} />
-          <GoldButton busy={busy} label={t.lbFreeze} onPress={() => run(async () => {
+          <GoldButton busy={busy} label={t.lbFreeze} onPress={() => runLocal(async () => {
             const ranked = lbRanked();
             const block = app.demoMode ? 'demo' : String(await publicClient(11155111).getBlockNumber());
             const snap = {
@@ -497,7 +505,7 @@ export default function Admin() {
             setLbSnapshot(json);
             await AsyncStorage.setItem('lsaix.leaderboardSnapshot.v1', json);
           })} />
-          {lbSnapshot && <GhostButton label={t.lbExportSnapshot} onPress={() => run(async () => {
+          {lbSnapshot && <GhostButton label={t.lbExportSnapshot} onPress={() => runLocal(async () => {
             const ranked = lbRanked();
             const csv = toCsv(ranked.map((x) => ({ rank: x.rank, address: x.address, points: x.points, tier: x.tier ?? '' })));
             await copySensitive(`${csv}\n\n${lbSnapshot}`, 300000);
@@ -510,7 +518,7 @@ export default function Admin() {
             setLbCommit(`${t.lbListHash}: ${listHashOf(pool.map((e) => e.address))}\n${t.lbSeedCommit}: ${seedCommitmentOf(lbSeed)}`);
           }} />
           {lbCommit ? <Text selectable style={s.label}>{lbCommit}</Text> : null}
-          <GoldButton busy={busy} label={t.lbRevealDraw} disabled={!lbSeed} onPress={() => run(async () => {
+          <GoldButton busy={busy} label={t.lbRevealDraw} disabled={!lbSeed} onPress={() => runLocal(async () => {
             const ranked = lbRanked();
             const pool = eligibleBelowTop500(ranked, lbCfg);
             const { winners, listHash } = drawRandomWinners(pool, lbSeed, 200);
@@ -527,7 +535,7 @@ export default function Admin() {
           })} />
           {lbWinners ? <>
             <Text selectable style={s.label}>{lbWinners.slice(0, 600)}…</Text>
-            <GhostButton label={t.lbExportWinners} onPress={() => run(async () => {
+            <GhostButton label={t.lbExportWinners} onPress={() => runLocal(async () => {
               const ranked = lbRanked();
               const pool = eligibleBelowTop500(ranked, lbCfg);
               const { winners } = drawRandomWinners(pool, lbSeed, 200);
@@ -596,6 +604,24 @@ export default function Admin() {
             <Field value={String(ps.faucetCooldownHours)} keyboardType="number-pad" style={{ flex: 1 }}
               onChangeText={(v) => setPs({ ...ps, faucetCooldownHours: parseInt(v, 10) || 0 })} />
           </Row>
+          <Text style={s.label}>{app.lang === 'ar' ? 'إعدادات NFT والإطلاق' : 'NFT & launch settings'}</Text>
+          <Field value={ps.nftMintDate} placeholder={app.lang === 'ar' ? 'موعد سك NFT (فارغ = غير مؤكد)' : 'NFT mint date (empty = TBA)'}
+            onChangeText={(v) => setPs({ ...ps, nftMintDate: v })} />
+          <Field value={ps.nftMintPrice} placeholder={app.lang === 'ar' ? 'سعر سك NFT (فارغ = غير مؤكد، OG مجاني)' : 'NFT mint price (empty = TBA, OG free)'}
+            onChangeText={(v) => setPs({ ...ps, nftMintPrice: v })} />
+          <Field value={ps.nftOpenSeaUrl} autoCapitalize="none" placeholder="OpenSea URL"
+            onChangeText={(v) => setPs({ ...ps, nftOpenSeaUrl: v })} />
+          <Field value={ps.nftAnnouncement} multiline placeholder={app.lang === 'ar' ? 'إعلان NFT' : 'NFT announcement'}
+            onChangeText={(v) => setPs({ ...ps, nftAnnouncement: v })} />
+          <Field value={ps.launchAnnouncement} multiline placeholder={app.lang === 'ar' ? 'إعلان الإطلاق / Launchpad' : 'Launch / Launchpad announcement'}
+            onChangeText={(v) => setPs({ ...ps, launchAnnouncement: v })} />
+          <Row>
+            <Field value={String(ps.launchMinLiquidityBps)} keyboardType="number-pad" style={{ flex: 1 }}
+              onChangeText={(v) => setPs({ ...ps, launchMinLiquidityBps: parseInt(v, 10) || 0 })} />
+            <Field value={String(ps.launchMaxLockDays)} keyboardType="number-pad" style={{ flex: 1 }}
+              onChangeText={(v) => setPs({ ...ps, launchMaxLockDays: parseInt(v, 10) || 0 })} />
+          </Row>
+          <Sub>{app.lang === 'ar' ? 'الحد الأدنى لسيولة الإطلاق (bps) وأقصى قفل LP بالأيام — إرشادات واجهة محلية، حدود العقد هي الحاكمة.' : 'Min launch liquidity (bps) and max LP lock days — local UI guidance; contract limits govern.'}</Sub>
           <Text style={s.label}>{t.officialLinksEdit}</Text>
           <Field value={ps.website} autoCapitalize="none"
             onChangeText={(v) => setPs({ ...ps, website: v })} />
@@ -606,12 +632,14 @@ export default function Admin() {
           <Field value={ps.supportEmail} autoCapitalize="none"
             onChangeText={(v) => setPs({ ...ps, supportEmail: v })} />
           <GoldButton label={t.applyConfig} disabled={locked || busy}
-            onPress={() => run(async () => { await app.updatePlatformSettings(ps); })} />
+            onPress={() => runLocal(async () => { await app.updatePlatformSettings(ps); })} />
           <Sub>{t.platformSettingsNote}</Sub>
         </Card>
 
+        <ReferralAdmin />
         <BadgeAdminManager />
       </ScrollView>
+      {tx.element}
     </Screen>
   );
 }

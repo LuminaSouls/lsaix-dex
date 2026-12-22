@@ -3,7 +3,7 @@ import { OWNER_ADDRESS, type TokenSymbol } from '../config';
 import { useApp } from '../state/AppContext';
 import { DemoBadge, Empty, PriceChart, Stat, TestnetBadge, TokenIcon, TokenPicker, useBalance } from '../components/ui';
 import { demoQuote, demoSwap, demoValueTusdc, soulPriceTusdc } from '../lib/demo';
-import { fmtNum, fmtRaw, fmtUsd, parseAmount, timeAgo } from '../lib/format';
+import { fmtCompact, fmtNum, fmtRaw, fmtUsdCompact, parseAmount, timeAgo } from '../lib/format';
 import { quoteOnchain, readFeeBps, swapOnchain } from '../lib/onchain';
 import { useTxConfirm } from '../components/TxConfirm';
 
@@ -26,12 +26,13 @@ export function Hero({ compact = false }: { compact?: boolean }) {
 }
 
 export function TrendingPools({ limit = 4 }: { limit?: number }) {
-  const { t, demo, go } = useApp();
+  const { t, demo, go, deployed } = useApp();
   const pools = [...demo.pools].sort((a, b) => b.volumeUsd24h - a.volumeUsd24h).slice(0, limit);
   return (
     <div className="card">
       <div className="row between"><h3 style={{ margin: 0 }}>{t('trendingPools')}</h3>
         <button className="btn sm ghost" onClick={() => go('pools')}>{t('viewAll')}</button></div>
+      {deployed && <p className="xs muted">{t('demoDataNote')}</p>}
       <div className="list">
         {pools.map((p) => {
           const tvl = Number(demoValueTusdc(demo, p.a, BigInt(p.reserveA)) + demoValueTusdc(demo, p.b, BigInt(p.reserveB))) / 1e6;
@@ -39,8 +40,8 @@ export function TrendingPools({ limit = 4 }: { limit?: number }) {
             <div key={`${p.a}/${p.b}`} className="list-item">
               <TokenIcon sym={p.a} size={26} /><TokenIcon sym={p.b} size={26} />
               <span className="grow"><b>{p.a}/{p.b}</b><br />
-                <span className="xs muted">{t('liquidity')}: <span className="num">{fmtUsd(tvl)}</span></span></span>
-              <span className="num small">{fmtUsd(p.volumeUsd24h)}<br /><span className="xs muted">24h</span></span>
+                <span className="xs muted">{t('liquidity')}: <span className="num">{fmtUsdCompact(tvl)}</span></span></span>
+              <span className="num small">{fmtUsdCompact(p.volumeUsd24h)}<br /><span className="xs muted">24h</span></span>
             </div>
           );
         })}
@@ -50,7 +51,8 @@ export function TrendingPools({ limit = 4 }: { limit?: number }) {
 }
 
 export function RecentTrades({ limit = 6 }: { limit?: number }) {
-  const { t, demo, lang } = useApp();
+  const { t, demo, lang, deployed } = useApp();
+  if (deployed) return (<div className="card"><h3>{t('recentTrades')}</h3><Empty text={t('empty')} /></div>);
   return (
     <div className="card">
       <h3>{t('recentTrades')}</h3>
@@ -60,7 +62,7 @@ export function RecentTrades({ limit = 6 }: { limit?: number }) {
             <div key={tr.id} className="list-item">
               <TokenIcon sym={tr.from} size={26} />
               <span className="grow small">
-                <span className="num">{tr.amountIn} {tr.from}</span> ← <span className="num">{tr.amountOut} {tr.to}</span>
+                <span className="num">{tr.amountIn} {tr.from}</span> → <span className="num">{tr.amountOut} {tr.to}</span>
                 {tr.mine && <> · <span className="gold">{t('you')}</span></>}
                 <br /><span className="xs muted">{tr.pair} · {timeAgo(tr.at, lang)}</span>
               </span>
@@ -74,7 +76,7 @@ export function RecentTrades({ limit = 6 }: { limit?: number }) {
 }
 
 export function HomePage() {
-  const { t, demo, go } = useApp();
+  const { t, lang, demo, go, deployed } = useApp();
   const tvl = demo.pools.reduce((acc, p) =>
     acc + Number(demoValueTusdc(demo, p.a, BigInt(p.reserveA)) + demoValueTusdc(demo, p.b, BigInt(p.reserveB))) / 1e6, 0);
   const vol = demo.pools.reduce((a, p) => a + p.volumeUsd24h, 0);
@@ -87,15 +89,15 @@ export function HomePage() {
     <>
       <Hero />
       <div className="grid cols-4 stats" style={{ marginBottom: 16 }}>
-        <Stat k={t('statsSoulPrice')} v={`${fmtNum(price, 0)} tUSDC`} />
-        <Stat k={t('statsTvl')} v={fmtUsd(tvl)} />
-        <Stat k={`${t('statsVolume')} 24h`} v={fmtUsd(vol)} />
-        <Stat k={t('statsUsers')} v={fmtNum(demo.usersBase, 0)} />
+        <Stat k={t('statsSoulPrice')} v={deployed ? '1 ETH' : `${fmtCompact(price)} tUSDC`} />
+        <Stat k={t('statsTvl')} v={deployed ? '—' : fmtUsdCompact(tvl)} />
+        <Stat k={`${t('statsVolume')} 24h`} v={deployed ? '—' : fmtUsdCompact(vol)} />
+        <Stat k={t('statsUsers')} v={deployed ? '—' : fmtCompact(demo.usersBase)} />
       </div>
       <div className="trade-layout">
         <div className="card glow">
           <div className="row between"><h3 style={{ margin: 0 }}>{t('priceChart')}</h3><DemoBadge /></div>
-          <PriceChart data={demo.priceHistory} height={220} />
+          {deployed ? <Empty text={t('empty')} /> : <PriceChart data={demo.priceHistory} height={220} />}
           <p className="small muted">1 SOUL = <span className="num">1 Sepolia ETH = {fmtNum(price, 0)} tUSDC</span> · {t('demoDataNote')}</p>
         </div>
         <TrendingPools />
@@ -110,6 +112,16 @@ export function HomePage() {
           </button>
         ))}
       </div>
+      <div style={{ height: 16 }} />
+      <button className="card glow" style={{ textAlign: 'start', color: 'inherit', width: '100%' }} onClick={() => go('nft')}>
+        <div style={{ fontSize: 26 }} aria-hidden>♛</div>
+        <b>{lang === 'ar' ? 'سك Lumina Souls NFTs — 5,555' : 'Lumina Souls NFT Mint — 5,555'}</b>
+        <p className="small muted" style={{ lineHeight: 1.7 }}>
+          {lang === 'ar'
+            ? 'OG أول 100 والسك مجاني، WL وFCFS و200 عشوائي. التاريخ والسعر غير مؤكدين بعد.'
+            : 'OG top 100 with free mint, WL, FCFS and 200 random. Date and price not confirmed yet.'}
+        </p>
+      </button>
       <div style={{ height: 16 }} />
       <RecentTrades />
     </>
@@ -128,6 +140,8 @@ export function TradePage() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [chainQuote, setChainQuote] = useState<bigint | null>(null);
   const [chainFeeSoul, setChainFeeSoul] = useState<bigint>(0n);
+  const [quoting, setQuoting] = useState(false);
+  const [quoteErr, setQuoteErr] = useState(false);
   const tx = useTxConfirm();
   const soulBal = useBalance('SOUL');
   const [feeBps, setFeeBps] = useState<number>(demo.rewards.feeBps);
@@ -140,10 +154,13 @@ export function TradePage() {
   useEffect(() => {
     if (!deployed) return;
     readFeeBps().then((v) => setFeeBps(Number(v))).catch(() => undefined);
-    if (amountIn <= 0n) { setChainQuote(null); return; }
+    setChainQuote(null); setChainFeeSoul(0n); setQuoteErr(false);
+    if (amountIn <= 0n) { setQuoting(false); return; }
+    setQuoting(true);
     let live = true;
     const id = setTimeout(() => {
-      quoteOnchain(from, to, amountIn).then((q) => { if (live) { setChainQuote(q.amountOut); setChainFeeSoul(q.feeSoul); } }).catch(() => { if (live) setChainQuote(null); });
+      quoteOnchain(from, to, amountIn).then((q) => { if (live) { setChainQuote(q.amountOut); setChainFeeSoul(q.feeSoul); setQuoting(false); } })
+        .catch(() => { if (live) { setChainQuote(null); setQuoteErr(true); setQuoting(false); } });
     }, 350);
     return () => { live = false; clearTimeout(id); };
   }, [deployed, from, to, amountIn]);
@@ -188,6 +205,7 @@ export function TradePage() {
         [t('youReceive'), `${fmtRaw(amountOut, to, 6)} ${to}`],
         [t('minReceived'), `${fmtRaw(minOut, to, 6)} ${to}`],
         [t('route'), quote ? quote.route.join(' → ') : `${from} → ${to}`],
+        [t('fee'), from === 'SOUL' ? 'deducted from input' : to === 'SOUL' ? 'deducted from output (receive is net)' : 'charged additionally in SOUL'],
       ],
       platformFeeSoul: `${(feeBps / 100).toFixed(2)}% · ${fmtRaw(feeSoul, 'SOUL', 6)} SOUL`,
       networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
@@ -225,9 +243,9 @@ export function TradePage() {
             <div className="swap-box">
               <div className="top"><span>{t('youPay')}</span>
                 <span>{t('balance')}: <span className="num">{fmtRaw(fromBal, from, 6)}</span>{' '}
-                  <button className="btn sm ghost" style={{ minHeight: 28, padding: '0 6px' }}
+                  <button className="btn sm ghost" style={{ minHeight: 44, padding: '0 10px' }}
                     onClick={() => setAmount(fmtRaw(fromBal / 2n, from, 8).replace(/,/g, ''))}>{t('half')}</button>
-                  <button className="btn sm ghost" style={{ minHeight: 28, padding: '0 6px' }}
+                  <button className="btn sm ghost" style={{ minHeight: 44, padding: '0 10px' }}
                     onClick={() => setAmount(fmtRaw(fromBal, from, 8).replace(/,/g, ''))}>{t('max')}</button>
                 </span></div>
               <div className="row">
@@ -249,7 +267,9 @@ export function TradePage() {
               </div>
             </div>
             <div style={{ height: 12 }} />
-            {amountIn > 0n && !amountOut && <div className="notice">{t('noRoute')}</div>}
+            {amountIn > 0n && quoting && <div className="notice info">{t('loading')}</div>}
+            {amountIn > 0n && !quoting && quoteErr && <div className="notice danger">{errText(new Error('NO_ROUTE'))}</div>}
+            {amountIn > 0n && !quoting && !quoteErr && !amountOut && <div className="notice">{t('noRoute')}</div>}
             <button className="details-toggle" aria-expanded={detailsOpen}
               onClick={() => setDetailsOpen((v) => !v)}>
               <span className="num">{amountOut && amountIn > 0n
@@ -275,9 +295,9 @@ export function TradePage() {
                 <button className="btn sm" onClick={() => { setFrom('ETH'); setTo('SOUL'); }}>{t('buySoul')}</button>
               </div>
             )}
-            <button className="btn primary big block" disabled={busy || amountIn <= 0n || !amountOut || insufficient || needSoulFee}
+            <button className="btn primary big block" disabled={busy || quoting || amountIn <= 0n || !amountOut || insufficient || needSoulFee}
               onClick={openConfirm}>
-              {busy ? t('swapping') : insufficient ? t('insufficient') : amountIn <= 0n ? t('enterAmount') : t('reviewSwap')}
+              {busy ? t('swapping') : quoting ? t('loading') : insufficient ? t('insufficient') : amountIn <= 0n ? t('enterAmount') : t('reviewSwap')}
             </button>
             {!deployed && <p className="xs muted" style={{ marginTop: 8 }}>{t('demoSwapNote')}</p>}
           </div>
@@ -285,7 +305,7 @@ export function TradePage() {
         <div className="grid" style={{ gap: 16 }}>
           <div className="card">
             <h3>{t('priceChart')}</h3>
-            <PriceChart data={demo.priceHistory} />
+            {deployed ? <Empty text={t('empty')} /> : <PriceChart data={demo.priceHistory} />}
           </div>
           <TrendingPools limit={3} />
           <RecentTrades limit={4} />

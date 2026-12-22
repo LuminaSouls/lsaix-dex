@@ -24,8 +24,10 @@ import {
   FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH, demoAwardManual, demoCreateCode, demoDeactivateCode,
   demoFaucet, demoReviewSocial, demoValueTusdc,
 } from '../lib/demo';
-import { fmtDate, fmtNum, fmtRaw, fmtUsd, shortAddr, timeAgo } from '../lib/format';
-import { claimFaucetOnchain, createCodeOnchain, setFeeBpsOnchain } from '../lib/onchain';
+import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, shortAddr, timeAgo } from '../lib/format';
+import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, setFeeBpsOnchain } from '../lib/onchain';
+import { ReferralAdmin } from '../components/Referral';
+import { loadSettings, saveSettings } from '../lib/settings';
 import { Hero } from './HomeTrade';
 import { BadgeAdminManager } from '../components/Badges';
 
@@ -72,7 +74,7 @@ export function WalletPage() {
       </div>
       {tx.element}
       <div className="grid cols-3 stats" style={{ marginBottom: 16 }}>
-        <Stat k={t('totalValue')} v={fmtUsd(total)} />
+        <Stat k={t('totalValue')} v={fmtUsdCompact(total)} />
         <Stat k={t('myPoints')} v={fmtNum(demo.rewards.points, 0)} />
         <Stat k={t('network')} v={chainId === 1 ? 'Mainnet 🔒' : 'Sepolia'} />
       </div>
@@ -87,8 +89,8 @@ export function WalletPage() {
                   <td><span className="row"><TokenIcon sym={tok.symbol} size={26} /><b>{tok.symbol}</b>
                     <span className="muted small hide-phone">{tok.name}</span></span></td>
                   <td className="num">{fmtRaw(b, tok.symbol, 6)}</td>
-                  <td className="num">{fmtUsd(price)}</td>
-                  <td className="num">{fmtUsd(val)}</td>
+                  <td className="num">{fmtUsdCompact(price)}</td>
+                  <td className="num">{fmtUsdCompact(val)}</td>
                 </tr>
               ))}
             </tbody></table></div>
@@ -204,12 +206,12 @@ export function AboutPage() {
         </div>
         <div className="card">
           <h2>{t('testnetBadge')}</h2>
-          <img src={PROMO_IMAGE} alt="LuminaSouls DEX Sepolia Testnet" style={{ borderRadius: 14, marginBottom: 12 }} />
+          <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={PROMO_IMAGE} alt="LuminaSouls DEX Sepolia Testnet" style={{ borderRadius: 14, marginBottom: 12 }} />
           <div className="kv"><span className="k">{t('network')}</span><span className="v">Ethereum Sepolia · <span className="num">11155111</span></span></div>
           <div className="kv"><span className="k">Mainnet</span><span className="v danger">🔒 {t('readOnly')}</span></div>
           <div className="kv"><span className="k">{t('ownerWallet')}</span><span className="v mono">{shortAddr(OWNER_ADDRESS)}</span></div>
           <div className="kv"><span className="k">SOUL</span><span className="v num">1 SOUL = 1 Sepolia ETH = 3,000 tUSDC</span></div>
-          <img src={PREVIEW_IMAGE} alt="LuminaSouls DEX app preview"
+          <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={PREVIEW_IMAGE} alt="LuminaSouls DEX app preview"
             style={{ borderRadius: 14, marginTop: 12, maxWidth: '100%' }} loading="lazy" />
           <p className="small muted" style={{ marginTop: 8 }}>
             {lang === 'ar'
@@ -250,6 +252,7 @@ export function BannedPage() {
   const { t, modRecord, escrowCase: c, lang, toast, errText, deployed, address, doModAction } = app;
   const [text, setText] = useState(''); const [evidence, setEvidence] = useState('');
   const [contact, setContact] = useState(''); const [busy, setBusy] = useState(false);
+  const tx = useTxConfirm();
   if (!modRecord || modRecord.status !== 2) return null;
   const soul = c ? (typeof c.soul === 'bigint' ? c.soul : BigInt(c.soul)) : 0n;
   const eth = c ? (typeof c.eth === 'bigint' ? c.eth : BigInt(c.eth)) : 0n;
@@ -274,7 +277,9 @@ export function BannedPage() {
           {!deployed && (
             <button className="btn sm" style={{ marginTop: 12 }} onClick={() => {
               const target = (address ?? '0x000000000000000000000000000000000000dEaD') as Address;
-              void doModAction('unban', target, 'demo self-test').catch((e) => toast(errText(e), 'err'));
+              tx.confirm({ title: t('demoUnbanSelf'), rows: [[t('txFrom'), shortAddr(target)]],
+                platformFeeSoul: null, networkFee: '~0.0003 Sepolia ETH',
+                action: () => doModAction('unban', target, 'demo self-test') });
             }}>{t('demoUnbanSelf')}</button>
           )}
         </div>
@@ -305,15 +310,18 @@ export function BannedPage() {
                 <input className="input" maxLength={120} value={contact}
                   onChange={(e) => setContact(e.target.value)} /></label>
               <button className="btn primary big block" disabled={busy || !text.trim()} onClick={() => {
-                setBusy(true);
-                app.doSubmitAppeal(c.id, text, evidence.trim(), contact.trim())
-                  .then(() => toast(t('appealSent'), 'ok'))
-                  .catch((e) => toast(errText(e), 'err'))
-                  .finally(() => setBusy(false));
+                tx.confirm({ title: t('appealTitle'), rows: [[t('caseId'), `#${c.id}`]],
+                  platformFeeSoul: null,
+                  networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+                  action: async () => { setBusy(true);
+                    try { await app.doSubmitAppeal(c.id, text, evidence.trim(), contact.trim());
+                      toast(t('appealSent'), 'ok'); }
+                    finally { setBusy(false); } } });
               }}>{t('appealSubmit')}</button>
             </div>
           )}
         </div>
+      {tx.element}
       </div>
     </>
   );
@@ -328,10 +336,14 @@ export function AdminPage() {
   const [expiry, setExpiry] = useState('30');
   const [fee, setFee] = useState(String(demo.rewards.feeBps));
   const [awardAmt, setAwardAmt] = useState('50');
+  const [awardAddr, setAwardAddr] = useState('');
   const [busy, setBusy] = useState(false);
-  const run = async (fn: () => Promise<void> | void) => {
-    setBusy(true);
-    try { await fn(); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+  const tx = useTxConfirm();
+  const run = (fn: () => Promise<void> | void, title?: string, rows?: [string, string][]) => {
+    tx.confirm({ title: title ?? t('admin'), rows: rows ?? [[t('admin'), t('confirm')]],
+      platformFeeSoul: null,
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
   };
   if (!adminUnlocked) {
     return (
@@ -364,10 +376,10 @@ export function AdminPage() {
           {!isOwner && demoAdmin && <span className="badge demo">{t('demoAdminToggle')}</span>}</div>
       </div>
       <div className="grid cols-4 stats" style={{ marginBottom: 16 }}>
-        <Stat k={t('statsUsers')} v={fmtNum(demo.usersBase, 0)} />
-        <Stat k={t('totalTx')} v={fmtNum(demo.txCountBase, 0)} />
-        <Stat k={t('statsPoints')} v={fmtNum(demo.rewards.points, 0)} />
-        <Stat k={t('feesCollected')} v={fmtUsd(feesUsd)} />
+        <Stat k={t('statsUsers')} v={deployed ? '—' : fmtNum(demo.usersBase, 0)} />
+        <Stat k={t('totalTx')} v={deployed ? '—' : fmtNum(demo.txCountBase, 0)} />
+        <Stat k={t('statsPoints')} v={deployed ? '—' : fmtNum(demo.rewards.points, 0)} />
+        <Stat k={t('feesCollected')} v={deployed ? '—' : fmtUsdCompact(feesUsd)} />
       </div>
       <div className="grid cols-2">
         <div className="card glow">
@@ -469,19 +481,64 @@ export function AdminPage() {
             <div style={{ height: 12 }} />
             <h3>{t('manualAward')}</h3>
             <div className="row wrap">
-              <input className="input grow" dir="ltr" inputMode="numeric" value={awardAmt} style={{ maxWidth: 160 }}
+              <input className="input grow mono" dir="ltr" placeholder="0x…" value={awardAddr}
+                onChange={(e) => setAwardAddr(e.target.value.trim())} aria-label={lang === 'ar' ? 'عنوان المستلم' : 'Recipient address'} />
+              <input className="input" dir="ltr" inputMode="numeric" value={awardAmt} style={{ maxWidth: 140 }}
                 onChange={(e) => setAwardAmt(e.target.value.replace(/\D/g, ''))} aria-label={t('awardAmount')} />
-              <button className="btn violet" disabled={busy || deployed} onClick={() => run(() => {
-                setDemo(demoAwardManual(demo, Number(awardAmt) || 0)); toast(t('success'), 'ok');
-              })}>{t('award')}</button>
+              <button className="btn violet" disabled={busy || (deployed && !isAddressLike(awardAddr)) || !(Number(awardAmt) > 0)}
+                onClick={() => run(async () => {
+                  const amt = Math.min(1000000, Number(awardAmt) || 0);
+                  if (deployed) {
+                    const h = await awardPointsOnchain(awardAddr as Address, amt, 'manual');
+                    addTx(`${t('manualAward')}: ${amt}`, h); toast(t('txSent'), 'ok');
+                  } else {
+                    setDemo(demoAwardManual(demo, amt)); toast(t('success'), 'ok');
+                  }
+                }, t('manualAward'), [[lang === 'ar' ? 'المستلم' : 'Recipient', awardAddr || shortAddr(address)], [t('points'), awardAmt]])}>{t('award')}</button>
             </div>
           </div>
         </div>
       </div>
+      {tx.element}
+      <div style={{ height: 16 }} /><ReferralAdmin />
+      <div style={{ height: 16 }} /><NftLaunchAdmin />
       <BadgeAdminManager />
       <ModerationAdmin />
       <LeaderboardAdmin />
     </>
+  );
+}
+
+function NftLaunchAdmin() {
+  const { lang, toast } = useApp();
+  const ar = lang === 'ar';
+  const [st, setSt] = useState(loadSettings);
+  const save = () => { saveSettings(st); toast(ar ? 'تم حفظ الإعدادات على هذا الجهاز' : 'Settings saved on this device', 'ok'); };
+  const field = (label: string, key: keyof typeof st, numeric = false) => (
+    <label className="field"><span>{label}</span>
+      <input className="input" dir={numeric || String(key).includes('Url') ? 'ltr' : undefined}
+        inputMode={numeric ? 'numeric' : undefined} value={String(st[key])}
+        onChange={(e) => setSt({ ...st, [key]: numeric ? Number(e.target.value.replace(/\D/g, '')) || 0 : e.target.value })} /></label>
+  );
+  return (
+    <div className="card glow">
+      <h2>♛ {ar ? 'إعدادات NFT والإطلاق' : 'NFT & launch settings'}</h2>
+      <div className="grid cols-2">
+        {field(ar ? 'موعد سك NFT (فارغ = غير مؤكد)' : 'NFT mint date (empty = TBA)', 'nftMintDate')}
+        {field(ar ? 'سعر سك NFT (فارغ = غير مؤكد، OG مجاني)' : 'NFT mint price (empty = TBA, OG free)', 'nftMintPrice')}
+      </div>
+      {field('OpenSea URL', 'nftOpenSeaUrl')}
+      {field(ar ? 'إعلان NFT' : 'NFT announcement', 'nftAnnouncement')}
+      {field(ar ? 'إعلان الإطلاق / Launchpad' : 'Launch / Launchpad announcement', 'launchAnnouncement')}
+      <div className="grid cols-2">
+        {field(ar ? 'الحد الأدنى لسيولة الإطلاق (bps)' : 'Min launch liquidity (bps)', 'launchMinLiquidityBps', true)}
+        {field(ar ? 'أقصى قفل LP (أيام)' : 'Max LP lock (days)', 'launchMaxLockDays', true)}
+      </div>
+      <button className="btn primary block" onClick={save}>{ar ? 'حفظ' : 'Save'}</button>
+      <p className="xs muted">{ar
+        ? 'إعدادات واجهة محلية على هذا الجهاز؛ حدود عقود Launchpad هي الحاكمة، وموعد/سعر NFT لا يُعرضان كمؤكدين إلا إذا كتبتهما هنا.'
+        : 'Local UI settings on this device; Launchpad contract limits govern, and NFT date/price show as confirmed only if you set them here.'}</p>
+    </div>
   );
 }
 
@@ -493,14 +550,22 @@ function ModerationAdmin() {
   const [presaleId, setPresaleId] = useState('0');
   const [unbanToo, setUnbanToo] = useState(true);
   const [busy, setBusy] = useState(false);
+  const tx = useTxConfirm();
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     try { await fn(); toast(t('success'), 'ok'); }
     catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
   };
+  const runTx = (title: string, fn: () => Promise<void>) => {
+    tx.confirm({ title, rows: [[t('modTitle'), target ? shortAddr(target) : '—']],
+      platformFeeSoul: null,
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      action: async () => { setBusy(true); try { await fn(); toast(t('success'), 'ok'); }
+        finally { setBusy(false); } } });
+  };
   const target = isAddressLike(addr.trim()) ? addr.trim() as Address : null;
   const confirm = (label: string, body: string, fn: () => Promise<void>) => {
-    if (window.confirm(`${t('modConfirmTitle')}: ${label} — ${target ? shortAddr(target) : ''}\n${body}`)) void run(fn);
+    void body; runTx(`${t('modConfirmTitle')}: ${label}`, fn);
   };
   const records = deployed ? [] : demo.moderation.records;
   const cases = deployed ? [] : demo.moderation.cases;
@@ -612,14 +677,14 @@ function ModerationAdmin() {
                 <label className="small"><input type="checkbox" checked={unbanToo}
                   onChange={(e) => setUnbanToo(e.target.checked)} /> {t('escrowUnbanToo')}</label>
                 <button className="btn sm primary" disabled={busy || c.status > 1}
-                  onClick={() => { if (window.confirm(t('escrowApprove'))) void run(() => app.doEscrowAdmin('approve', c.id, reason, unbanToo)); }}>
+                  onClick={() => runTx(t('escrowApprove'), () => app.doEscrowAdmin('approve', c.id, reason, unbanToo))}>
                   {t('escrowApprove')}</button>
                 <button className="btn sm danger" disabled={busy || c.status !== 1}
-                  onClick={() => { if (window.confirm(t('escrowReject'))) void run(() => app.doEscrowAdmin('reject', c.id, reason, false)); }}>
+                  onClick={() => runTx(t('escrowReject'), () => app.doEscrowAdmin('reject', c.id, reason, false))}>
                   {t('escrowReject')}</button>
                 <button className="btn sm" disabled={busy || !releaseOk}
                   title={releaseOk ? '' : t('escrowReleaseLocked')}
-                  onClick={() => { if (window.confirm(t('escrowRelease'))) void run(() => app.doEscrowAdmin('release', c.id, reason, false)); }}>
+                  onClick={() => runTx(t('escrowRelease'), () => app.doEscrowAdmin('release', c.id, reason, false))}>
                   {t('escrowRelease')}</button>
               </span>
               {!releaseOk && c.status <= 1 && <span className="xs muted">{t('escrowReleaseLocked')} ({fmtDate(c.graceEndsAt, lang)})</span>}
@@ -635,6 +700,7 @@ function ModerationAdmin() {
           </span></div>
         ))}</div>
       ) : <Empty text={t('modNoRecords')} />}
+      {tx.element}
     </div>
   );
 }
@@ -735,6 +801,7 @@ export function GoogleCard() {
   const { t, toast, errText } = app;
   const btnRef = useRef<HTMLDivElement>(null);
   const [password, setPassword] = useState(''); const [busy, setBusy] = useState(false);
+  const [refCode, setRefCode] = useState(() => { try { return localStorage.getItem('lsaix.pendingReferral.v1') ?? ''; } catch { return ''; } });
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     try { await fn(); toast(t('success'), 'ok'); }
@@ -751,10 +818,16 @@ export function GoogleCard() {
     <div className="card">
       <h2>G&nbsp; {t('googleSignIn')}</h2>
       <p className="small muted">{t('googleProfileOnly')}</p>
+      {!prof && (
+        <label className="field"><span>{app.lang === 'ar' ? 'كود دعوة صديق (اختياري)' : 'Friend invite code (optional)'}</span>
+          <input className="input mono" dir="ltr" maxLength={80} value={refCode}
+            onChange={(e) => { const v = e.target.value.toUpperCase(); setRefCode(v);
+              try { localStorage.setItem('lsaix.pendingReferral.v1', v); } catch { /* ignore */ } }} /></label>
+      )}
       {prof ? (
         <>
           <div className="row wrap">
-            {!!prof.picture && <img src={prof.picture} alt="" width={44} height={44}
+            {!!prof.picture && <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={prof.picture} alt="" width={44} height={44}
               style={{ borderRadius: '50%' }} referrerPolicy="no-referrer" />}
             <span><b>{prof.name}</b><br /><span className="small muted">{prof.email}</span></span>
           </div>
@@ -806,7 +879,16 @@ export function GoogleCard() {
 }
 
 export function SettingsPage() {
-  const { t, lang, setLang, deployed, slippage, setSlippage, address, chainId, switchChain } = useApp();
+  const app = useApp();
+  const { t, lang, setLang, deployed, slippage, setSlippage, address, chainId, switchChain } = app;
+  const [privKey, setPrivKey] = useState<string | null>(null);
+  const [exportWarn, setExportWarn] = useState(false);
+  const [exportType, setExportType] = useState('');
+  useEffect(() => {
+    if (!privKey) return undefined;
+    const id = setTimeout(() => setPrivKey(null), 30_000);
+    return () => clearTimeout(id);
+  }, [privKey]);
   return (
     <>
       <div className="page-head"><h1>{t('settings')}</h1></div>
@@ -834,6 +916,35 @@ export function SettingsPage() {
           <p><DemoBadge /> {deployed ? t('onchainMode') : t('demoMode')}</p>
           <p className="small muted">{t('walletConnectNote')}</p>
           <p className="small muted">{t('walletNote')}</p>
+          <div style={{ height: 16 }} />
+          <h2>🔒 {t('security')}</h2>
+          <p className="small muted">{t('walletStaysOnDevice')}</p>
+          {!privKey && !exportWarn && (
+            <button className="btn" disabled={!app.googleProfile}
+              onClick={() => setExportWarn(true)}>{t('exportPrivateKey')}</button>
+          )}
+          {exportWarn && !privKey && (<>
+            <div className="notice danger">⚠️ {t('privateKeyWarn')}</div>
+            <input className="input" dir="ltr" value={exportType}
+              onChange={(e) => setExportType(e.target.value)}
+              placeholder={t('privateKeyTypeConfirm')} aria-label={t('privateKeyTypeConfirm')} />
+            <div className="row wrap" style={{ marginTop: 8 }}>
+              <button className="btn danger" disabled={exportType !== 'EXPORT'}
+                onClick={() => void app.revealPrivateKey()
+                  .then((k) => { setPrivKey(k); setExportWarn(false); setExportType(''); })
+                  .catch((e) => app.toast(app.errText(e), 'err'))}>{t('exportPrivateKey')}</button>
+              <button className="btn ghost" onClick={() => { setExportWarn(false); setExportType(''); }}>{t('cancel')}</button>
+            </div>
+          </>)}
+          {privKey && (<>
+            <div className="notice danger">⚠️ {t('secretAutoHide')}</div>
+            <p className="mono small" dir="ltr" style={{ wordBreak: 'break-all', userSelect: 'all' }}>{privKey}</p>
+            <div className="row wrap">
+              <button className="btn" onClick={() => void navigator.clipboard.writeText(privKey)
+                .then(() => app.toast(t('copied'), 'ok'))}>{t('copySecret')}</button>
+              <button className="btn ghost" onClick={() => setPrivKey(null)}>{t('hide')}</button>
+            </div>
+          </>)}
         </div>
         <div className="grid" style={{ gap: 16 }}>
           <div className="card">

@@ -41,3 +41,14 @@ export const timeAgo = (ms: number, lang: string): string => {
   const h = Math.floor(m / 60); if (h < 24) return lang === 'ar' ? `قبل ${h} س` : `${h}h ago`;
   const d = Math.floor(h / 24); return lang === 'ar' ? `قبل ${d} يوم` : `${d}d ago`;
 };
+
+export const fmtCompact = (n: number): string => {
+  if (!Number.isFinite(n)) return '—';
+  const abs = Math.abs(n);
+  const trim = (v: number) => v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2).replace(/\.0+$|(\.\d)0$/, '$1');
+  if (abs >= 1e9) return `${trim(n / 1e9)}B`;
+  if (abs >= 1e6) return `${trim(n / 1e6)}M`;
+  if (abs >= 1e3) return `${trim(n / 1e3)}K`;
+  return trim(n);
+};
+export const fmtUsdCompact = (n: number): string => (n > 0 ? `$${fmtCompact(n)}` : '—');
