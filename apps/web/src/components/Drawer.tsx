@@ -3,7 +3,6 @@ import { useApp, type Route } from '../state/AppContext';
 import { DemoBadge, LanguageSelect, TestnetBadge } from './ui';
 import { shortAddr } from '../lib/format';
 import type { InfoSection } from '../content/info';
-import { OFFICIAL_LINKS } from '../config';
 import { OfficialLinksList } from './OfficialLinks';
 
 interface DrawerItem {
@@ -135,17 +134,6 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
           <TestnetBadge /><DemoBadge />
         </div>
         <div style={{ margin: '8px 0 2px' }}><LanguageSelect /></div>
-        <a href={OFFICIAL_LINKS.lsAiXChat} target="_blank" rel="noreferrer" onClick={onClose}
-          style={{ display: 'block', marginTop: 12, padding: 14, borderRadius: 16,
-            background: 'rgba(245,196,81,0.10)', border: '1px solid var(--gold)', textDecoration: 'none' }}>
-          <b style={{ color: 'var(--gold)', fontSize: 16 }}>💬 {t('chatApp')} ↗</b>
-          <span className="small muted" style={{ display: 'block', marginTop: 4, lineHeight: 1.6 }}>{t('aboutChatText')}</span>
-          <span className="small mono" dir="ltr" style={{ display: 'block', marginTop: 4, color: 'var(--gold)', fontWeight: 700 }}>
-            {OFFICIAL_LINKS.lsAiXChat}
-          </span>
-        </a>
-        <div className="drawer-group">{t('officialLinks')}</div>
-        <OfficialLinksList onOpen={onClose} />
         <nav aria-label={t('menu')}>
           {groups.map(([title, items]) => (
             <div key={title}>
@@ -165,6 +153,8 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
             </div>
           ))}
         </nav>
+        <div className="drawer-group">{t('officialLinks')}</div>
+        <OfficialLinksList onOpen={onClose} />
       </aside>
     </>
   );

@@ -4,7 +4,16 @@ import { useApp } from '../state/AppContext';
 import { useTxConfirm } from './TxConfirm';
 import { Empty, ErrorBox, Loading } from './ui';
 import { shortAddr } from '../lib/format';
-import { referralCodeFor, referralLinkFor, referrerFromCode, type ReferralRecord } from '../lib/referral';
+import {
+  REFERRAL_BADGE_TIERS, findReferralBadge, referralBadgeDescription, referralBadgeName,
+  referralCodeFor, referralLinkFor, referrerFromCode, type ReferralRecord,
+} from '../lib/referral';
+import {
+  claimBadgeOnchain, createBadgeOnchain, demoBadgeView, fetchBadges,
+  setBadgeWhitelistOnchain, type BadgeView,
+} from '../lib/badges';
+import { badgesDeployed } from '../config';
+import { demoBadgeEligible, demoClaimBadge, demoCreateBadge, demoSetBadgeWhitelist } from '../lib/demo';
 import { approveReferralOnchain, claimReferralOnchain, readReferrals } from '../lib/onchain';
 import { demoClaimReferral, demoSetReferralPoints } from '../lib/demo';
 import { loadSettings, saveSettings } from '../lib/settings';
@@ -24,6 +33,13 @@ const STR = {
     pointsIssued: 'نقاط إحالات مُنحت', approve: 'اعتماد ومنح النقاط', referrer: 'المُحيل', invitee: 'المدعو',
     refPts: 'نقاط المُحيل', invPts: 'نقاط المدعو', savePts: 'حفظ إعدادات النقاط', refresh: 'تحديث',
     loadErr: 'تعذر تحميل الإحالات من السلسلة', empty: 'لا توجد إحالات مسجلة بعد',
+    badgeTitle: 'شارات الإحالات NFT', badgeDesc: 'عند 10 و50 و100 و500 إحالة معتمدة تسك شارة NFT (ERC1155) بصورة من المجموعة.',
+    badgeProgress: 'إحالات معتمدة', badgeMint: 'سك الشارة NFT', badgeOwned: 'مسكوكة ✓',
+    badgeWaitAdmin: 'وصلت للعدد — بانتظار اعتماد الأدمن عشان تقدر تسك',
+    badgeNotCreated: 'الشارة لسه ما اتنشأتش من الأدمن', badgePrice: 'سعر السك',
+    badgeFree: 'مجاني', badgeAdminTitle: 'شارات الإحالات (أدمن)',
+    badgeCreate: 'إنشاء شارة', badgeWhitelist: 'اعتماد المستحقين للسك', badgeEligible: 'مستحقون',
+    badgeNote: 'عقد الشارات الحالي لا يعرف عدد الإحالات، فالشارة ManualWhitelist: الأدمن ينشئها ويعتمد المستحقين، والمستخدم يسكّها بنفسه بمعاملة Sepolia.',
     settingsNote: 'الإعدادات محفوظة على هذا الجهاز وتُستخدم عند الاعتماد من هنا؛ المنح نفسه على السلسلة.',
     signIn: 'سجّل الدخول بجوجل الأول عشان يظهر كود الدعوة بتاعك',
   },
@@ -40,6 +56,13 @@ const STR = {
     pointsIssued: 'Referral points issued', approve: 'Approve & award points', referrer: 'Referrer', invitee: 'Invitee',
     refPts: 'Referrer points', invPts: 'Invitee points', savePts: 'Save points settings', refresh: 'Refresh',
     loadErr: 'Could not load referrals from chain', empty: 'No referrals registered yet',
+    badgeTitle: 'Referral NFT badges', badgeDesc: 'At 10, 50, 100 and 500 approved referrals you mint an NFT badge (ERC1155) with collection artwork.',
+    badgeProgress: 'approved referrals', badgeMint: 'Mint NFT badge', badgeOwned: 'Minted ✓',
+    badgeWaitAdmin: 'Tier reached — waiting for admin approval to mint',
+    badgeNotCreated: 'Badge not created by admin yet', badgePrice: 'Mint price',
+    badgeFree: 'Free', badgeAdminTitle: 'Referral badges (admin)',
+    badgeCreate: 'Create badge', badgeWhitelist: 'Approve eligible to mint', badgeEligible: 'eligible',
+    badgeNote: 'The deployed badges contract cannot count referrals, so badges are ManualWhitelist: admin creates them and approves eligible referrers; the user mints with a Sepolia transaction.',
     settingsNote: 'Settings are saved on this device and used when approving from here; the award itself is on-chain.',
     signIn: 'Sign in with Google first to see your invite code',
   },
@@ -174,6 +197,8 @@ export function ReferralCard() {
           )}
         </>
       )}
+      <ReferralBadges approvedCount={mine.filter((r) => r.status === 'approved').length
+        + (!deployed ? demo.rewards.referral.referrals.length : 0)} />
       <p className="xs muted">{L.limit}</p>
       {tx.element}
     </div>
@@ -253,6 +278,177 @@ export function ReferralAdmin() {
             )}
           </div>
         ))}
+      </div>
+      <ReferralBadgeAdmin records={records} />
+      {tx.element}
+    </div>
+  );
+}
+
+function useChainBadges() {
+  const app = useApp();
+  const { deployed, address, demo } = app;
+  const [badges, setBadges] = useState<BadgeView[]>([]);
+  const load = useCallback(async () => {
+    if (!deployed) {
+      setBadges(demo.badges.list.map((b) => demoBadgeView(
+        b, demo.badges.owned.includes(b.id), demoBadgeEligible(demo, b, address))));
+      return;
+    }
+    if (!badgesDeployed) { setBadges([]); return; }
+    try { setBadges(await fetchBadges(address)); } catch { setBadges([]); }
+  }, [deployed, address, demo]);
+  useEffect(() => { void load(); }, [load]);
+  return { badges, load };
+}
+
+const badgePriceText = (wei: bigint, free: string): string =>
+  wei === 0n ? free : `${Number(wei) / 1e18} Sepolia ETH`;
+
+/** Referral NFT badges (10/50/100/500 approved referrals): progress +
+ *  real mint (LuminaBadges.claim, ERC1155 soulbound) once the admin has
+ *  created the badge and whitelisted the referrer. */
+export function ReferralBadges({ approvedCount: given }: { approvedCount?: number }) {
+  const { records } = useReferrals();
+  const app = useApp();
+  const { t, lang, deployed, demo, setDemo, toast, addTx } = app;
+  const L = lang === 'ar' ? STR.ar : STR.en;
+  const tx = useTxConfirm();
+  const { badges, load } = useChainBadges();
+  const me = (app.address ?? '').toLowerCase();
+  const approvedCount = given ?? records.filter(
+    (r) => r.referrer === me && r.status === 'approved').length;
+  const mint = (threshold: number, b: BadgeView) => {
+    tx.confirm({
+      title: `${L.badgeMint} — ${threshold}`,
+      rows: [[L.badgeProgress, `${approvedCount} / ${threshold}`],
+        [L.badgePrice, badgePriceText(b.claimPriceWei, L.badgeFree)]],
+      platformFeeSoul: null,
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      total: badgePriceText(b.claimPriceWei, L.badgeFree),
+      action: async () => {
+        if (!deployed) {
+          setDemo(demoClaimBadge(demo, b.id, app.address));
+          addTx(`${L.badgeMint}: ${threshold} (${t('demoBadge')})`);
+          return;
+        }
+        const h = await claimBadgeOnchain(b.id, b.claimPriceWei);
+        addTx(`${L.badgeMint}: ${threshold}`, h); toast(t('txSent'), 'ok');
+        return h;
+      },
+      after: () => void load(),
+    });
+  };
+  return (
+    <div>
+      <h3>⬟ {L.badgeTitle}</h3>
+      <p className="small muted">{L.badgeDesc}</p>
+      <div className="grid cols-2">
+        {REFERRAL_BADGE_TIERS.map((tier) => {
+          const b = findReferralBadge(badges, tier.threshold);
+          const reached = approvedCount >= tier.threshold;
+          const pct = Math.min(100, (approvedCount / tier.threshold) * 100);
+          const mintable = !!b && !b.owned && reached && b.active
+            && (b.canClaim === true || b.eligible === true || b.whitelisted === true);
+          return (
+            <div key={tier.threshold} className="list-item" style={{ alignItems: 'flex-start' }}>
+              <img src={b?.imageURI || tier.image} alt={`Lumina Souls #${tier.nftId}`}
+                width={64} height={64} loading="lazy"
+                style={{ borderRadius: 12, objectFit: 'cover' }}
+                onError={(e) => { e.currentTarget.src = tier.image; }} />
+              <span className="grow small">
+                <b>{referralBadgeName(tier.threshold)} · NFT #{tier.nftId}</b><br />
+                {L.badgeProgress}: <span className="num">{Math.min(approvedCount, tier.threshold)} / {tier.threshold}</span>
+                <span style={{ display: 'block', height: 8, borderRadius: 999, margin: '6px 0',
+                  background: 'var(--card2, #241543)', overflow: 'hidden' }}>
+                  <span style={{ display: 'block', width: `${pct}%`, height: '100%', background: 'var(--gold)' }} />
+                </span>
+                {b?.owned ? <b style={{ color: 'var(--gold)' }}>{L.badgeOwned}</b>
+                  : mintable ? (
+                    <button className="btn sm primary" onClick={() => mint(tier.threshold, b)}>{L.badgeMint}</button>
+                  ) : (
+                    <span className="xs muted">{!b ? L.badgeNotCreated
+                      : reached ? L.badgeWaitAdmin : `${approvedCount} / ${tier.threshold}`}</span>
+                  )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="xs muted">{L.badgeNote}</p>
+      {tx.element}
+    </div>
+  );
+}
+
+/** Admin: create the 4 referral badges (ManualWhitelist, NFT artwork,
+ *  free mint) and whitelist referrers who reached each tier. */
+export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
+  const app = useApp();
+  const { t, lang, deployed, demo, setDemo, toast, addTx } = app;
+  const L = lang === 'ar' ? STR.ar : STR.en;
+  const tx = useTxConfirm();
+  const { badges, load } = useChainBadges();
+  const approvedBy = new Map<string, number>();
+  for (const r of records) {
+    if (r.status === 'approved') approvedBy.set(r.referrer, (approvedBy.get(r.referrer) ?? 0) + 1);
+  }
+  const create = (threshold: number, image: string) => {
+    tx.confirm({
+      title: `${L.badgeCreate} — ${threshold}`,
+      rows: [[L.badgeProgress, String(threshold)], [L.badgePrice, L.badgeFree]],
+      platformFeeSoul: null,
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      action: async () => {
+        const params = {
+          name: referralBadgeName(threshold), description: referralBadgeDescription(threshold),
+          imageURI: image, conditionType: 6, threshold: BigInt(threshold),
+          claimPriceWei: 0n, maxSupply: 0n, claimStart: 0n, claimEnd: 0n, active: true,
+        };
+        if (!deployed) { setDemo(demoCreateBadge(demo, params)); addTx(`${L.badgeCreate}: ${threshold} (${t('demoBadge')})`); return; }
+        const h = await createBadgeOnchain(params);
+        addTx(`${L.badgeCreate}: ${threshold}`, h); toast(t('txSent'), 'ok');
+        return h;
+      },
+      after: () => void load(),
+    });
+  };
+  const whitelist = (threshold: number, b: BadgeView, users: string[]) => {
+    tx.confirm({
+      title: `${L.badgeWhitelist} — ${threshold}`,
+      rows: [[L.badgeEligible, String(users.length)]],
+      platformFeeSoul: null,
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      action: async () => {
+        if (!deployed) { setDemo(demoSetBadgeWhitelist(demo, b.id, users, true)); addTx(`${L.badgeWhitelist}: ${threshold} (${t('demoBadge')})`); return; }
+        const h = await setBadgeWhitelistOnchain(b.id, users as Address[], true);
+        addTx(`${L.badgeWhitelist}: ${threshold}`, h); toast(t('txSent'), 'ok');
+        return h;
+      },
+      after: () => void load(),
+    });
+  };
+  return (
+    <div>
+      <h3>⬟ {L.badgeAdminTitle}</h3>
+      <p className="xs muted">{L.badgeNote}</p>
+      <div className="list">
+        {REFERRAL_BADGE_TIERS.map((tier) => {
+          const b = findReferralBadge(badges, tier.threshold);
+          const eligible = [...approvedBy.entries()]
+            .filter(([, n]) => n >= tier.threshold).map(([a]) => a);
+          return (
+            <div key={tier.threshold} className="list-item">
+              <span className="grow small"><b className="num">{tier.threshold}</b> · {L.badgeEligible}: <span className="num">{eligible.length}</span></span>
+              {!b ? (
+                <button className="btn sm primary" onClick={() => create(tier.threshold, tier.image)}>{L.badgeCreate}</button>
+              ) : (
+                <button className="btn sm" disabled={!eligible.length}
+                  onClick={() => whitelist(tier.threshold, b, eligible)}>{L.badgeWhitelist}</button>
+              )}
+            </div>
+          );
+        })}
       </div>
       {tx.element}
     </div>

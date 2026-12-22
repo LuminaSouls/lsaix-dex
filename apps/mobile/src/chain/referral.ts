@@ -7,7 +7,7 @@ import { keccak256, hexToBytes, bytesToHex, isAddress, type Address } from 'viem
  *  event is the on-chain claim record and the owner awards both sides via
  *  the existing awardPoints() after review in Admin. */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-export const REFERRAL_DEFAULTS = { referrerPoints: 100, inviteePoints: 50 } as const;
+export const REFERRAL_DEFAULTS = { referrerPoints: 20, inviteePoints: 50 } as const;
 export interface ReferralRecord {
   invitee: string; referrer: string; blockNumber?: string; hash?: string; at?: number;
   status: 'pending' | 'approved'; referrerPoints: number; inviteePoints: number;
@@ -45,3 +45,28 @@ export const referralLinkFor = (address: string): string =>
   `https://dex.luminasouls.xyz/#/referral?ref=${encodeURIComponent(referralCodeFor(address))}`;
 export const referralReason = (invitee: string, side: 'referrer' | 'invitee'): string =>
   `referral:${side}:${invitee.toLowerCase()}`;
+
+/** Referral NFT badge tiers: at 10/50/100/500 APPROVED referrals the
+ *  referrer mints a soulbound ERC1155 badge (LuminaBadges.claim) whose
+ *  image is a real Lumina Souls collection NFT. The deployed badges
+ *  contract has no referral-count condition, so badges are created by
+ *  the admin as ManualWhitelist (condition 6, threshold = tier) and the
+ *  admin whitelists referrers who reached the tier (Admin > referrals);
+ *  the user then mints it themselves with a Sepolia transaction. */
+export interface ReferralBadgeTier { threshold: number; nftId: number; image: string }
+export const REFERRAL_BADGE_TIERS: ReferralBadgeTier[] = [10, 50, 100, 500].map((threshold, i) => {
+  const nftId = [42, 512, 1203, 5000][i] ?? 42;
+  return { threshold, nftId, image: `https://luminasouls.xyz/nft/${nftId}.webp` };
+});
+export const referralBadgeName = (threshold: number): string =>
+  `Referral ${threshold} / شارة إحالات ${threshold}`;
+export const referralBadgeMarker = (threshold: number): string => `[referral:${threshold}]`;
+export const referralBadgeDescription = (threshold: number): string =>
+  `${referralBadgeMarker(threshold)} Minted for ${threshold} approved referrals on LuminaSouls DEX (Sepolia testnet). / تُسك عند ${threshold} إحالة معتمدة في LuminaSouls DEX.`;
+/** Find the on-chain badge for a tier by its marker/name. */
+export function findReferralBadge<T extends { name: string; description: string }>(
+  badges: T[], threshold: number,
+): T | undefined {
+  return badges.find((b) => b.description.includes(referralBadgeMarker(threshold))
+    || b.name.startsWith(`Referral ${threshold} `) || b.name === `Referral ${threshold}`);
+}

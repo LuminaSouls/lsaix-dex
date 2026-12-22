@@ -49,6 +49,8 @@ export interface PlatformSettings {
   nftMintDate: string; nftMintPrice: string; nftOpenSeaUrl: string; nftAnnouncement: string;
   launchAnnouncement: string; launchMinLiquidityBps: number; launchMaxLockDays: number;
   faucetSoul: number; faucetCooldownHours: number;
+  /** internal: referral-points default migrated 100 -> 20 */
+  referralPointsMigrated?: boolean;
 }
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   announcement: 'Season 0 is live on Sepolia Testnet — trade, stake and climb the leaderboard for OG / WL / FCFS mint spots.',
@@ -56,7 +58,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   website: 'https://luminasouls.xyz', xUrl: 'https://x.com/LuminaSoulsNFT',
   discordUrl: '', supportEmail: 'support@luminasouls.xyz',
   features: { trade: true, stake: true, launch: true, checkin: true },
-  pointsPer10k: 10, socialPoints: 50, referralReferrerPoints: 100, referralInviteePoints: 50,
+  pointsPer10k: 10, socialPoints: 50, referralReferrerPoints: 20, referralInviteePoints: 50,
   nftMintDate: '', nftMintPrice: '', nftOpenSeaUrl: 'https://opensea.io/collection/lumina-souls-283552440/overview',
   nftAnnouncement: '', launchAnnouncement: '', launchMinLiquidityBps: 5000, launchMaxLockDays: 365,
   faucetSoul: 0.01, faucetCooldownHours: 24,
@@ -195,8 +197,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!raw) return;
       try {
         const p = JSON.parse(raw) as Partial<PlatformSettings>;
-        setPlatformSettings({ ...DEFAULT_PLATFORM_SETTINGS, ...p,
-          features: { ...DEFAULT_PLATFORM_SETTINGS.features, ...(p.features ?? {}) } });
+        const merged = { ...DEFAULT_PLATFORM_SETTINGS, ...p,
+          features: { ...DEFAULT_PLATFORM_SETTINGS.features, ...(p.features ?? {}) } };
+        // One-time migration: old default was 100 pts/referral, now 20.
+        if (!p.referralPointsMigrated && p.referralReferrerPoints === 100) {
+          merged.referralReferrerPoints = 20;
+        }
+        merged.referralPointsMigrated = true;
+        setPlatformSettings(merged);
       } catch { /* keep defaults */ }
     }).catch(() => undefined);
   }, []);
@@ -805,7 +813,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     platformSettings,
     updatePlatformSettings: async (patch) => {
       requireAdmin();
-      const next = { ...platformSettings, ...patch,
+      const next = { ...platformSettings, ...patch, referralPointsMigrated: true,
         features: { ...platformSettings.features, ...(patch.features ?? {}) } };
       setPlatformSettings(next);
       await AsyncStorage.setItem('lsaix.platformSettings.v1', JSON.stringify(next));

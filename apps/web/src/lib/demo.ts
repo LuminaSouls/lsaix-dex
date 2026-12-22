@@ -84,7 +84,7 @@ const seedRewards = (): DemoRewards => ({
   points: 0, volumeTusdc: '0', pointsLog: [], positions: [], codes: [],
   checkin: { streak: 0, lastDay: -1, total: 0, history: [] },
   social: { handle: '', state: 0 },
-  referral: { boundReferrer: '', referrerPoints: 100, inviteePoints: 50, referrals: [] }, feesCollected: {}, feeBps: DEFAULT_FEE_BPS,
+  referral: { boundReferrer: '', referrerPoints: 20, inviteePoints: 50, referrals: [] }, feesCollected: {}, feeBps: DEFAULT_FEE_BPS,
   faucetPaused: false, schedule: [10, 50, 100], tierAprBps: STAKE_TIERS.map((x) => x.aprBps),
 });
 function seedLaunch(): DemoLaunch {

@@ -19,6 +19,7 @@ import {
 } from '../lib/demo';
 import { publicClient } from '../lib/wallet';
 import type { MsgKey } from '../i18n';
+import { ReferralBadges } from './Referral';
 
 export interface BadgeStats {
   points: bigint; streak: number; totalCheckIns: number; volumeRaw: bigint;
@@ -260,6 +261,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
           </div>
         </div>
       )}
+      <ReferralBadges />
     </div>
   );
 }

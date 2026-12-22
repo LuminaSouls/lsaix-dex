@@ -1,13 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Animated, Dimensions, Image, Linking, Modal, Pressable, ScrollView, Text, View,
+  Animated, Dimensions, Image, Modal, Pressable, ScrollView, Text, View,
 } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
 import { shortAddr } from '../utils/format';
 import { LanguagePicker, TestnetBadge } from './ui';
 import type { InfoSection } from '../content/info';
-import { OFFICIAL_LINKS } from '../config/contracts';
 import { OfficialLinksList } from './OfficialLinks';
 
 const logoImg = require('../../assets/logo.webp');
@@ -221,29 +220,6 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
           </View>
           <View style={{ marginVertical: 8 }}><TestnetBadge compact /></View>
           <View style={{ alignItems: 'flex-start' }}><LanguagePicker /></View>
-          <Pressable
-            onPress={() => { close(); void Linking.openURL(OFFICIAL_LINKS.lsAiXChat).catch(() => undefined); }}
-            accessibilityRole="link" accessibilityLabel={t.chatTitle}
-            style={({ pressed }) => ({
-              marginTop: 12, padding: 14, borderRadius: 16, gap: 4,
-              backgroundColor: 'rgba(245,196,81,0.10)', borderColor: colors.gold, borderWidth: 1,
-              opacity: pressed ? 0.8 : 1,
-            })}>
-            <Text style={{ color: colors.gold, fontWeight: '900', fontSize: 16, textAlign: rtl ? 'right' : 'left' }}>
-              💬 {t.chatTitle} ↗
-            </Text>
-            <Text style={{ color: colors.muted, fontSize: 12.5, lineHeight: 18, textAlign: rtl ? 'right' : 'left' }}>{t.chatDesc}</Text>
-            <Text style={{ color: colors.gold, fontWeight: '700', fontSize: 12, writingDirection: 'ltr', textAlign: 'left' }}>
-              {OFFICIAL_LINKS.lsAiXChat}
-            </Text>
-          </Pressable>
-          <View style={{ gap: 2 }}>
-            <Text style={{
-              color: colors.violet, fontSize: 12, fontWeight: '800', marginTop: 10, marginBottom: 4,
-              textAlign: rtl ? 'right' : 'left',
-            }}>{t.officialLinks}</Text>
-            <OfficialLinksList onOpen={() => close()} />
-          </View>
           {groups.map(([title, items]) => (
             <View key={title} style={{ gap: 2 }}>
               <Text style={{
@@ -277,6 +253,13 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
               })}
             </View>
           ))}
+          <View style={{ gap: 2 }}>
+            <Text style={{
+              color: colors.violet, fontSize: 12, fontWeight: '800', marginTop: 10, marginBottom: 4,
+              textAlign: rtl ? 'right' : 'left',
+            }}>{t.officialLinks}</Text>
+            <OfficialLinksList onOpen={() => close()} />
+          </View>
         </ScrollView>
       </Animated.View>
     </Modal>
