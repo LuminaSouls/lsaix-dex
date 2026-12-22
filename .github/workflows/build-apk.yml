@@ -40,8 +40,49 @@ jobs:
         env:
           CI: '1'
 
-      - name: Build release APK (debug-signed, installable)
+      - name: Configure release signing (if secrets present)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 secret not present; falling back to debug signing."
+          else
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > apps/mobile/android/app/release.keystore
+            python3 <<'PY'
+          import pathlib, re
+          p = pathlib.Path('apps/mobile/android/app/build.gradle')
+          s = p.read_text()
+          release = """
+                  release {
+                      storeFile file('release.keystore')
+                      storeType 'PKCS12'
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+          """
+          if 'release.keystore' not in s:
+              if 'signingConfigs {' in s:
+                  s = s.replace('signingConfigs {', 'signingConfigs {' + release, 1)
+              elif 'buildTypes {' in s:
+                  s = s.replace('buildTypes {', 'signingConfigs {' + release + '    }\n\n    buildTypes {', 1)
+          s, n = re.subn(r'(release\s*\{[^}]*?signingConfig\s+)signingConfigs\.debug', r'\1signingConfigs.release', s, count=1, flags=re.S)
+          if n == 0 and 'signingConfig signingConfigs.release' not in s:
+              s = re.sub(r'(buildTypes\s*\{.*?release\s*\{)', r'\1\n            signingConfig signingConfigs.release', s, count=1, flags=re.S)
+          p.write_text(s)
+          print('Configured release signing in', p)
+          PY
+          fi
+
+      - name: Build release APK
         working-directory: apps/mobile/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon
 
       - name: Collect APK
