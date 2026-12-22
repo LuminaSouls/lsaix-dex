@@ -789,7 +789,7 @@ export interface BadgeParams {
   threshold: bigint; claimPriceWei: bigint; maxSupply: bigint;
   claimStart: bigint; claimEnd: bigint; active: boolean;
 }
-export const FIRST_DAY_BADGE_IMAGE = 'https://luminasouls.xyz/badges/first-day.webp';
+export const FIRST_DAY_BADGE_IMAGE = 'https://dex.luminasouls.xyz/badge-images/first-day.webp';
 export function seedBadges(): DemoBadges {
   const mk = (p: Partial<DemoBadge> & Pick<DemoBadge, 'id' | 'name' | 'description' | 'conditionType'>): DemoBadge => ({
     imageURI: '', threshold: '0', claimPriceWei: '0', maxSupply: '0', minted: 0,

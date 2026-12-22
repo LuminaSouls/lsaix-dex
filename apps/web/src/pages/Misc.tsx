@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PREVIEW_IMAGE, PROMO_IMAGE } from '../assets/images';
+import { PROMO_IMAGE } from '../assets/images';
 import { OfficialLinksList } from '../components/OfficialLinks';
 import {
   ALL_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, SEPOLIA_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
@@ -206,8 +206,6 @@ export function AboutPage() {
           <div className="kv"><span className="k">Mainnet</span><span className="v danger">🔒 {t('readOnly')}</span></div>
           <div className="kv"><span className="k">{t('ownerWallet')}</span><span className="v mono">{shortAddr(OWNER_ADDRESS)}</span></div>
           <div className="kv"><span className="k">SOUL</span><span className="v num">1 SOUL = 1 Sepolia ETH = 3,000 tUSDC</span></div>
-          <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={PREVIEW_IMAGE} loading="lazy" decoding="async" alt="LuminaSouls DEX app preview"
-            style={{ borderRadius: 14, marginTop: 12, maxWidth: '100%' }} />
           <p className="small muted" style={{ marginTop: 8 }}>
             {lang === 'ar'
               ? 'كل العملات على هذه المنصة تجريبية وبلا قيمة حقيقية. لا ترسل أبدًا أموالًا حقيقية أو عبارة استرداد لأي شخص.'

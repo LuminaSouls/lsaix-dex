@@ -86,15 +86,15 @@ export const referralReason = (invitee: string, side: 'referrer' | 'invitee'): s
 
 /** Referral NFT badge tiers: at 10/50/100/500 APPROVED referrals the
  *  referrer mints a soulbound ERC1155 badge (LuminaBadges.claim) whose
- *  image is a real Lumina Souls collection NFT. The deployed badges
+ *  image is the official soulbound badge artwork (badgeArt). The deployed badges
  *  contract has no referral-count condition, so badges are created by
  *  the admin as ManualWhitelist (condition 6, threshold = tier) and the
  *  admin whitelists referrers who reached the tier (Admin > referrals);
  *  the user then mints it themselves with a Sepolia transaction. */
-export interface ReferralBadgeTier { threshold: number; nftId: number; image: string }
-export const REFERRAL_BADGE_TIERS: ReferralBadgeTier[] = [10, 50, 100, 500].map((threshold, i) => {
-  const nftId = [42, 512, 1203, 5000][i] ?? 42;
-  return { threshold, nftId, image: `https://luminasouls.xyz/nft/${nftId}.webp` };
+export interface ReferralBadgeTier { threshold: number; key: string; image: string }
+export const REFERRAL_BADGE_TIERS: ReferralBadgeTier[] = [10, 50, 100, 500].map((threshold) => {
+  const key = `referral-${threshold}`;
+  return { threshold, key, image: `https://dex.luminasouls.xyz/badge-images/${key}.webp` };
 });
 export const referralBadgeName = (threshold: number): string =>
   `Referral ${threshold} / شارة إحالات ${threshold}`;
@@ -116,15 +116,14 @@ export function findReferralBadge<T extends { name: string; description: string 
  *  until the live streak reaches the tier, and missing a day resets the
  *  streak (eligibility must be rebuilt). Soulbound ERC1155. */
 export interface CheckinBadgeTier {
-  week: number; threshold: number; conditionType: 7 | 1; nftId: number | null; image: string;
+  week: number; threshold: number; conditionType: 7 | 1; key: string; image: string;
 }
-const CHECKIN_NFT_IDS = [7, 15, 42, 99, 333, 512, 1203, 1500, 2048, 3001, 5000, 3];
 export const CHECKIN_BADGE_TIERS: CheckinBadgeTier[] = [
-  { week: 0, threshold: 1, conditionType: 7, nftId: null,
-    image: 'https://luminasouls.xyz/badges/first-day.webp' },
-  ...CHECKIN_NFT_IDS.map((nftId, i) => ({
-    week: i + 1, threshold: (i + 1) * 7, conditionType: 1 as const, nftId,
-    image: `https://luminasouls.xyz/nft/${nftId}.webp`,
+  { week: 0, threshold: 1, conditionType: 7, key: 'first-day',
+    image: 'https://dex.luminasouls.xyz/badge-images/first-day.webp' },
+  ...Array.from({ length: 12 }, (_, i) => ({
+    week: i + 1, threshold: (i + 1) * 7, conditionType: 1 as const, key: `week-${i + 1}`,
+    image: `https://dex.luminasouls.xyz/badge-images/week-${i + 1}.webp`,
   })),
 ];
 export const checkinBadgeName = (week: number): string =>

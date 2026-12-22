@@ -13,6 +13,7 @@ import {
   setBadgeWhitelistOnchain, type BadgeView,
 } from '../lib/badges';
 import { badgesDeployed } from '../config';
+import { BADGE_ART } from '../assets/badgeArt';
 import { demoBadgeEligible, demoClaimBadge, demoCreateBadge, demoSetBadgeWhitelist } from '../lib/demo';
 import { approveReferralOnchain, claimReferralOnchain, readReferralRegistry, readReferrals, registerReferralCodeOnchain, resolveReferrerCode } from '../lib/onchain';
 import { demoClaimReferral, demoSetReferralPoints } from '../lib/demo';
@@ -383,16 +384,16 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
           return (
             <div key={tier.threshold} className="list-item" style={{ alignItems: 'flex-start' }}>
               <span style={{ position: 'relative', display: 'inline-block' }}>
-                <img src={b?.imageURI || tier.image} alt={`Lumina Souls #${tier.nftId}`}
+                <img src={BADGE_ART[tier.key] || b?.imageURI || tier.image} alt={referralBadgeName(tier.threshold)}
                   width={144} height={144} loading="lazy"
                   style={{ borderRadius: 16, objectFit: 'cover', maxWidth: '100%',
                     opacity: reached || b?.owned ? 1 : 0.45, filter: reached || b?.owned ? 'none' : 'grayscale(0.6)' }}
-                  onError={(e) => { e.currentTarget.src = tier.image; }} />
+                  onError={(e) => { e.currentTarget.src = BADGE_ART[tier.key] || tier.image; }} />
                 {!reached && !b?.owned && (
                   <span style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 26 }}>🔒</span>)}
               </span>
               <span className="grow small">
-                <b>{referralBadgeName(tier.threshold)} · NFT #{tier.nftId}</b><br />
+                <b>{referralBadgeName(tier.threshold)} · NFT</b><br />
                 {L.badgeProgress}: <span className="num">{Math.min(approvedCount, tier.threshold)} / {tier.threshold}</span>
                 <span style={{ display: 'block', height: 8, borderRadius: 999, margin: '6px 0',
                   background: 'var(--card2, #241543)', overflow: 'hidden' }}>
@@ -485,7 +486,7 @@ export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
             <div key={tier.threshold} className="list-item">
               <span className="grow small"><b className="num">{tier.threshold}</b> · {L.badgeEligible}: <span className="num">{eligible.length}</span></span>
               {!b ? (
-                <button className="btn sm primary" onClick={() => create(tier.threshold, tier.image)}>{L.badgeCreate}</button>
+                <button className="btn sm primary" onClick={() => create(tier.threshold, BADGE_ART[tier.key] || tier.image)}>{L.badgeCreate}</button>
               ) : (
                 <button className="btn sm" disabled={!eligible.length}
                   onClick={() => whitelist(tier.threshold, b, eligible)}>{L.badgeWhitelist}</button>
@@ -549,18 +550,18 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
           return (
             <div key={tier.week} className="list-item" style={{ alignItems: 'flex-start' }}>
               <span style={{ position: 'relative', display: 'inline-block' }}>
-                <img src={b?.imageURI || tier.image}
-                  alt={tier.nftId ? `Lumina Souls #${tier.nftId}` : 'First Day'}
+                <img src={BADGE_ART[tier.key] || b?.imageURI || tier.image}
+                  alt={checkinBadgeName(tier.week)}
                   width={144} height={144} loading="lazy"
                   style={{ borderRadius: 16, objectFit: 'cover', maxWidth: '100%',
                     opacity: reached || b?.owned ? 1 : 0.45,
                     filter: reached || b?.owned ? 'none' : 'grayscale(0.6)' }}
-                  onError={(e) => { e.currentTarget.src = tier.image; }} />
+                  onError={(e) => { e.currentTarget.src = BADGE_ART[tier.key] || tier.image; }} />
                 {!reached && !b?.owned && (
                   <span style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 26 }}>🔒</span>)}
               </span>
               <span className="grow small">
-                <b>{checkinBadgeName(tier.week)}{tier.nftId ? ` · NFT #${tier.nftId}` : ''}</b><br />
+                <b>{checkinBadgeName(tier.week)} · NFT</b><br />
                 {tier.week === 0 ? L.checkinFirstDay : `${tier.threshold} ${L.checkinDay}`}:
                 {' '}<span className="num">{prog} / {tier.threshold}</span>
                 <span style={{ display: 'block', height: 8, borderRadius: 999, margin: '6px 0',

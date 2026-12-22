@@ -13,6 +13,7 @@ import {
 } from '../chain/referral';
 import { fetchBadges, type BadgeView } from '../chain/badges';
 import { badgesDeployed } from '../config/contracts';
+import { BADGE_ART, BADGE_ART_DATA } from './badgeArt';
 import { demoBadgeEligible } from '../chain/demo';
 import { demoBadgeView } from '../chain/badges';
 import { fetchReferrals, fetchReferralRegistry, resolveReferrerCode } from '../chain/rewards';
@@ -322,15 +323,15 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
             backgroundColor: colors.bg2,
           }}>
             <View>
-              <Image source={{ uri: b?.imageURI || tier.image }}
+              <Image source={BADGE_ART[tier.key]}
                 style={{ width: 112, height: 112, borderRadius: 16, opacity: reached || b?.owned ? 1 : 0.45 }}
-                resizeMode="cover" accessibilityLabel={`Lumina Souls #${tier.nftId}`} />
+                resizeMode="cover" accessibilityLabel={referralBadgeName(tier.threshold)} />
               {!reached && !b?.owned && (
                 <Text style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 22 }}>🔒</Text>)}
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
               <Text style={{ color: colors.text, fontWeight: '900' }}>
-                {referralBadgeName(tier.threshold)} · NFT #{tier.nftId}
+                {referralBadgeName(tier.threshold)} · NFT
               </Text>
               <Text style={s.label}>{L.badgeProgress}: {Math.min(approvedCount, tier.threshold)} / {tier.threshold}</Text>
               <View style={{ height: 8, borderRadius: 999, backgroundColor: colors.card, overflow: 'hidden' }}>
@@ -409,7 +410,7 @@ export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
             <Text style={s.label}>{tier.threshold} · {L.badgeEligible}: {eligible.length}</Text>
             {!b ? (
               <GoldButton label={L.badgeCreate} disabled={app.chainId === 1}
-                onPress={() => create(tier.threshold, tier.image)} />
+                onPress={() => create(tier.threshold, BADGE_ART_DATA[tier.key] || tier.image)} />
             ) : (
               <GhostButton label={L.badgeWhitelist} disabled={!eligible.length || app.chainId === 1}
                 onPress={() => whitelist(tier.threshold, b, eligible)} />
@@ -465,16 +466,16 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
             backgroundColor: colors.bg2,
           }}>
             <View>
-              <Image source={{ uri: b?.imageURI || tier.image }}
+              <Image source={BADGE_ART[tier.key]}
                 style={{ width: 112, height: 112, borderRadius: 16, opacity: reached || b?.owned ? 1 : 0.45 }}
                 resizeMode="cover"
-                accessibilityLabel={tier.nftId ? `Lumina Souls #${tier.nftId}` : 'First Day'} />
+                accessibilityLabel={checkinBadgeName(tier.week)} />
               {!reached && !b?.owned && (
                 <Text style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 22 }}>🔒</Text>)}
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
               <Text style={{ color: colors.text, fontWeight: '900' }}>
-                {checkinBadgeName(tier.week)}{tier.nftId ? ` · NFT #${tier.nftId}` : ''}
+                {checkinBadgeName(tier.week)} · NFT
               </Text>
               <Text style={s.label}>
                 {tier.week === 0 ? L.checkinFirstDay : `${tier.threshold} ${L.checkinDay}`}: {prog} / {tier.threshold}
