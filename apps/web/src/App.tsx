@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react';
+import { LOGO_IMAGE, OFFICIAL_LINKS } from './config';
+import { BannedPage, WarnedBanner } from './pages/Misc';
+import type { MsgKey } from './i18n';
+import { AppProvider, useApp, type Route } from './state/AppContext';
+import { DemoBadge, TestnetBadge } from './components/ui';
+import { shortAddr } from './lib/format';
+import { HomePage, TradePage } from './pages/HomeTrade';
+import { PoolsPage, StakePage } from './pages/PoolsStake';
+import { LaunchPage, RewardsPage } from './pages/LaunchRewards';
+import { AboutPage, AdminPage, SettingsPage, WalletPage } from './pages/Misc';
+import { InfoPage } from './pages/Info';
+import { Drawer, HamburgerButton } from './components/Drawer';
+
+const NAV: { route: Route; key: MsgKey; icon: string; tab?: boolean }[] = [
+  { route: 'home', key: 'navHome', icon: '⌂', tab: true },
+  { route: 'trade', key: 'navTrade', icon: '⇄', tab: true },
+  { route: 'pools', key: 'navPools', icon: '◉' },
+  { route: 'stake', key: 'navStake', icon: '✦', tab: true },
+  { route: 'launch', key: 'navLaunch', icon: '🚀' },
+  { route: 'rewards', key: 'navRewards', icon: '★', tab: true },
+  { route: 'wallet', key: 'navWallet', icon: '👛', tab: true },
+  { route: 'about', key: 'navAbout', icon: 'ℹ' },
+  { route: 'admin', key: 'navAdmin', icon: '🛡' },
+  { route: 'settings', key: 'navSettings', icon: '⚙' },
+];
+
+function Shell() {
+  const { t, route, section, go, lang, setLang, address, chainId, connect, connecting, isOwner, deployed, modRecord } = useApp();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [lastDrawerKey, setLastDrawerKey] = useState<string | null>(null);
+  // Drawer deep-link: scroll to the targeted section after the page renders.
+  useEffect(() => {
+    if (!section) return undefined;
+    const id = setTimeout(() => {
+      document.getElementById(`sec-${section.name}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+    return () => clearTimeout(id);
+  }, [route, section]);
+  const showAdmin = isOwner || !deployed;
+  const banned = modRecord?.status === 2;
+  const nav = NAV.filter((n) => n.route !== 'admin' || showAdmin);
+  return (
+    <div className="shell">
+      <header className="header">
+        <div className="header-in">
+          <a className="brand" href="#/home" onClick={(e) => { e.preventDefault(); go('home'); }}>
+            <img src={LOGO_IMAGE} alt="LuminaSouls DEX" width={38} height={38}
+              style={{ borderRadius: '50%' }} />
+            <span>LuminaSouls<small>DEX · Sepolia</small></span>
+          </a>
+          <nav className="topnav" aria-label="main">
+            {nav.map((n) => (
+              <a key={n.route} href={`#/${n.route}`} className={route === n.route ? 'active' : ''}
+                onClick={(e) => { e.preventDefault(); go(n.route); }}>{t(n.key)}</a>
+            ))}
+          </nav>
+          <div className="header-actions">
+            <span className="hide-phone"><TestnetBadge /></span>
+            <span className="hide-phone"><DemoBadge /></span>
+            <button className="chip" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+              aria-label={t('language')}>{lang === 'ar' ? 'EN' : 'عربي'}</button>
+            {address ? (
+              <button className="btn sm" onClick={() => go('wallet')}>
+                <span className="dot" style={{ width: 8, height: 8, borderRadius: '50%', background: chainId === 11155111 ? 'var(--success)' : 'var(--danger)', display: 'inline-block' }} />
+                <span className="mono">{shortAddr(address)}</span>
+              </button>
+            ) : (
+              <button className="btn primary sm" disabled={connecting} onClick={() => void connect()}>
+                {connecting ? t('loading') : t('connectWallet')}
+              </button>
+            )}
+            <HamburgerButton onClick={() => setDrawerOpen(true)} />
+          </div>
+        </div>
+      </header>
+      <WarnedBanner />
+      <main className="main">
+        {banned && route !== 'about' && route !== 'info' ? <BannedPage /> : <>
+        {route === 'home' && <HomePage />}
+        {route === 'trade' && <TradePage />}
+        {route === 'pools' && <PoolsPage />}
+        {route === 'stake' && <StakePage />}
+        {route === 'launch' && <LaunchPage />}
+        {route === 'rewards' && <RewardsPage />}
+        {route === 'wallet' && <WalletPage />}
+        {route === 'about' && <AboutPage />}
+        {route === 'admin' && <AdminPage />}
+        {route === 'settings' && <SettingsPage />}
+        {route === 'info' && <InfoPage />}
+        </>}
+      </main>
+      <footer className="footer">
+        <div className="footer-in">
+          <div>
+            <b>✦ LuminaSouls DEX</b> <TestnetBadge /> <DemoBadge />
+            <p className="small muted" style={{ margin: '6px 0 0' }}>{t('footerNote')}</p>
+          </div>
+          <div className="footer-links">
+            <a href={OFFICIAL_LINKS.website} target="_blank" rel="noreferrer">{t('website')}</a>
+            <a href={OFFICIAL_LINKS.lsAiXChat} target="_blank" rel="noreferrer">{t('chatApp')}</a>
+            <a href={OFFICIAL_LINKS.x} target="_blank" rel="noreferrer">X</a>
+            <a href={OFFICIAL_LINKS.discord} target="_blank" rel="noreferrer">{t('discord')}</a>
+            <a href={OFFICIAL_LINKS.github} target="_blank" rel="noreferrer">{t('github')}</a>
+          </div>
+        </div>
+      </footer>
+      <nav className="tabbar" aria-label="mobile">
+        {NAV.filter((n) => n.tab).map((n) => (
+          <a key={n.route} href={`#/${n.route}`} className={route === n.route ? 'active' : ''}
+            onClick={(e) => { e.preventDefault(); go(n.route); }}>
+            <span className="ic" aria-hidden>{n.icon}</span>{t(n.key)}
+          </a>
+        ))}
+      </nav>
+      <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)}
+        lastKey={lastDrawerKey} onSelect={setLastDrawerKey} />
+      <Toasts />
+    </div>
+  );
+}
+function Toasts() {
+  const { toasts } = useApp();
+  return (
+    <div className="toasts" aria-live="polite">
+      {toasts.map((x) => <div key={x.id} className={`toast ${x.kind}`}>{x.text}</div>)}
+    </div>
+  );
+}
+export default function App() {
+  return <AppProvider><Shell /></AppProvider>;
+}

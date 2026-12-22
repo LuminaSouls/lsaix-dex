@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#160a2e" />
+    <meta name="description" content="LuminaSouls DEX — منصة تداول لامركزية على شبكة Ethereum Sepolia التجريبية. Sepolia testnet only; no real funds." />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <meta name="referrer" content="no-referrer" />
+    <!-- CSP: no inline/eval scripts; images https-only (token logos);
+         connect https-only (Sepolia RPC + wallet). style 'unsafe-inline'
+         is required for React inline style attributes. frame-ancestors /
+         X-Content-Type-Options etc. must be real HTTP headers — see README. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' data:; connect-src 'self' https: wss:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <title>LuminaSouls DEX — Sepolia Testnet</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

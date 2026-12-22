@@ -1,0 +1,59 @@
+import type { Address } from 'viem';
+import { CONTRACTS } from './contracts';
+
+/** Built-in symbols plus any user-imported custom token symbol. */
+export type TokenSymbol = string;
+export interface Token {
+  symbol: TokenSymbol; name: string; decimals: number;
+  address: Address | null; native?: boolean; color: string; glyph: string;
+  custom?: boolean;
+}
+
+/** All built-in tokens are Sepolia TEST tokens with no real value. */
+export const BUILTIN_TOKENS: Token[] = [
+  { symbol: 'SOUL', name: 'Lumina Soul (test)', decimals: 18, address: CONTRACTS.soul, color: '#F5C451', glyph: '✦' },
+  { symbol: 'ETH', name: 'Sepolia Ether (test)', decimals: 18, address: null, native: true, color: '#9B6BFF', glyph: 'Ξ' },
+  { symbol: 'WETH', name: 'Wrapped Ether (test)', decimals: 18, address: CONTRACTS.weth, color: '#c9b8e8', glyph: 'Ξ' },
+  { symbol: 'tUSDC', name: 'Test USD Coin', decimals: 6, address: CONTRACTS.tusdc, color: '#6bb8ff', glyph: '$' },
+  { symbol: 'tUSDT', name: 'Test Tether USD', decimals: 6, address: CONTRACTS.tusdt, color: '#4fd8b0', glyph: '₮' },
+  { symbol: 'tDAI', name: 'Test Dai', decimals: 18, address: CONTRACTS.tdai, color: '#f5b84f', glyph: '◈' },
+  { symbol: 'tWBTC', name: 'Test Wrapped BTC', decimals: 8, address: CONTRACTS.twbtc, color: '#ff9a3d', glyph: '₿' },
+  { symbol: 'tLINK', name: 'Test Chainlink', decimals: 18, address: CONTRACTS.tlink, color: '#7a9bff', glyph: '⬡' },
+];
+
+/** User-imported tokens (persisted locally, registered by AppContext). */
+let customTokens: Token[] = [];
+export const registerCustomTokens = (list: Token[]) => { customTokens = list; };
+export const getCustomTokens = (): Token[] => customTokens;
+export const allTokens = (): Token[] => [...BUILTIN_TOKENS, ...customTokens];
+/** Back-compat static list (built-ins only); prefer app.tokens in UI. */
+export const TOKENS: Token[] = BUILTIN_TOKENS;
+
+export const tokenBySymbol = (s: TokenSymbol): Token =>
+  allTokens().find((t) => t.symbol === s) ?? BUILTIN_TOKENS[0]!;
+export const tokenByAddress = (a?: string | null): Token | undefined =>
+  a ? allTokens().find((t) => t.address && t.address.toLowerCase() === a.toLowerCase()) : undefined;
+
+/** Demo / expected on-chain pools. ETH trades against WETH pools 1:1. */
+export const POOL_PAIRS: [TokenSymbol, TokenSymbol][] = [
+  ['SOUL', 'WETH'], ['SOUL', 'tUSDC'], ['SOUL', 'tUSDT'], ['tUSDC', 'tUSDT'],
+  ['WETH', 'tUSDC'], ['SOUL', 'tWBTC'], ['SOUL', 'tLINK'], ['tUSDC', 'tDAI'],
+];
+
+/** Launch reference prices (testnet): 1 SOUL = 0.5 ETH = 1,500 tUSDC (ETH ref 3,000),
+ *  1 SOUL = 0.015 tWBTC, 1 SOUL = 75 tLINK. Prices move with trades. */
+export const SOUL_REF = { eth: 0.5, tusdc: 1500, twbtc: 0.015, tlink: 75 } as const;
+
+/** Faucet claim amounts (defaults; on-chain read via getFaucetTokens when deployed). */
+export const FAUCET_AMOUNTS: { symbol: TokenSymbol; amount: string }[] = [
+  { symbol: 'SOUL', amount: '2' },
+  { symbol: 'tUSDC', amount: '1000' },
+  { symbol: 'tUSDT', amount: '1000' },
+  { symbol: 'tDAI', amount: '1000' },
+  { symbol: 'tWBTC', amount: '0.01' },
+  { symbol: 'tLINK', amount: '50' },
+];
+
+/** Trading fee: 2.5% default to the project wallet, admin-capped at 5% (500 bps). */
+export const DEFAULT_FEE_BPS = 250;
+export const MAX_FEE_BPS = 500;

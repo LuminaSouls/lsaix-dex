@@ -1,0 +1,52 @@
+/* LuminaSouls DEX — design tokens. Components use ONLY these variables. */
+:root {
+  /* Brand: deep purple cosmic + gold (mirrors apps/mobile theme) */
+  --bg: #160a2e;
+  --bg-2: #1d0f3d;
+  --bg-3: #120722;
+  --card: #241447;
+  --card-2: #2d1a56;
+  --card-3: #38206b;
+  --border: #4a2f7d;
+  --border-soft: rgba(155, 107, 255, 0.28);
+  --gold: #f5c451;
+  --gold-2: #ffd97a;
+  --gold-dark: #c9932b;
+  --gold-text: #2a1a05;
+  --text: #fff7e6;
+  --muted: #c9b8e8;
+  --muted-2: #9d8ac4;
+  --violet: #9b6bff;
+  --violet-glow: #7c4dff;
+  --danger: #ff7a7a;
+  --success: #7be3a8;
+  --warn: #ffd27a;
+  --info: #7ac7ff;
+
+  /* Spacing scale: 4/8/12/16/24/32 (+48 for section gaps) */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
+
+  /* Radius */
+  --r-sm: 10px; --r-md: 14px; --r-lg: 18px; --r-xl: 24px; --r-pill: 999px;
+
+  /* Typography scale */
+  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 15px; --fs-lg: 18px;
+  --fs-xl: 22px; --fs-2xl: 28px; --fs-3xl: 36px; --fs-hero: clamp(30px, 5vw, 52px);
+  --lh: 1.55;
+  --font: "Segoe UI", "Noto Kufi Arabic", "IBM Plex Sans Arabic", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Shadows / glows */
+  --shadow-card: 0 10px 30px rgba(5, 2, 16, 0.45);
+  --shadow-pop: 0 18px 48px rgba(5, 2, 16, 0.6);
+  --glow-gold: 0 0 0 1px rgba(245, 196, 81, 0.35), 0 6px 24px rgba(245, 196, 81, 0.28);
+  --glow-violet: 0 0 24px rgba(124, 77, 255, 0.35);
+
+  /* Layout */
+  --maxw: 1280px;
+  --header-h: 64px;
+  --tabbar-h: 64px;
+  --touch: 44px;
+  --transition: 160ms ease;
+}

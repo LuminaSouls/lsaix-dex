@@ -1,0 +1,560 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { boundedInt, copySensitive } from '../utils/security';
+import { fetchModRecord, fetchModLists, type ModRecord } from '../chain/moderation';
+import { fetchEscrowCases, type EscrowCase } from '../chain/escrow';
+import { demoModRecordOf, demoTotalStaked as demoStakedOf, type DemoEscrowCase } from '../chain/demo';
+import {
+  demoLeaderboard, rankEntries, eligibleBelowTop500, drawRandomWinners, listHashOf,
+  seedCommitmentOf, toCsv, LB_CONFIG_KEY, DEFAULT_LB_CONFIG, type LeaderboardConfig,
+} from '../chain/leaderboard';
+import { publicClient } from '../chain/client';
+import * as Crypto from 'expo-crypto';
+import { isAddress, type Address } from 'viem';
+import { useApp } from '../state/AppContext';
+import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
+import { colors } from '../theme';
+import { fmt, fmtDate, parseAmount, shortAddr } from '../utils/format';
+import { codeHashOf, demoTotalStaked, STAKE_TIERS } from '../chain/demo';
+import { fetchAdminStats, fetchPendingSocial, fetchCodeOnChain, type AdminStats } from '../chain/rewards';
+import { fetchLaunchStats, type LaunchStats } from '../chain/launch';
+import { tokenBySymbol } from '../config/tokens';
+import { BadgeAdminManager } from '../components/Badges';
+
+interface LocalCode { hash: string; code: string; points: number; maxUsers: number; expiryDays: number; createdAt: number; }
+const CODES_KEY = 'lsaix.adminCodes.v1';
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+async function generateCode(): Promise<string> {
+  const bytes = await Crypto.getRandomBytesAsync(24);
+  const group = (offset: number) => Array.from({ length: 4 }, (_, i) => CODE_ALPHABET[bytes[offset + i]! % CODE_ALPHABET.length]).join('');
+  return `LS-${group(0)}-${group(4)}-${group(8)}`;
+}
+export default function Admin() {
+  const app = useApp(); const { t } = app;
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const [stats, setStats] = useState<AdminStats | null>(null);
+  const [launchStats, setLaunchStats] = useState<LaunchStats | null>(null);
+  const [loadingStats, setLoadingStats] = useState(false);
+  const [pending, setPending] = useState<Address[]>([]);
+  const [localCodes, setLocalCodes] = useState<LocalCode[]>([]);
+  const [codeChain, setCodeChain] = useState<Record<string, { redeemed: number; active: boolean }>>({});
+  const [newCode, setNewCode] = useState<string | null>(null);
+  const [codePoints, setCodePoints] = useState('100'); const [codeMax, setCodeMax] = useState('10'); const [codeExpiry, setCodeExpiry] = useState('30');
+  const [feeTo, setFeeTo] = useState(''); const [feeBpsInput, setFeeBpsInput] = useState(String(app.feeBps));
+  const [awardAddr, setAwardAddr] = useState(''); const [awardAmt, setAwardAmt] = useState('50');
+  const [sched, setSched] = useState<[string, string, string]>(['10', '50', '100']);
+  const [aprInputs, setAprInputs] = useState<string[]>(STAKE_TIERS.map((x) => String(x.aprBps / 100)));
+  const [projFee, setProjFee] = useState('500'); const [creationFeeEth, setCreationFeeEth] = useState('0.01');
+  const [cancelId, setCancelId] = useState('');
+  const [modAddr, setModAddr] = useState(''); const [modReason, setModReason] = useState('');
+  const [modProfile, setModProfile] = useState<ModRecord | null>(null);
+  const [modLists, setModLists] = useState<ModRecord[]>([]);
+  const [escrowCases, setEscrowCases] = useState<EscrowCase[]>([]);
+  const [modPresaleId, setModPresaleId] = useState('0');
+  const [unbanToo, setUnbanToo] = useState(true);
+  const [lbCfg, setLbCfg] = useState<LeaderboardConfig>(DEFAULT_LB_CONFIG);
+  const [lbSnapshot, setLbSnapshot] = useState<string | null>(null);
+  const [lbSeed, setLbSeed] = useState(''); const [lbCommit, setLbCommit] = useState('');
+  const [lbWinners, setLbWinners] = useState<string>('');
+  useEffect(() => {
+    AsyncStorage.getItem(LB_CONFIG_KEY).then((r) => {
+      if (r) setLbCfg({ ...DEFAULT_LB_CONFIG, ...(JSON.parse(r) as LeaderboardConfig) });
+    }).catch(() => undefined);
+  }, []);
+  const lbRanked = () => rankEntries(app.demoMode
+    ? demoLeaderboard(app.address, demo?.rewards.points ?? 0, demo?.rewards.checkin.total ?? 0)
+    : []);
+  const locked = app.chainId === 1;
+
+  const load = useCallback(async () => {
+    if (app.demoMode) return;
+    setLoadingStats(true); setErr(null);
+    try {
+      const [st, ls, pend] = await Promise.all([
+        fetchAdminStats(), fetchLaunchStats().catch(() => null), fetchPendingSocial(),
+      ]);
+      setStats(st); setLaunchStats(ls); setPending(pend);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setLoadingStats(false); }
+  }, [app.demoMode]);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    // Plaintext promo codes are bearer secrets: keep them in SecureStore,
+    // migrating (and deleting) any legacy AsyncStorage copy.
+    (async () => {
+      try {
+        const secure = await SecureStore.getItemAsync(CODES_KEY);
+        if (secure) { setLocalCodes(JSON.parse(secure) as LocalCode[]); return; }
+        const legacy = await AsyncStorage.getItem(CODES_KEY);
+        if (legacy) {
+          setLocalCodes(JSON.parse(legacy) as LocalCode[]);
+          await SecureStore.setItemAsync(CODES_KEY, legacy);
+          await AsyncStorage.removeItem(CODES_KEY);
+        }
+      } catch { /* ignore */ }
+    })();
+  }, []);
+  useEffect(() => {
+    if (app.demoMode) return;
+    fetchModLists().then((r) => setModLists(r.records)).catch(() => undefined);
+    fetchEscrowCases().then(setEscrowCases).catch(() => undefined);
+  }, [app.demoMode, app.activity.length]);
+  useEffect(() => {
+    if (app.demoMode || !localCodes.length) return;
+    localCodes.forEach((c) => {
+      fetchCodeOnChain(c.hash).then((info) =>
+        setCodeChain((prev) => ({ ...prev, [c.hash]: { redeemed: Number(info.redeemedCount), active: info.active } })))
+        .catch(() => undefined);
+    });
+  }, [app.demoMode, localCodes]);
+
+  if (!app.adminUnlocked) {
+    return (
+      <Screen><ScrollView contentContainerStyle={{ gap: 12 }}>
+        <Title>🔒 {t.adminTitle}</Title>
+        <TestnetBadge compact />
+        <Card><Sub>{t.adminLocked}</Sub><Sub>{t.address}: {shortAddr(app.address)}</Sub></Card>
+      </ScrollView></Screen>
+    );
+  }
+  const run = (fn: () => Promise<void>, after?: () => void) => {
+    setBusy(true); setErr(null);
+    fn().then(() => { Alert.alert(t.success, app.demoMode ? t.simulated : t.txSent); after?.(); void load(); })
+      .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  const demo = app.demo;
+  const demoStats = app.demoMode && demo ? {
+    uniqueUsers: 128 + (demo.rewards.points > 0 ? 1 : 0),
+    txCount: 342 + app.activity.length,
+    totalVolume: BigInt(demo.rewards.volumeTusdc) + 1250000n * 10n ** 6n,
+    poolsCount: demo.pools.length,
+    tvl: demo.pools.reduce((acc, p) => acc + (p.b === 'tUSDC' ? BigInt(p.reserveB) * 2n : p.a === 'tUSDC' ? BigInt(p.reserveA) * 2n : 0n), 0n),
+    pointsIssued: demo.rewards.points + 48210,
+    totalStaked: demoTotalStaked(demo),
+    codesCreated: demo.rewards.codes.length,
+    codesRedeemed: demo.rewards.codes.reduce((a, c) => a + c.redeemedCount, 0),
+    checkInsAll: demo.rewards.checkin.total + 912,
+    checkInsToday: 37,
+  } : null;
+  const statRow = (label: string, value: string) => (
+    <Row><Text style={s.label}>{label}</Text><Text style={s.value}>{value}</Text></Row>
+  );
+  const feesList = app.demoMode && demo
+    ? Object.entries(demo.rewards.feesCollected).map(([symbol, amount]) => ({ symbol, amount: BigInt(amount) }))
+    : (stats?.feesByToken ?? []).map((f) => ({ symbol: f.symbol, amount: f.amount }));
+  const faucetPaused = app.demoMode ? (demo?.rewards.faucetPaused ?? false) : stats?.faucetPaused;
+  const pendingList: { user: Address; handle?: string }[] = app.demoMode
+    ? (demo?.rewards.social.state === 1 && app.address
+        ? [{ user: app.address, handle: demo.rewards.social.handle }] : [])
+    : pending.map((user) => ({ user }));
+
+  return (
+    <Screen>
+      <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+        <Title>♛ {t.adminTitle}{app.demoMode ? ` (${t.demo})` : ''}</Title>
+        <TestnetBadge compact />
+        <DemoBanner /><MainnetBanner /><ErrorText text={err} />
+        {app.demoMode && <Sub>{t.adminDemoNote}</Sub>}
+        <Card>
+          <Row><Title>{t.activity}</Title>
+            <GhostButton label={t.refresh} onPress={() => { void app.refresh(); void load(); }} /></Row>
+          {loadingStats && <ActivityIndicator color={colors.gold} />}
+          {demoStats && <>
+            {statRow(t.uniqueUsers, String(demoStats.uniqueUsers))}
+            {statRow(t.txCount, String(demoStats.txCount))}
+            {statRow(t.totalVolumeStat, `${fmt(demoStats.totalVolume, 6, 0)} tUSDC`)}
+            {statRow(t.poolsCount, String(demoStats.poolsCount))}
+            {statRow(t.tvl, `$${fmt(demoStats.tvl, 6, 0)}`)}
+            {statRow(t.totalPointsIssued, String(demoStats.pointsIssued))}
+            {statRow(t.totalStaked, `${fmt(demoStats.totalStaked, 18, 2)} SOUL`)}
+            {statRow(t.codesStat, `${demoStats.codesCreated} / ${demoStats.codesRedeemed}`)}
+            {statRow(t.checkinsStat, `${demoStats.checkInsAll} / ${demoStats.checkInsToday}`)}
+          </>}
+          {!app.demoMode && stats && <>
+            {statRow(t.uniqueUsers, String(stats.uniqueUsers))}
+            {statRow(t.txCount, String(stats.txCount))}
+            {statRow(t.totalVolumeStat, `${fmt(stats.totalVolume, 6, 0)} tUSDC`)}
+            {statRow(t.poolsCount, String(stats.poolsCount))}
+            {statRow(t.tvl, `$${fmt(stats.tvlTusdc, 6, 0)}`)}
+            {statRow(t.totalPointsIssued, stats.totalPointsIssued.toString())}
+            {statRow(t.totalStaked, `${fmt(stats.totalStaked, 18, 2)} SOUL`)}
+            {statRow(t.rewardsPool, `${fmt(stats.rewardsPool, 18, 2)} SOUL`)}
+            {statRow(t.codesStat, `${stats.codesCreated.toString()} / ${stats.codesRedeemed.toString()}`)}
+            {statRow(t.checkinsStat, `${stats.checkInsAll.toString()} / ${stats.checkInsToday}`)}
+            {stats.poolRows.map((p) => (
+              <Text key={p.pair} style={s.label}>{p.a}/{p.b}: {fmt(p.reserveA, tokenBySymbol(p.a).decimals, 2)} · {fmt(p.reserveB, tokenBySymbol(p.b).decimals, 2)}</Text>
+            ))}
+          </>}
+          <Sub>{t.scanNote}</Sub>
+        </Card>
+
+        <Card>
+          <Title>{t.launchpadStats}</Title>
+          {app.demoMode && demo ? <>
+            {statRow(t.tokensCreatedStat, String(demo.launch.tokens.length))}
+            {statRow(t.presalesStat, String(demo.launch.presales.length))}
+            {statRow(t.totalRaisedStat, fmt(demo.launch.presales.reduce((a, p) => a + BigInt(p.raised), 0n), 18, 3))}
+            {statRow(t.launchFeesStat, fmt(BigInt(demo.launch.feesCollectedEth), 18, 4))}
+          </> : launchStats ? <>
+            {statRow(t.tokensCreatedStat, launchStats.tokensCreated.toString())}
+            {statRow(t.presalesStat, launchStats.presales.toString())}
+            {statRow(t.totalRaisedStat, fmt(launchStats.totalRaised, 18, 3))}
+            {statRow(t.launchFeesStat, fmt(launchStats.totalFees, 18, 4))}
+          </> : <Sub>{t.loading}</Sub>}
+          <Row>
+            <GhostButton label={`${t.pauseLaunchpad}`} disabled={locked || busy} onPress={() => run(() => app.doPauseLaunchpad(true))} />
+            <GhostButton label={t.unpause} disabled={locked || busy} onPress={() => run(() => app.doPauseLaunchpad(false))} />
+          </Row>
+          <Text style={s.label}>{t.setProjectFee}</Text>
+          <Row><Field value={projFee} onChangeText={setProjFee} keyboardType="number-pad" style={{ flex: 1 }} />
+            <GhostButton label={t.applyConfig} disabled={locked || busy} onPress={() => run(() => app.doSetProjectFeeBps(parseInt(projFee, 10) || 0))} /></Row>
+          <Text style={s.label}>{t.setCreationFee}</Text>
+          <Row><Field value={creationFeeEth} onChangeText={setCreationFeeEth} keyboardType="decimal-pad" style={{ flex: 1 }} />
+            <GhostButton label={t.applyConfig} disabled={locked || busy} onPress={() => run(() => app.doSetCreationFee(parseAmount(creationFeeEth, 18)))} /></Row>
+          <Text style={s.label}>{t.moderation}</Text>
+          <Row><Field value={cancelId} onChangeText={setCancelId} placeholder={t.presaleId} keyboardType="number-pad" style={{ flex: 1 }} />
+            <GhostButton label={t.cancelPresale} disabled={locked || busy || cancelId === ''} onPress={() => run(() => app.doCancelPresale(parseInt(cancelId, 10) || 0))} /></Row>
+        </Card>
+
+        <Card>
+          <Title>{t.feesCollected}</Title>
+          {feesList.length === 0 && <Sub>{t.noFeesYet}</Sub>}
+          {feesList.map((f) => statRow(f.symbol, `${fmt(f.amount, tokenBySymbol(f.symbol).decimals, 6)} ${f.symbol}`))}
+          <Text style={s.label}>{t.feeBpsTitle} · {t.currentFee}: {(app.feeBps / 100).toFixed(2)}%</Text>
+          <Row><Field value={feeBpsInput} onChangeText={setFeeBpsInput} keyboardType="number-pad" style={{ flex: 1 }} />
+            <GhostButton label={t.setFeeBps} disabled={locked || busy || (parseInt(feeBpsInput, 10) || 0) > 500}
+              onPress={() => run(() => app.doSetFeeBps(parseInt(feeBpsInput, 10) || 0))} /></Row>
+          {(parseInt(feeBpsInput, 10) || 0) > 500 && <ErrorText text="max 500 bps (5%)" />}
+        </Card>
+
+        <Card>
+          <Title>{t.faucetAdmin}</Title>
+          <Row><Text style={s.label}>{faucetPaused === null || faucetPaused === undefined ? '—' : faucetPaused ? t.pausedState : t.runningState}</Text>
+            <Row>
+              <GhostButton label={t.pause} disabled={locked || busy} onPress={() => run(() => app.doFaucetPause(true))} />
+              <GhostButton label={t.unpause} disabled={locked || busy} onPress={() => run(() => app.doFaucetPause(false))} />
+            </Row></Row>
+          <Title>{t.feeToTitle}</Title>
+          <Sub>{t.currentFeeTo}: {app.demoMode ? (demo?.rewards.feeTo || '—') : (stats?.feeTo || '—')}</Sub>
+          <Field value={feeTo} onChangeText={setFeeTo} placeholder="0x…" autoCapitalize="none" />
+          <GoldButton busy={busy} disabled={locked || !isAddress(feeTo.trim())} label={t.setFeeTo}
+            onPress={() => run(() => app.doSetFeeTo(feeTo.trim() as Address), () => setFeeTo(''))} />
+        </Card>
+
+        <Card>
+          <Title>🎁 {t.createCodeTitle}</Title>
+          <Row>
+            <View style={{ flex: 1 }}><Text style={s.label}>{t.codePoints}</Text><Field value={codePoints} onChangeText={setCodePoints} keyboardType="number-pad" /></View>
+            <View style={{ flex: 1 }}><Text style={s.label}>{t.codeMaxUsers}</Text><Field value={codeMax} onChangeText={setCodeMax} keyboardType="number-pad" /></View>
+            <View style={{ flex: 1 }}><Text style={s.label}>{t.codeExpiryDays}</Text><Field value={codeExpiry} onChangeText={setCodeExpiry} keyboardType="number-pad" /></View>
+          </Row>
+          <GoldButton busy={busy} disabled={locked} label={t.generateCode} onPress={() => run(async () => {
+            const pts = boundedInt(codePoints, 1, 1_000_000);
+            const maxU = boundedInt(codeMax, 1, 100_000);
+            const exp = boundedInt(codeExpiry, 0, 3650);
+            if ([pts, maxU, exp].some(Number.isNaN)) throw new Error(t.invalidAmount);
+            const code = await generateCode();
+            const hash = await app.doCreateCode(code, pts, maxU, exp);
+            const entry: LocalCode = { hash, code, points: pts, maxUsers: maxU, expiryDays: exp, createdAt: Date.now() };
+            const next = [entry, ...localCodes];
+            setLocalCodes(next);
+            await SecureStore.setItemAsync(CODES_KEY, JSON.stringify(next));
+            setNewCode(code);
+          })} />
+          {newCode && <>
+            <Text selectable style={{ color: colors.gold, fontSize: 22, fontWeight: '900', textAlign: 'center' }}>{newCode}</Text>
+            <Sub>{t.codeShownOnce}</Sub>
+            <Row>
+              <GhostButton label={t.copy} onPress={() => void copySensitive(newCode).then(() => Alert.alert(t.copied, t.clipboardWarn))} />
+              <GhostButton label={t.share} onPress={() => void Share.share({ message: newCode })} />
+            </Row>
+          </>}
+          <Title>{t.myCodes}</Title>
+          {localCodes.length === 0 && <Sub>{t.noActivity}</Sub>}
+          {localCodes.map((c) => {
+            const demoCode = demo?.rewards.codes.find((x) => x.hash === c.hash);
+            const redeemed = app.demoMode ? (demoCode?.redeemedCount ?? 0) : (codeChain[c.hash]?.redeemed ?? 0);
+            const active = app.demoMode ? (demoCode?.active ?? true) : (codeChain[c.hash]?.active ?? true);
+            return (
+              <View key={c.hash} style={{ gap: 4, borderBottomColor: colors.border, borderBottomWidth: 1, paddingVertical: 8 }}>
+                <Row><Text selectable style={s.value}>{c.code}</Text>
+                  <Text style={{ color: active ? colors.success : colors.danger, fontWeight: '800' }}>{active ? t.active : t.codeInactive}</Text></Row>
+                <Text style={s.label}>{c.points} {t.pts} · {t.redeemedOf} {redeemed}/{c.maxUsers} · {c.expiryDays > 0 ? `${t.expires} ${fmtDate(c.createdAt + c.expiryDays * 86400000)}` : t.noExpiry}</Text>
+                <Row>
+                  <GhostButton label={t.copy} onPress={() => void copySensitive(c.code)} />
+                  <GhostButton label={t.deactivate} disabled={locked || busy || !active}
+                    onPress={() => run(() => app.doDeactivateCode(c.hash))} />
+                </Row>
+              </View>
+            );
+          })}
+          <Sub>hash: {newCode ? shortAddr(codeHashOf(newCode)) : '—'}</Sub>
+        </Card>
+
+        <Card>
+          <Title>{t.pendingClaims}</Title>
+          {pendingList.length === 0 && <Sub>{t.noPendingClaims}</Sub>}
+          {pendingList.map((p) => (
+            <View key={p.user} style={{ gap: 6 }}>
+              <Text style={s.value}>{shortAddr(p.user)}{p.handle ? ` · @${p.handle.replace(/^@/, '')}` : ''}</Text>
+              <Row>
+                <GhostButton label={t.approveClaim} disabled={locked || busy} onPress={() => run(() => app.doReviewSocial(p.user, true))} />
+                <GhostButton label={t.rejectClaim} disabled={locked || busy} onPress={() => run(() => app.doReviewSocial(p.user, false))} />
+              </Row>
+            </View>
+          ))}
+        </Card>
+
+        <Card>
+          <Title>{t.awardTitle}</Title>
+          <Field value={awardAddr} onChangeText={setAwardAddr} placeholder={t.awardAddress} autoCapitalize="none" />
+          <Field value={awardAmt} onChangeText={setAwardAmt} placeholder={t.awardAmount} keyboardType="number-pad" />
+          <GoldButton busy={busy} disabled={locked || !isAddress(awardAddr.trim())} label={t.awardBtn}
+            onPress={() => run(() => app.doAwardPoints(awardAddr.trim() as Address, parseInt(awardAmt, 10) || 0))} />
+        </Card>
+
+
+        <Card>
+          <Title>🛡 {t.modTitle}{app.demoMode ? ` (${t.demo})` : ''}</Title>
+          <Sub>{t.escrowCopy}</Sub>
+          <Field value={modAddr} onChangeText={setModAddr} placeholder={t.modSearch}
+            autoCapitalize="none" autoCorrect={false} maxLength={42} />
+          <Row>
+            <GhostButton label={t.modSearch} disabled={!isAddress(modAddr.trim())} onPress={() => run(async () => {
+              const target = modAddr.trim() as Address;
+              if (app.demoMode && demo) {
+                const r = demoModRecordOf(demo, target);
+                setModProfile(r ? { ...r, address: target } : {
+                  address: target, status: 0, warningCount: 0, lastReason: '', updatedAt: 0, actor: '', flagged: false,
+                });
+              } else {
+                setModProfile(await fetchModRecord(target));
+              }
+            })} />
+            {app.demoMode && app.address && (
+              <GhostButton label={t.modSelfTest} onPress={() => setModAddr(app.address!)} />
+            )}
+          </Row>
+          {modProfile && <>
+            <Title>{t.modProfile}</Title>
+            {statRow(t.address, shortAddr(modProfile.address))}
+            {statRow(t.modStatus, modProfile.status === 2 ? t.modBanned : modProfile.status === 1 ? t.modWarned : t.modNone)}
+            {statRow(t.modWarnings, String(modProfile.warningCount))}
+            {modProfile.lastReason ? statRow(t.bannedReason, modProfile.lastReason) : null}
+            {app.demoMode && demo && <>
+              {statRow(t.myPoints, String(demo.rewards.points))}
+              {statRow(t.modStaked, `${fmt(demoStakedOf(demo), 18, 2)} SOUL`)}
+              {statRow(t.modVolume, `${fmt(BigInt(demo.rewards.volumeTusdc), 6, 0)} tUSDC`)}
+              {statRow(t.modPresales, String(demo.launch.presales.filter((x) => BigInt(x.myContribution) > 0n).length))}
+              {statRow(t.codeAttempts, String(demo.moderation.invalidCodeAttempts))}
+            </>}
+          </>}
+          <Text style={s.label}>{t.modReason}</Text>
+          <Field value={modReason} onChangeText={setModReason} placeholder={t.modReasonPh} maxLength={280} />
+          {(() => {
+            const target = isAddress(modAddr.trim()) ? modAddr.trim() as Address : null;
+            const confirm = (label: string, body: string, fn: () => Promise<void>) =>
+              Alert.alert(t.modConfirmTitle, `${label} — ${target ? shortAddr(target) : ''}\n${body}`, [
+                { text: t.cancel, style: 'cancel' },
+                { text: t.confirm, style: 'destructive', onPress: () => run(fn) },
+              ]);
+            const act = (action: 'warn' | 'ban' | 'unban' | 'clearWarnings', label: string) => () => {
+              if (target) confirm(label, modReason, () => app.doModAction(action, target, modReason));
+            };
+            const conf = (kind: 'points' | 'staking' | 'presale', label: string) => () => {
+              if (target) confirm(label, `${t.modConfiscateWarn}\n${modReason}`,
+                () => app.doConfiscate(kind, target, modReason, boundedInt(modPresaleId, 0, 100000)));
+            };
+            return <>
+              <Row>
+                <GhostButton label={t.modWarn} disabled={locked || busy || !target} onPress={act('warn', t.modWarn)} />
+                <GhostButton label={t.modBan} disabled={locked || busy || !target} onPress={act('ban', t.modBan)} />
+              </Row>
+              <Row>
+                <GhostButton label={t.modUnban} disabled={locked || busy || !target} onPress={act('unban', t.modUnban)} />
+                <GhostButton label={t.modClearWarnings} disabled={locked || busy || !target} onPress={act('clearWarnings', t.modClearWarnings)} />
+              </Row>
+              <Row>
+                <GhostButton label={t.modConfiscatePoints} disabled={locked || busy || !target} onPress={conf('points', t.modConfiscatePoints)} />
+                <GhostButton label={t.modConfiscateStaking} disabled={locked || busy || !target} onPress={conf('staking', t.modConfiscateStaking)} />
+              </Row>
+              <Row>
+                <Field value={modPresaleId} onChangeText={setModPresaleId} placeholder={t.modPresaleId}
+                  keyboardType="number-pad" style={{ width: 90 }} />
+                <GhostButton label={t.modConfiscatePresale} disabled={locked || busy || !target} onPress={conf('presale', t.modConfiscatePresale)} />
+              </Row>
+            </>;
+          })()}
+          {(() => {
+            const records = app.demoMode && demo ? demo.moderation.records : modLists;
+            const listFor = (label: string, rows: typeof records) => <>
+              <Title>{label}</Title>
+              {rows.length === 0 ? <Sub>{t.modNoRecords}</Sub> : rows.map((r) => (
+                <Pressable key={r.address} onPress={() => setModAddr(r.address)} style={{ paddingVertical: 6 }}>
+                  <Text style={s.value}>{shortAddr(r.address)} · {r.status === 2 ? t.modBanned : r.status === 1 ? t.modWarned : t.modNone} · {t.modWarnings}: {r.warningCount}</Text>
+                  {r.lastReason ? <Text style={s.label}>{r.lastReason}</Text> : null}
+                </Pressable>
+              ))}
+            </>;
+            return <>
+              {listFor(t.modWarnedList, records.filter((r) => r.status === 1))}
+              {listFor(t.modBannedList, records.filter((r) => r.status === 2))}
+              {listFor(t.modFlaggedList, records.filter((r) => r.flagged || r.warningCount >= 2))}
+            </>;
+          })()}
+          <Title>{t.escrowQueue}</Title>
+          {(() => {
+            const cases: (DemoEscrowCase | EscrowCase)[] = app.demoMode && demo ? demo.moderation.cases : escrowCases;
+            if (cases.length === 0) return <Sub>{t.modNoRecords}</Sub>;
+            return cases.map((c) => {
+              const soul = typeof c.soul === 'bigint' ? c.soul : BigInt(c.soul);
+              const eth = typeof c.eth === 'bigint' ? c.eth : BigInt(c.eth);
+              const releaseOk = c.status === 3 || (c.status === 0 && Date.now() > c.graceEndsAt);
+              const statusLabel = [t.escrowStatusSeized, t.escrowStatusAppeal, t.escrowStatusReturned,
+                t.escrowStatusRejected, t.escrowStatusReleased][c.status];
+              return (
+                <View key={c.id} style={{ gap: 4, borderBottomColor: colors.border, borderBottomWidth: 1, paddingVertical: 8 }}>
+                  <Text style={s.value}>#{c.id} · {shortAddr(c.user)} · {statusLabel}</Text>
+                  <Text style={s.label}>{c.points} {t.escrowPoints} · {fmt(soul, 18, 4)} SOUL · {fmt(eth, 18, 4)} ETH</Text>
+                  <Text style={s.label}>{t.bannedReason}: {c.reason} · {fmtDate(c.createdAt)}</Text>
+                  <Text style={s.label}>{t.escrowDeadline}: {fmtDate(c.appealDeadline)} · {t.escrowGrace}: {fmtDate(c.graceEndsAt)}</Text>
+                  {c.appealText ? <Text style={s.label}>{t.escrowEvidence}: {c.appealText}{c.evidenceURI ? ` · ${c.evidenceURI}` : ''}{c.contact ? ` · ${c.contact}` : ''}</Text> : null}
+                  <Row>
+                    <GhostButton label={unbanToo ? `✓ ${t.escrowUnbanToo}` : t.escrowUnbanToo}
+                      onPress={() => setUnbanToo(!unbanToo)} />
+                  </Row>
+                  <Row>
+                    <GhostButton label={t.escrowApprove} disabled={locked || busy || c.status > 1}
+                      onPress={() => Alert.alert(t.modConfirmTitle, t.escrowApprove, [
+                        { text: t.cancel, style: 'cancel' },
+                        { text: t.confirm, onPress: () => run(() => app.doEscrowAdmin('approve', c.id, modReason, unbanToo)) },
+                      ])} />
+                    <GhostButton label={t.escrowReject} disabled={locked || busy || c.status !== 1}
+                      onPress={() => Alert.alert(t.modConfirmTitle, t.escrowReject, [
+                        { text: t.cancel, style: 'cancel' },
+                        { text: t.confirm, style: 'destructive', onPress: () => run(() => app.doEscrowAdmin('reject', c.id, modReason, false)) },
+                      ])} />
+                  </Row>
+                  <GhostButton label={t.escrowRelease} disabled={locked || busy || !releaseOk}
+                    onPress={() => Alert.alert(t.modConfirmTitle, t.escrowRelease, [
+                      { text: t.cancel, style: 'cancel' },
+                      { text: t.confirm, style: 'destructive', onPress: () => run(() => app.doEscrowAdmin('release', c.id, modReason, false)) },
+                    ])} />
+                  {!releaseOk && c.status <= 1 && <Sub>{t.escrowReleaseLocked} ({fmtDate(c.graceEndsAt)})</Sub>}
+                </View>
+              );
+            });
+          })()}
+          <Title>{t.modHistory}</Title>
+          {app.demoMode && demo
+            ? (demo.moderation.history.length === 0 ? <Sub>{t.modNoRecords}</Sub>
+              : demo.moderation.history.slice(0, 20).map((h) => (
+                <Text key={h.id} style={s.label}>{fmtDate(h.at)} · {h.action} · {shortAddr(h.address)} · {h.reason}</Text>
+              )))
+            : <Sub>{t.scanNote}</Sub>}
+        </Card>
+
+
+        <Card>
+          <Title>🏆 {t.lbAdminTitle}{app.demoMode ? ` (${t.demo})` : ''}</Title>
+          <Sub>{t.lbTiersNote}</Sub>
+          <Row>
+            <View style={{ flex: 1 }}><Text style={s.label}>{t.lbMinPoints}</Text>
+              <Field value={String(lbCfg.minPoints)} keyboardType="number-pad"
+                onChangeText={(v) => setLbCfg({ ...lbCfg, minPoints: boundedInt(v, 0, 1000000) || 0 })} /></View>
+            <View style={{ flex: 1 }}><Text style={s.label}>{t.lbMinCheckins}</Text>
+              <Field value={String(lbCfg.minCheckIns)} keyboardType="number-pad"
+                onChangeText={(v) => setLbCfg({ ...lbCfg, minCheckIns: boundedInt(v, 0, 10000) || 0 })} /></View>
+          </Row>
+          <Text style={s.label}>{t.lbSnapshotDate}</Text>
+          <Field value={lbCfg.snapshotDate} onChangeText={(v) => setLbCfg({ ...lbCfg, snapshotDate: v })}
+            placeholder="2027-01-15" autoCapitalize="none" maxLength={10} />
+          <GhostButton label={t.lbSaveConfig} onPress={() => run(async () => {
+            await AsyncStorage.setItem(LB_CONFIG_KEY, JSON.stringify(lbCfg));
+          })} />
+          <GoldButton busy={busy} label={t.lbFreeze} onPress={() => run(async () => {
+            const ranked = lbRanked();
+            const block = app.demoMode ? 'demo' : String(await publicClient(11155111).getBlockNumber());
+            const snap = {
+              frozenAt: new Date().toISOString(), block, config: lbCfg,
+              entries: ranked.map((x) => ({ rank: x.rank, address: x.address, points: x.points, tier: x.tier })),
+            };
+            const json = JSON.stringify(snap, null, 2);
+            setLbSnapshot(json);
+            await AsyncStorage.setItem('lsaix.leaderboardSnapshot.v1', json);
+          })} />
+          {lbSnapshot && <GhostButton label={t.lbExportSnapshot} onPress={() => run(async () => {
+            const ranked = lbRanked();
+            const csv = toCsv(ranked.map((x) => ({ rank: x.rank, address: x.address, points: x.points, tier: x.tier ?? '' })));
+            await copySensitive(`${csv}\n\n${lbSnapshot}`, 300000);
+            await Share.share({ message: lbSnapshot, title: 'Leaderboard snapshot' });
+          })} />}
+          <Text style={s.label}>{t.lbSeed}</Text>
+          <Field value={lbSeed} onChangeText={setLbSeed} placeholder="seed…" autoCapitalize="none" maxLength={128} />
+          <GhostButton label={t.lbCommit} disabled={!lbSeed} onPress={() => {
+            const pool = eligibleBelowTop500(lbRanked(), lbCfg);
+            setLbCommit(`${t.lbListHash}: ${listHashOf(pool.map((e) => e.address))}\n${t.lbSeedCommit}: ${seedCommitmentOf(lbSeed)}`);
+          }} />
+          {lbCommit ? <Text selectable style={s.label}>{lbCommit}</Text> : null}
+          <GoldButton busy={busy} label={t.lbRevealDraw} disabled={!lbSeed} onPress={() => run(async () => {
+            const ranked = lbRanked();
+            const pool = eligibleBelowTop500(ranked, lbCfg);
+            const { winners, listHash } = drawRandomWinners(pool, lbSeed, 200);
+            const tiers = (['OG', 'WL', 'FCFS'] as const).map((tier) => ({
+              tier, winners: ranked.filter((x) => x.tier === tier)
+                .map((x) => ({ rank: x.rank, address: x.address, points: x.points, tier })),
+            }));
+            const out = JSON.stringify({
+              listHash, seedCommitment: seedCommitmentOf(lbSeed), revealedSeed: lbSeed,
+              tiers, random: winners.map((w) => ({ address: w.address, points: w.points, tier: 'RANDOM' })),
+            }, null, 2);
+            setLbWinners(out);
+            await AsyncStorage.setItem('lsaix.leaderboardWinners.v1', out);
+          })} />
+          {lbWinners ? <>
+            <Text selectable style={s.label}>{lbWinners.slice(0, 600)}…</Text>
+            <GhostButton label={t.lbExportWinners} onPress={() => run(async () => {
+              const ranked = lbRanked();
+              const pool = eligibleBelowTop500(ranked, lbCfg);
+              const { winners } = drawRandomWinners(pool, lbSeed, 200);
+              const csv = toCsv([
+                ...ranked.filter((x) => x.tier).map((x) => ({ rank: x.rank, address: x.address, points: x.points, tier: x.tier! })),
+                ...winners.map((w) => ({ address: w.address, points: w.points, tier: 'RANDOM' })),
+              ]);
+              await copySensitive(csv, 300000);
+              await Share.share({ message: lbWinners, title: 'Leaderboard winners' });
+            })} />
+          </> : null}
+        </Card>
+
+        <Card>
+          <Title>{t.configTitle}</Title>
+          <Text style={s.label}>{t.checkinSchedule}</Text>
+          <Row>
+            {sched.map((v, i) => (
+              <Field key={i} value={v} keyboardType="number-pad" style={{ flex: 1 }}
+                onChangeText={(x) => setSched(sched.map((y, j) => (j === i ? x : y)) as [string, string, string])} />
+            ))}
+            <GhostButton label={t.applyConfig} disabled={locked || busy}
+              onPress={() => run(() => app.doSetSchedule(parseInt(sched[0], 10) || 0, parseInt(sched[1], 10) || 0, parseInt(sched[2], 10) || 0))} />
+          </Row>
+          <Text style={s.label}>{t.stakingAprConfig}</Text>
+          {STAKE_TIERS.map((tierMeta, i) => (
+            <Row key={tierMeta.tier}>
+              <Text style={s.label}>{tierMeta.days === 0 ? t.tierFlexible : `${tierMeta.days} ${t.tierDays}`}</Text>
+              <Field value={aprInputs[i]} keyboardType="decimal-pad" style={{ width: 90 }}
+                onChangeText={(x) => setAprInputs(aprInputs.map((y, j) => (j === i ? x : y)))} />
+              <GhostButton label={t.applyConfig} disabled={locked || busy}
+                onPress={() => run(() => app.doSetTierApr(i, Math.round((parseFloat(aprInputs[i]!) || 0) * 100)))} />
+            </Row>
+          ))}
+        </Card>
+
+        <BadgeAdminManager />
+      </ScrollView>
+    </Screen>
+  );
+}

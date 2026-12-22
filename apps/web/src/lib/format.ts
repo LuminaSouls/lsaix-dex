@@ -1,0 +1,39 @@
+import { formatUnits, parseUnits } from 'viem';
+import { tokenBySymbol, type TokenSymbol } from '../config';
+
+/** Strict amount parsing: plain decimal only (no sign/scientific notation),
+ *  bounded length, fractional digits must fit token decimals (parseUnits
+ *  would otherwise silently round the amount the user signs). */
+export const parseAmount = (v: string, sym: TokenSymbol): bigint => {
+  if (typeof v !== 'string' || v.length > 42) return 0n;
+  const s = v.trim().replace(',', '.');
+  const decimals = tokenBySymbol(sym).decimals;
+  const m = /^(\d{1,21})(?:\.(\d+))?$/.exec(s) ?? /^\.(\d+)$/.exec(s);
+  if (!m) return 0n;
+  const frac = m[2] ?? (s.startsWith('.') ? m[1] : '');
+  if (frac && frac.length > decimals) return 0n;
+  try { return parseUnits(s as `${number}`, decimals); } catch { return 0n; }
+};
+export const fmtRaw = (raw: bigint | string, sym: TokenSymbol, maxFrac = 6): string => {
+  const v = typeof raw === 'string' ? BigInt(raw || '0') : raw;
+  const n = Number(formatUnits(v, tokenBySymbol(sym).decimals));
+  return fmtNum(n, maxFrac);
+};
+export const fmtNum = (n: number, maxFrac = 6): string => {
+  if (!Number.isFinite(n)) return '0';
+  if (n !== 0 && Math.abs(n) < 0.000001) return n.toExponential(2);
+  return n.toLocaleString('en-US', { maximumFractionDigits: maxFrac, minimumFractionDigits: 0 });
+};
+export const fmtUsd = (n: number): string =>
+  '$' + n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 0 : 2 });
+export const shortAddr = (a?: string | null): string =>
+  a && a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : (a ?? '');
+export const fmtDate = (ms: number, lang: 'ar' | 'en'): string =>
+  new Date(ms).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+export const timeAgo = (ms: number, lang: 'ar' | 'en'): string => {
+  const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (s < 60) return lang === 'ar' ? 'الآن' : 'now';
+  const m = Math.floor(s / 60); if (m < 60) return lang === 'ar' ? `قبل ${m} د` : `${m}m ago`;
+  const h = Math.floor(m / 60); if (h < 24) return lang === 'ar' ? `قبل ${h} س` : `${h}h ago`;
+  const d = Math.floor(h / 24); return lang === 'ar' ? `قبل ${d} يوم` : `${d}d ago`;
+};

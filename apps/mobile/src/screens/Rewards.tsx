@@ -1,0 +1,251 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, ScrollView, Text, View } from 'react-native';
+import { useRoute } from '@react-navigation/native';
+import { useApp } from '../state/AppContext';
+import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
+import { colors } from '../theme';
+import { fmt, fmtCountdown, shortAddr } from '../utils/format';
+import {
+  POINTS_PER_THRESHOLD, SOCIAL_POINTS, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
+  pointsForCycleDay, utcDay,
+} from '../chain/demo';
+import { fetchRewards, type RewardsData } from '../chain/rewards';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  demoLeaderboard, rankEntries, isEligible, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
+  type LeaderboardConfig,
+} from '../chain/leaderboard';
+import { rewardsDeployed, OFFICIAL_LINKS } from '../config/contracts';
+import { BadgesGallery } from '../components/Badges';
+
+
+export default function Rewards() {
+  const app = useApp(); const { t } = app;
+  // Drawer deep-link: { section: 'checkin'|'promo'|'leaderboard', nonce }
+  const route = useRoute<{ key: string; name: string; params?: { section?: string; nonce?: number } }>();
+  const scrollRef = useRef<{ scrollTo: (o: { y: number; animated?: boolean }) => void } | null>(null);
+  const offsets = useRef<Record<string, number>>({});
+  useEffect(() => {
+    const sec = route.params?.section;
+    if (!sec) return undefined;
+    const id = setTimeout(() => {
+      const y = offsets.current[sec];
+      if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+    }, 350);
+    return () => clearTimeout(id);
+  }, [route.params?.section, route.params?.nonce]);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const [handle, setHandle] = useState(''); const [code, setCode] = useState('');
+  const [codeMsg, setCodeMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [lbCfg, setLbCfg] = useState<LeaderboardConfig>(DEFAULT_LB_CONFIG);
+  const [lbSearch, setLbSearch] = useState(''); const [lbShown, setLbShown] = useState(100);
+  useEffect(() => {
+    AsyncStorage.getItem(LB_CONFIG_KEY).then((r) => {
+      if (r) setLbCfg({ ...DEFAULT_LB_CONFIG, ...(JSON.parse(r) as LeaderboardConfig) });
+    }).catch(() => undefined);
+  }, []);
+  const [chain, setChain] = useState<RewardsData | null>(null);
+  const [loadingChain, setLoadingChain] = useState(false);
+  const [, setTick] = useState(0);
+  useEffect(() => { const iv = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(iv); }, []);
+  const locked = app.chainId === 1;
+  const onChain = !app.demoMode && rewardsDeployed;
+  const load = useCallback(async () => {
+    if (!onChain || !app.address) return;
+    setLoadingChain(true);
+    try { setChain(await fetchRewards(app.address)); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setLoadingChain(false); }
+  }, [onChain, app.address]);
+  useEffect(() => { void load(); }, [load, app.activity.length]);
+
+  const demo = app.demo;
+  const points = app.demoMode ? BigInt(demo?.rewards.points ?? 0) : (chain?.points ?? 0n);
+  const volumeRaw = app.demoMode ? BigInt(demo?.rewards.volumeTusdc ?? '0') : (chain?.volume ?? 0n);
+  const thresholdRaw = app.demoMode ? BigInt(VOLUME_THRESHOLD_TUSDC) * 10n ** 6n : (chain?.threshold || BigInt(VOLUME_THRESHOLD_TUSDC) * 10n ** 6n);
+  const perThreshold = app.demoMode ? POINTS_PER_THRESHOLD : Number(chain?.perThreshold ?? POINTS_PER_THRESHOLD);
+  const intoThreshold = thresholdRaw > 0n ? volumeRaw % thresholdRaw : 0n;
+  const progress = thresholdRaw > 0n ? Number(intoThreshold * 10000n / thresholdRaw) / 100 : 0;
+  const socialState = app.demoMode ? (demo?.rewards.social.state ?? 0) : (chain?.socialState ?? 0);
+  const socialPts = app.demoMode ? SOCIAL_POINTS : Number(chain?.socialPoints ?? SOCIAL_POINTS);
+
+  // Check-in state
+  const today = utcDay();
+  const demoCheckin = demo?.rewards.checkin;
+  const streak = app.demoMode ? (demoCheckin?.streak ?? 0) : Number(chain?.streak ?? 0n);
+  const lastDay = app.demoMode ? (demoCheckin?.lastDay ?? -1) : Number(chain?.lastCheckInDay ?? 0n);
+  const checkedToday = app.demoMode ? lastDay === today : !(chain?.canCheckIn ?? true);
+  const totalCheckins = app.demoMode ? (demoCheckin?.total ?? 0) : Number(chain?.totalCheckIns ?? 0n);
+  const schedule = demo?.rewards.schedule ?? [10, 50, 100] as [number, number, number];
+  const effectiveStreak = checkedToday || lastDay === today - 1 ? streak : 0;
+  const cycleDay = cycleDayOfStreak(effectiveStreak);
+  const nextCycleDay = cycleDayOfStreak(effectiveStreak + 1);
+  const nextReward = app.demoMode ? pointsForCycleDay(nextCycleDay, schedule) : Number(chain?.nextReward ?? pointsForCycleDay(nextCycleDay));
+  const msToMidnight = (today + 1) * 86400000 - Date.now();
+
+  const run = (fn: () => Promise<void>, after?: () => void) => {
+    setBusy(true); setErr(null);
+    fn().then(() => { Alert.alert(t.success, app.demoMode ? t.simulated : t.txSent); after?.(); void load(); })
+      .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  const codeErrorText = (msg: string): string =>
+    msg.includes('CODE_EXPIRED') ? t.codeExpired
+    : msg.includes('CODE_FULL') ? t.codeFull
+    : msg.includes('CODE_ALREADY') ? t.codeAlready
+    : msg.includes('CODE_INACTIVE') ? t.codeInactive
+    : msg.includes('CODE_INVALID') ? t.codeInvalid : msg;
+  const lbEntries = app.demoMode
+    ? demoLeaderboard(app.address, Number(points), totalCheckins)
+    : (chain?.leaderboard ?? []).map((x) => ({
+        address: x.user, points: Number(x.points),
+        checkIns: app.address && x.user.toLowerCase() === app.address.toLowerCase() ? totalCheckins : 1,
+        banned: app.modRecord?.status === 2 && !!app.address
+          && x.user.toLowerCase() === app.address.toLowerCase(),
+      }));
+  const leaderboard = rankEntries(lbEntries);
+  const myLb = app.address
+    ? leaderboard.find((x) => x.address.toLowerCase() === app.address!.toLowerCase()) : undefined;
+  const nextTierAt = myLb ? (myLb.rank > 500 ? 500 : myLb.rank > 250 ? 250 : myLb.rank > 100 ? 100 : 0) : 0;
+  const pointsToNext = myLb && nextTierAt
+    ? Math.max(0, (leaderboard[nextTierAt - 1]?.points ?? 0) - myLb.points + 1) : 0;
+  const tierLabel = (tier: string | null) =>
+    tier === 'OG' ? '👑 OG' : tier === 'WL' ? '✦ WL' : tier === 'FCFS' ? '⚡ FCFS' : '';
+  const lbVisible = leaderboard
+    .filter((x) => x.rank <= 500)
+    .filter((x) => !lbSearch || x.address.toLowerCase().includes(lbSearch.trim().toLowerCase()))
+    .slice(0, lbShown);
+  const claimLabel = [t.claimNone, t.claimPending, t.claimApproved, t.claimRejected][socialState] ?? t.claimNone;
+
+  return (
+    <Screen>
+      <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+        <Title>✦ {t.rewards}</Title>
+        <TestnetBadge compact />
+        <DemoBanner /><MainnetBanner /><ErrorText text={err} />
+        {loadingChain && <ActivityIndicator color={colors.gold} />}
+        <Card>
+          <Row><Text style={s.label}>{t.myPoints}{app.demoMode ? ` (${t.simulated})` : ''}</Text>
+            <Text style={{ color: colors.gold, fontSize: 30, fontWeight: '900' }}>{points.toString()} {t.pts}</Text></Row>
+          <Row><Text style={s.label}>{t.tradeVolume}</Text><Text style={s.value}>{fmt(volumeRaw, 6, 2)} tUSDC</Text></Row>
+          <Text style={s.label}>{t.volumeProgress}: {fmt(intoThreshold, 6, 0)} / {fmt(thresholdRaw, 6, 0)} tUSDC → +{perThreshold} {t.pts}</Text>
+          <View style={{ height: 12, borderRadius: 999, backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1, overflow: 'hidden' }}>
+            <View style={{ width: `${Math.min(100, progress)}%`, height: '100%', backgroundColor: colors.gold }} />
+          </View>
+          <Sub>{t.volumeRule}</Sub>
+        </Card>
+
+        <View onLayout={(e) => { offsets.current.checkin = e.nativeEvent.layout.y; }}>
+        <Card>
+          <Row><Title>{t.checkinTitle}</Title><Text style={{ color: colors.gold, fontWeight: '900' }}>🔥 {effectiveStreak} {t.day}</Text></Row>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {Array.from({ length: 30 }, (_, i) => i + 1).map((d) => {
+              const claimed = d <= cycleDay && effectiveStreak > 0;
+              const isToday = checkedToday ? d === cycleDay : d === nextCycleDay;
+              const milestone = d === 7 || d === 15 || d === 30;
+              return (
+                <View key={d} style={{
+                  width: 44, paddingVertical: 6, borderRadius: 10, alignItems: 'center',
+                  backgroundColor: claimed ? colors.gold : colors.bg2,
+                  borderColor: isToday ? colors.gold : milestone ? colors.violet : colors.border,
+                  borderWidth: isToday || milestone ? 2 : 1,
+                }}>
+                  <Text style={{ color: claimed ? colors.goldText : colors.text, fontWeight: '800', fontSize: 12 }}>{claimed ? '✓' : d}</Text>
+                  <Text style={{ color: claimed ? colors.goldText : colors.muted, fontSize: 10 }}>
+                    +{pointsForCycleDay(d, schedule)}{milestone ? ' ★' : ''}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+          <Row><Text style={s.label}>{t.totalCheckins}</Text><Text style={s.value}>{totalCheckins}</Text></Row>
+          <Row><Text style={s.label}>{t.nextReward}</Text><Text style={s.value}>+{nextReward} {t.pts} ({t.day} {nextCycleDay})</Text></Row>
+          <GoldButton busy={busy} disabled={locked || checkedToday}
+            label={locked ? t.mainnetLocked : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
+            onPress={() => run(app.doCheckIn)} />
+          <Sub>{app.demoMode ? t.checkinSimNote : t.checkinGasNote}</Sub>
+        </Card>
+        </View>
+
+        <View onLayout={(e) => { offsets.current.badges = e.nativeEvent.layout.y; }}>
+          <BadgesGallery stats={{ points, streak: effectiveStreak, totalCheckIns: totalCheckins, volumeRaw }} />
+        </View>
+
+        <Card>
+          <Title>{t.socialTitle}</Title>
+          <Sub>{t.socialDesc} (+{socialPts} {t.pts})</Sub>
+          <Row><Text style={s.label}>{t.pending}</Text><Text style={s.value}>{claimLabel}</Text></Row>
+          {app.demoMode && demo?.rewards.social.handle ? <Sub>@{demo.rewards.social.handle.replace(/^@/, '')}</Sub> : null}
+          <GhostButton label={t.openX} onPress={() => void Linking.openURL(OFFICIAL_LINKS.x)} />
+          <Field value={handle} onChangeText={setHandle} placeholder={t.xHandle} autoCapitalize="none" autoCorrect={false} />
+          <GoldButton busy={busy} disabled={locked || !handle.trim() || socialState === 1 || socialState === 2}
+            label={t.submitClaim} onPress={() => run(() => app.doSubmitSocial(handle.trim()), () => setHandle(''))} />
+        </Card>
+
+        <View onLayout={(e) => { offsets.current.promo = e.nativeEvent.layout.y; }}>
+        <Card>
+          <Title>🎁 {t.promoTitle}</Title>
+          <Field value={code} onChangeText={(v) => { setCode(v.toUpperCase()); setCodeMsg(null); }} placeholder={t.promoPlaceholder} autoCapitalize="characters" autoCorrect={false} maxLength={64} />
+          {codeMsg && <Text style={{ color: codeMsg.ok ? colors.success : colors.danger, fontWeight: '700' }}>{codeMsg.text}</Text>}
+          {app.invalidCodeAttempts > 0 && <Sub>{t.codeAttempts}: {app.invalidCodeAttempts}</Sub>}
+          <GoldButton busy={busy} disabled={locked || !code.trim()} label={t.redeem} onPress={() => {
+            setBusy(true); setCodeMsg(null);
+            app.doRedeemCode(code.trim())
+              .then(() => { setCodeMsg({ ok: true, text: t.codeSuccess }); setCode(''); void load(); })
+              .catch((e) => setCodeMsg({ ok: false, text: codeErrorText(e instanceof Error ? e.message : String(e)) }))
+              .finally(() => setBusy(false));
+          }} />
+        </Card>
+        </View>
+
+        <View onLayout={(e) => { offsets.current.leaderboard = e.nativeEvent.layout.y; }}>
+        <Card>
+          <Title>🏆 {t.lbTitle}</Title>
+          <Sub>{t.lbTiersNote}</Sub>
+          <Sub>{app.demoMode ? t.leaderboardDemoNote : t.leaderboardNote}</Sub>
+          <Row><Text style={s.label}>{t.lbSnapshot}</Text>
+            <Text style={s.value}>{lbCfg.snapshotDate
+              ? `${lbCfg.snapshotDate} (${t.timeLeft}: ${fmtCountdown(new Date(lbCfg.snapshotDate).getTime() - Date.now())})`
+              : t.lbSnapshotTba}</Text></Row>
+          {myLb && <Card>
+            <Row><Text style={s.label}>{t.lbMyRank}</Text>
+              <Text style={s.value}>#{myLb.rank} {tierLabel(myLb.tier)} · {myLb.points.toLocaleString()} {t.pts}</Text></Row>
+            <Row><Text style={s.label}>{isEligible(myLb, lbCfg) ? `✓ ${t.lbEligible}` : t.lbNotEligible}</Text>
+              {pointsToNext > 0 && <Text style={s.value}>+{pointsToNext.toLocaleString()} {t.lbToNextTier}</Text>}</Row>
+          </Card>}
+          <Field value={lbSearch} onChangeText={setLbSearch} placeholder={t.lbSearch}
+            autoCapitalize="none" autoCorrect={false} maxLength={42} />
+          {lbVisible.length === 0 && <Sub>{t.noPointsYet}</Sub>}
+          {lbVisible.map((x) => (
+            <Row key={x.address}>
+              <Text style={[s.value, app.address && x.address.toLowerCase() === app.address.toLowerCase()
+                ? { color: colors.gold } : undefined]}>
+                {x.rank}. {shortAddr(x.address)}{x.demo ? ` · ${t.demo}` : ''} {tierLabel(x.tier)}
+              </Text>
+              <Text style={{ color: colors.gold, fontWeight: '800' }}>{x.points.toLocaleString()} {t.pts}</Text>
+            </Row>
+          ))}
+          {lbShown < 500 && <GhostButton label={t.lbShowMore} onPress={() => setLbShown(lbShown + 100)} />}
+          <GhostButton label={t.refresh} onPress={() => { void app.refresh(); void load(); }} />
+        </Card>
+        </View>
+
+        <Card>
+          <Title>{t.pointsHistory}</Title>
+          {app.demoMode ? (
+            (demo?.rewards.pointsLog ?? []).length === 0 ? <Sub>{t.noPointsYet}</Sub>
+            : demo!.rewards.pointsLog.slice(0, 30).map((e) => (
+              <Row key={e.id}><Text style={s.value}>+{e.amount} {t.pts} · {e.reason}</Text>
+                <Text style={s.label}>{new Date(e.at).toLocaleString()}</Text></Row>
+            ))
+          ) : (chain?.history ?? []).length === 0 ? <Sub>{t.noPointsYet}</Sub>
+            : chain!.history.slice(0, 30).map((e, i) => (
+              <Row key={`${e.hash}-${i}`}><Text style={s.value}>+{e.amount.toString()} {t.pts}</Text>
+                <Text style={s.label}>#{e.blockNumber.toString()}</Text></Row>
+            ))}
+        </Card>
+        <GhostButton label={t.refresh} onPress={() => { void app.refresh(); void load(); }} />
+      </ScrollView>
+    </Screen>
+  );
+}

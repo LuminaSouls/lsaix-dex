@@ -1,0 +1,56 @@
+{
+  "expo": {
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#160a2e",
+        "foregroundImage": "./assets/adaptive-icon.png"
+      },
+      "package": "xyz.luminasouls.dex",
+      "permissions": [
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ],
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "backgroundColor": "#160a2e",
+    "extra": {
+      "eas": {
+        "projectId": "REPLACE_WITH_EAS_PROJECT_ID"
+      }
+    },
+    "icon": "./assets/icon.png",
+    "ios": {
+      "bundleIdentifier": "xyz.luminasouls.dex",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Unlock your LuminaSouls DEX test wallet with Face ID."
+      },
+      "supportsTablet": true
+    },
+    "name": "LuminaSouls DEX",
+    "orientation": "portrait",
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Unlock your LuminaSouls DEX test wallet with Face ID."
+        }
+      ],
+      "expo-web-browser"
+    ],
+    "scheme": "luminasoulsdex",
+    "slug": "lsaix-dex",
+    "splash": {
+      "backgroundColor": "#160a2e",
+      "image": "./assets/splash.png",
+      "resizeMode": "contain"
+    },
+    "userInterfaceStyle": "dark",
+    "version": "1.0.0"
+  }
+}

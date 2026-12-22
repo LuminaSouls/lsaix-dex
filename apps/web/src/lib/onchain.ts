@@ -1,0 +1,306 @@
+/** On-chain paths (used only when VITE_* contract addresses are configured).
+ *  Reads via viem public client; writes via the injected wallet after
+ *  requireTradingWallet() asserts Sepolia (mainnet hard-locked). */
+import { keccak256, toBytes, type Address, type Hash } from 'viem';
+import { CONTRACTS, ZERO, tokenBySymbol, type TokenSymbol } from '../config';
+import {
+  erc20Abi, factoryAbi, pairAbi, routerAbi, faucetAbi, pointsAbi,
+  stakingAbi, checkinAbi, tokenFactoryAbi, launchpadAbi,
+  moderationAbi, pointsModerationAbi, stakingModerationAbi,
+  launchpadModerationAbi, escrowAbi,
+} from '../abi';
+import { sanitizeText } from './security';
+import type { DemoEscrowCase, DemoModRecord, EscrowStatus, ModStatus } from './demo';
+import { publicClient, getWalletClient, requireTradingWallet } from './wallet';
+
+const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 1200);
+const addrOf = (sym: TokenSymbol): Address => {
+  if (sym === 'ETH') return CONTRACTS.weth;
+  const a = tokenBySymbol(sym).address;
+  if (!a || a === ZERO) throw new Error(`TOKEN_NOT_CONFIGURED:${sym}`);
+  return a;
+};
+async function write(address: Address, abi: never, functionName: string, args: unknown[], value?: bigint): Promise<Hash> {
+  const account = await requireTradingWallet();
+  const wc = getWalletClient();
+  return wc.writeContract({
+    account, address, abi, functionName, args, value,
+  } as never);
+}
+const read = <T>(address: Address, abi: never, functionName: string, args: unknown[] = []): Promise<T> =>
+  publicClient.readContract({ address, abi, functionName, args } as never) as Promise<T>;
+
+/* ---------------- Reads ---------------- */
+export async function readBalances(account: Address): Promise<Record<string, bigint>> {
+  const syms: TokenSymbol[] = ['SOUL', 'WETH', 'tUSDC', 'tUSDT', 'tDAI', 'tWBTC', 'tLINK'];
+  const out: Record<string, bigint> = {};
+  out.ETH = await publicClient.getBalance({ address: account });
+  await Promise.all(syms.map(async (s) => {
+    const a = tokenBySymbol(s).address;
+    out[s] = a && a !== ZERO ? await read<bigint>(a, erc20Abi as never, 'balanceOf', [account]).catch(() => 0n) : 0n;
+  }));
+  return out;
+}
+export interface OnchainPool { pair: Address; token0: Address; token1: Address; reserve0: bigint; reserve1: bigint; }
+export async function readPool(a: TokenSymbol, b: TokenSymbol): Promise<OnchainPool | null> {
+  const pair = await read<Address>(CONTRACTS.factory, factoryAbi as never, 'getPair', [addrOf(a), addrOf(b)]);
+  if (!pair || pair === ZERO) return null;
+  const [reserves, token0, token1] = await Promise.all([
+    read<readonly [bigint, bigint, number]>(pair, pairAbi as never, 'getReserves'),
+    read<Address>(pair, pairAbi as never, 'token0'),
+    read<Address>(pair, pairAbi as never, 'token1'),
+  ]);
+  return { pair, token0, token1, reserve0: reserves[0], reserve1: reserves[1] };
+}
+export async function readAllPairs(): Promise<Address[]> {
+  const len = await read<bigint>(CONTRACTS.factory, factoryAbi as never, 'allPairsLength');
+  const idx = Array.from({ length: Math.min(Number(len), 64) }, (_, i) => i);
+  return Promise.all(idx.map((i) => read<Address>(CONTRACTS.factory, factoryAbi as never, 'allPairs', [BigInt(i)])));
+}
+export const readFeeBps = () => read<bigint>(CONTRACTS.router, routerAbi as never, 'feeBps');
+export async function quoteOnchain(from: TokenSymbol, to: TokenSymbol, amountIn: bigint): Promise<{ amountOut: bigint; path: Address[] }> {
+  const path = [addrOf(from), addrOf(to)];
+  const amounts = await read<readonly bigint[]>(CONTRACTS.router, routerAbi as never, 'getAmountsOut', [amountIn, path]);
+  return { amountOut: amounts[amounts.length - 1] ?? 0n, path };
+}
+export const readPoints = async (user: Address) => {
+  const [points, volume] = await Promise.all([
+    read<bigint>(CONTRACTS.points, pointsAbi as never, 'points', [user]),
+    read<bigint>(CONTRACTS.points, pointsAbi as never, 'cumulativeVolume', [user]),
+  ]);
+  return { points, volume };
+};
+export const readStaking = async (user: Address) => {
+  const count = await read<bigint>(CONTRACTS.staking, stakingAbi as never, 'positionCount', [user]);
+  const totalStaked = await read<bigint>(CONTRACTS.staking, stakingAbi as never, 'totalStaked').catch(() => 0n);
+  const positions = await Promise.all(Array.from({ length: Math.min(Number(count), 50) }, async (_, i) => {
+    const p = await read<readonly [bigint, bigint, bigint, number, bigint, bigint, boolean]>(
+      CONTRACTS.staking, stakingAbi as never, 'getPosition', [user, BigInt(i)]);
+    const pending = await read<bigint>(CONTRACTS.staking, stakingAbi as never, 'pendingRewards', [user, BigInt(i)]).catch(() => 0n);
+    return { id: i, amount: p[0], startTime: p[1], unlockTime: p[2], tier: p[3], aprBps: p[4], active: p[6], pendingRewards: pending };
+  }));
+  return { count, totalStaked, positions };
+};
+export const readCheckin = async (user: Address) => {
+  const [streak, can] = await Promise.all([
+    read<bigint>(CONTRACTS.checkin, checkinAbi as never, 'currentStreak', [user]),
+    read<boolean>(CONTRACTS.checkin, checkinAbi as never, 'canCheckInToday', [user]),
+  ]);
+  return { streak, canCheckInToday: can };
+};
+export const readLpBalance = (pair: Address, user: Address) =>
+  read<bigint>(pair, pairAbi as never, 'balanceOf', [user]);
+export const readFaucetTokens = () =>
+  read<readonly [readonly Address[], readonly bigint[]]>(CONTRACTS.faucet, faucetAbi as never, 'getFaucetTokens');
+export const readPresaleCount = () => read<bigint>(CONTRACTS.launchpad, launchpadAbi as never, 'presaleCount');
+export const readPresale = (id: bigint) =>
+  read<readonly unknown[]>(CONTRACTS.launchpad, launchpadAbi as never, 'getPresale', [id]);
+export const readCreationFee = () => read<bigint>(CONTRACTS.tokenFactory, tokenFactoryAbi as never, 'creationFee');
+
+/* ---------------- Writes (all Sepolia-locked via requireTradingWallet) ---------------- */
+export async function approveToken(sym: TokenSymbol, spender: Address, amount: bigint): Promise<Hash> {
+  return write(addrOf(sym), erc20Abi as never, 'approve', [spender, amount]);
+}
+export async function ensureAllowance(sym: TokenSymbol, owner: Address, spender: Address, amount: bigint): Promise<Hash | null> {
+  if (sym === 'ETH') return null;
+  const current = await read<bigint>(addrOf(sym), erc20Abi as never, 'allowance', [owner, spender]);
+  if (current >= amount) return null;
+  const hash = await approveToken(sym, spender, amount);
+  await publicClient.waitForTransactionReceipt({ hash });
+  return hash;
+}
+export async function swapOnchain(from: TokenSymbol, to: TokenSymbol, amountIn: bigint, minOut: bigint): Promise<Hash> {
+  const account = await requireTradingWallet();
+  const path = [addrOf(from), addrOf(to)];
+  if (from === 'ETH') {
+    return write(CONTRACTS.router, routerAbi as never, 'swapExactETHForTokens', [minOut, path, account, deadline()], amountIn);
+  }
+  await ensureAllowance(from, account, CONTRACTS.router, amountIn);
+  if (to === 'ETH') {
+    return write(CONTRACTS.router, routerAbi as never, 'swapExactTokensForETH', [amountIn, minOut, path, account, deadline()]);
+  }
+  return write(CONTRACTS.router, routerAbi as never, 'swapExactTokensForTokens', [amountIn, minOut, path, account, deadline()]);
+}
+export async function addLiquidityOnchain(a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint): Promise<Hash> {
+  const account = await requireTradingWallet();
+  if (a === 'ETH' || b === 'ETH') {
+    const token = a === 'ETH' ? b : a;
+    const amtToken = a === 'ETH' ? amtB : amtA;
+    const amtEth = a === 'ETH' ? amtA : amtB;
+    await ensureAllowance(token, account, CONTRACTS.router, amtToken);
+    return write(CONTRACTS.router, routerAbi as never, 'addLiquidityETH',
+      [addrOf(token), amtToken, (amtToken * 99n) / 100n, (amtEth * 99n) / 100n, account, deadline()], amtEth);
+  }
+  await ensureAllowance(a, account, CONTRACTS.router, amtA);
+  await ensureAllowance(b, account, CONTRACTS.router, amtB);
+  return write(CONTRACTS.router, routerAbi as never, 'addLiquidity',
+    [addrOf(a), addrOf(b), amtA, amtB, (amtA * 99n) / 100n, (amtB * 99n) / 100n, account, deadline()]);
+}
+export async function removeLiquidityOnchain(a: TokenSymbol, b: TokenSymbol, liquidity: bigint): Promise<Hash> {
+  const account = await requireTradingWallet();
+  const poolInfo = await readPool(a, b);
+  if (!poolInfo) throw new Error('NO_POOL');
+  await ensureAllowancePair(poolInfo.pair, account, CONTRACTS.router, liquidity);
+  if (a === 'ETH' || b === 'ETH') {
+    const token = a === 'ETH' ? b : a;
+    return write(CONTRACTS.router, routerAbi as never, 'removeLiquidityETH', [addrOf(token), liquidity, 0n, 0n, account, deadline()]);
+  }
+  return write(CONTRACTS.router, routerAbi as never, 'removeLiquidity', [addrOf(a), addrOf(b), liquidity, 0n, 0n, account, deadline()]);
+}
+async function ensureAllowancePair(pair: Address, owner: Address, spender: Address, amount: bigint): Promise<void> {
+  const current = await read<bigint>(pair, pairAbi as never, 'allowance', [owner, spender]);
+  if (current >= amount) return;
+  const hash = await write(pair, pairAbi as never, 'approve', [spender, amount]);
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+export const claimFaucetOnchain = () => write(CONTRACTS.faucet, faucetAbi as never, 'claim', []);
+export async function stakeOnchain(amount: bigint, tier: number): Promise<Hash> {
+  const account = await requireTradingWallet();
+  await ensureAllowance('SOUL', account, CONTRACTS.staking, amount);
+  return write(CONTRACTS.staking, stakingAbi as never, 'stake', [amount, tier]);
+}
+export const unstakeOnchain = (id: number, acceptEarlyPenalty: boolean) =>
+  write(CONTRACTS.staking, stakingAbi as never, 'unstake', [BigInt(id), acceptEarlyPenalty]);
+export const claimStakingRewardsOnchain = (id: number) =>
+  write(CONTRACTS.staking, stakingAbi as never, 'claimRewards', [BigInt(id)]);
+export const checkInOnchain = () => write(CONTRACTS.checkin, checkinAbi as never, 'checkIn', []);
+export const redeemCodeOnchain = (code: string) =>
+  write(CONTRACTS.points, pointsAbi as never, 'redeemCode', [code.trim().toUpperCase()]);
+export const submitSocialOnchain = (handle: string) =>
+  write(CONTRACTS.points, pointsAbi as never, 'submitSocialClaim', [handle.trim()]);
+export const createCodeOnchain = (code: string, points: number, maxRedemptions: number, expiryDays: number) =>
+  write(CONTRACTS.points, pointsAbi as never, 'createCode', [
+    keccak256(toBytes(code.trim().toUpperCase())), BigInt(points), BigInt(maxRedemptions),
+    expiryDays > 0 ? BigInt(Math.floor(Date.now() / 1000) + expiryDays * 86400) : 0n,
+  ]);
+export const setFeeBpsOnchain = (bps: number) =>
+  write(CONTRACTS.router, routerAbi as never, 'setFeeBps', [BigInt(bps)]);
+export async function createTokenOnchain(name: string, symbol: string, totalSupply: bigint, metadataURI: string): Promise<Hash> {
+  const fee = await readCreationFee().catch(() => 0n);
+  return write(CONTRACTS.tokenFactory, tokenFactoryAbi as never, 'createToken', [name, symbol, totalSupply, metadataURI], fee);
+}
+export async function createPresaleOnchain(args: unknown[], token: Address, escrow: bigint): Promise<Hash> {
+  const account = await requireTradingWallet();
+  const current = await read<bigint>(token, erc20Abi as never, 'allowance', [account, CONTRACTS.launchpad]);
+  if (current < escrow) {
+    const h = await write(token, erc20Abi as never, 'approve', [CONTRACTS.launchpad, escrow]);
+    await publicClient.waitForTransactionReceipt({ hash: h });
+  }
+  return write(CONTRACTS.launchpad, launchpadAbi as never, 'createPresale', args);
+}
+export const contributeOnchain = (id: number, amountEth: bigint) =>
+  write(CONTRACTS.launchpad, launchpadAbi as never, 'contribute', [BigInt(id)], amountEth);
+export const claimPresaleOnchain = (id: number) =>
+  write(CONTRACTS.launchpad, launchpadAbi as never, 'claim', [BigInt(id)]);
+export const refundPresaleOnchain = (id: number) =>
+  write(CONTRACTS.launchpad, launchpadAbi as never, 'refund', [BigInt(id)]);
+export const finalizePresaleOnchain = (id: number) =>
+  write(CONTRACTS.launchpad, launchpadAbi as never, 'finalize', [BigInt(id)]);
+
+/* ---------------- Moderation + escrow (Sepolia-locked writes) ---------------- */
+export type ModRecord = DemoModRecord;
+export type EscrowCase = Omit<DemoEscrowCase, 'soul' | 'eth'> & { soul: bigint; eth: bigint };
+export async function readModRecord(user: Address): Promise<ModRecord | null> {
+  if (CONTRACTS.moderation === ZERO) return null;
+  const r = await read<readonly [number, bigint, string, bigint, Address]>(
+    CONTRACTS.moderation, moderationAbi as never, 'getRecord', [user]);
+  const status = (Number(r[0]) === 2 ? 2 : Number(r[0]) === 1 ? 1 : 0) as ModStatus;
+  return {
+    address: user, status, warningCount: Number(r[1]),
+    lastReason: sanitizeText(r[2], 280), updatedAt: Number(r[3]) * 1000,
+    actor: r[4], flagged: status !== 0,
+  };
+}
+export const warnOnchain = (user: Address, reason: string) =>
+  write(CONTRACTS.moderation, moderationAbi as never, 'warn', [user, reason]);
+export const banOnchain = (user: Address, reason: string) =>
+  write(CONTRACTS.moderation, moderationAbi as never, 'ban', [user, reason]);
+export const unbanOnchain = (user: Address) =>
+  write(CONTRACTS.moderation, moderationAbi as never, 'unban', [user]);
+export const clearWarningsOnchain = (user: Address) =>
+  write(CONTRACTS.moderation, moderationAbi as never, 'clearWarnings', [user]);
+export const confiscatePointsOnchain = (user: Address, reason: string) =>
+  write(CONTRACTS.points, pointsModerationAbi as never, 'confiscatePoints', [user, reason]);
+export const confiscateStakingOnchain = (user: Address, reason: string) =>
+  write(CONTRACTS.staking, stakingModerationAbi as never, 'confiscate', [user, reason]);
+export const confiscatePresaleOnchain = (id: number, user: Address, reason: string) =>
+  write(CONTRACTS.launchpad, launchpadModerationAbi as never, 'confiscatePresale', [BigInt(id), user, reason]);
+export const readInvalidCodeAttempts = async (user: Address): Promise<number> => {
+  if (CONTRACTS.points === ZERO) return 0;
+  return Number(await read<bigint>(CONTRACTS.points, pointsModerationAbi as never,
+    'invalidCodeAttempts', [user]).catch(() => 0n));
+};
+/** Redeem via tryRedeemCode: simulate for the boolean, then send the tx
+ *  either way so invalid attempts are recorded on-chain (anti-abuse). */
+export async function tryRedeemCodeOnchain(code: string): Promise<{ hash: Hash; ok: boolean }> {
+  const account = await requireTradingWallet();
+  let ok = false;
+  try {
+    const sim = await publicClient.simulateContract({
+      address: CONTRACTS.points, abi: pointsModerationAbi, functionName: 'tryRedeemCode',
+      args: [code], account,
+    } as never);
+    ok = !!(sim as { result?: boolean }).result;
+  } catch { ok = false; }
+  const hash = await write(CONTRACTS.points, pointsModerationAbi as never, 'tryRedeemCode', [code]);
+  return { hash, ok };
+}
+type CaseTuple = readonly [Address, string, bigint, number, bigint, bigint, bigint, bigint, bigint, bigint];
+const toCase = (id: number, r: CaseTuple): EscrowCase => ({
+  id, user: r[0], reason: sanitizeText(r[1], 280), createdAt: Number(r[2]) * 1000,
+  status: Math.min(4, Math.max(0, Number(r[3]))) as EscrowStatus,
+  appealDeadline: Number(r[4]) * 1000, graceEndsAt: Number(r[5]) * 1000,
+  points: Number(r[6]), soul: r[7], eth: r[8],
+});
+export async function readEscrowCase(id: number): Promise<EscrowCase | null> {
+  if (CONTRACTS.escrow === ZERO) return null;
+  return toCase(id, await read<CaseTuple>(CONTRACTS.escrow, escrowAbi as never, 'getCase', [BigInt(id)]));
+}
+export async function readEscrowCaseOf(user: Address): Promise<EscrowCase | null> {
+  if (CONTRACTS.escrow === ZERO) return null;
+  const r = await read<readonly [bigint, boolean]>(CONTRACTS.escrow, escrowAbi as never, 'caseOf', [user]).catch(() => null);
+  if (!r || !r[1]) return null;
+  return readEscrowCase(Number(r[0]));
+}
+export function submitAppealOnchain(caseId: number, explanation: string,
+  evidenceURI: string, contact: string): Promise<Hash> {
+  const text = sanitizeText(explanation, 2000);
+  const uri = evidenceURI
+    || `data:text/plain;base64,${btoa(unescape(encodeURIComponent(text.slice(0, 1500))))}`;
+  const evidenceHash = keccak256(toBytes(`${text}\n${evidenceURI}\n${contact}`));
+  return write(CONTRACTS.escrow, escrowAbi as never, 'submitAppeal',
+    [BigInt(caseId), uri, evidenceHash, sanitizeText(contact, 120)]);
+}
+export const approveAppealOnchain = (caseId: number, unban: boolean) =>
+  write(CONTRACTS.escrow, escrowAbi as never, 'approveAppeal', [BigInt(caseId), unban]);
+export const rejectAppealOnchain = (caseId: number, reason: string) =>
+  write(CONTRACTS.escrow, escrowAbi as never, 'rejectAppeal', [BigInt(caseId), sanitizeText(reason, 280)]);
+export const releaseToProjectOnchain = (caseId: number) =>
+  write(CONTRACTS.escrow, escrowAbi as never, 'releaseToProject', [BigInt(caseId)]);
+/** Leaderboard from PointsAwarded events (top 500 by aggregated points). */
+export async function readLeaderboard(): Promise<{ address: string; points: number }[]> {
+  if (CONTRACTS.points === ZERO) return [];
+  const sigs = [
+    'PointsAwarded(address,uint256,string)', 'PointsAwarded(address,uint256,bytes32)',
+    'PointsAwarded(address,uint256,uint8)', 'PointsAwarded(address,uint256)',
+  ];
+  const latest = await publicClient.getBlockNumber();
+  const from = latest > 100000n ? latest - 100000n : 0n;
+  const totals = new Map<string, bigint>();
+  for (const sig of sigs) {
+    try {
+      const logs = await publicClient.getLogs({
+        address: CONTRACTS.points, fromBlock: from, toBlock: latest,
+        topics: [keccak256(toBytes(sig))],
+      } as never) as unknown as { topics: string[]; data: string }[];
+      for (const l of logs) {
+        const user = `0x${(l.topics[1] ?? '').slice(-40)}`.toLowerCase();
+        const amount = BigInt(`0x${l.data.slice(2, 66) || '0'}`);
+        if (user.length === 42) totals.set(user, (totals.get(user) ?? 0n) + amount);
+      }
+      if (totals.size) break;
+    } catch { /* try next signature */ }
+  }
+  return [...totals.entries()].map(([address, points]) => ({ address, points: Number(points) }))
+    .sort((a, b) => b.points - a.points).slice(0, 500);
+}

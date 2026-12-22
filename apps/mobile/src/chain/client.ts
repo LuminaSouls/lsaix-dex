@@ -1,0 +1,192 @@
+/** viem on-chain layer. Sepolia trading only; mainnet client is read-only. */
+import { createPublicClient, createWalletClient, http, type Address, type Hash, type LocalAccount } from 'viem';
+import { sepolia, mainnet } from 'viem/chains';
+import { chainById, assertTradingChain, type ChainId } from '../config/chains';
+import { CONTRACTS, ZERO } from '../config/contracts';
+import { allTokens, tokenBySymbol, POOL_PAIRS, type TokenSymbol } from '../config/tokens';
+import { erc20Abi, factoryAbi, pairAbi, routerAbi, faucetAbi } from '../abi';
+import { deadline } from '../utils/format';
+import { sanitizeSymbol, sanitizeText } from '../utils/security';
+
+export const publicClient = (chainId: ChainId) =>
+  createPublicClient({ chain: chainId === 1 ? mainnet : sepolia, transport: http(chainById(chainId).rpcUrl) });
+
+export async function fetchBalances(chainId: ChainId, address: Address): Promise<Record<string, bigint>> {
+  const client = publicClient(chainId);
+  const out: Record<string, bigint> = {};
+  for (const t of allTokens()) {
+    if (t.native) out[t.symbol] = await client.getBalance({ address });
+    else if (t.address && t.address !== ZERO && chainId === 11155111) {
+      out[t.symbol] = await client.readContract({ address: t.address, abi: erc20Abi, functionName: 'balanceOf', args: [address] });
+    } else out[t.symbol] = 0n;
+  }
+  return out;
+}
+export interface OnChainPool { pair: Address; a: TokenSymbol; b: TokenSymbol; reserveA: bigint; reserveB: bigint; lpTotal: bigint; lpMine: bigint; }
+export async function fetchPools(address: Address | null): Promise<OnChainPool[]> {
+  const client = publicClient(11155111);
+  const pairs = POOL_PAIRS;
+  const pools: OnChainPool[] = [];
+  for (const [a, b] of pairs) {
+    const ta = tokenBySymbol(a).address, tb = tokenBySymbol(b).address;
+    if (!ta || !tb || ta === ZERO || tb === ZERO) continue;
+    const pair = await client.readContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'getPair', args: [ta, tb] });
+    if (pair === ZERO) continue;
+    const [reserves, token0, lpTotal, lpMine] = await Promise.all([
+      client.readContract({ address: pair, abi: pairAbi, functionName: 'getReserves' }),
+      client.readContract({ address: pair, abi: pairAbi, functionName: 'token0' }),
+      client.readContract({ address: pair, abi: pairAbi, functionName: 'totalSupply' }),
+      address ? client.readContract({ address: pair, abi: pairAbi, functionName: 'balanceOf', args: [address] }) : Promise.resolve(0n),
+    ]);
+    const aIs0 = token0.toLowerCase() === ta.toLowerCase();
+    pools.push({ pair, a, b, reserveA: aIs0 ? reserves[0] : reserves[1], reserveB: aIs0 ? reserves[1] : reserves[0], lpTotal, lpMine });
+  }
+  return pools;
+}
+export interface ChainQuote { amountOut: bigint; route: TokenSymbol[]; }
+/** Best of direct + hub routes (SOUL/tUSDC/WETH). Router getAmountsOut already
+ * includes the 2.5% project fee, so quotes match execution. */
+export async function onChainQuote(from: TokenSymbol, to: TokenSymbol, amountIn: bigint): Promise<ChainQuote> {
+  const client = publicClient(11155111);
+  const norm = (x: TokenSymbol) => (x === 'ETH' ? 'WETH' : x);
+  const f = norm(from), t = norm(to);
+  if (f === t) return { amountOut: amountIn, route: [from, to] };
+  const hubs: TokenSymbol[] = ['SOUL', 'tUSDC', 'WETH'];
+  const routes: TokenSymbol[][] = [[f, t]];
+  for (const h of hubs) if (h !== f && h !== t) routes.push([f, h, t]);
+  for (const h1 of hubs) for (const h2 of hubs)
+    if (h1 !== h2 && h1 !== f && h1 !== t && h2 !== f && h2 !== t) routes.push([f, h1, h2, t]);
+  let best: ChainQuote | null = null;
+  for (const route of routes) {
+    try {
+      const path = route.map(pathAddr);
+      if (path.some((a) => !a || a === ZERO)) continue;
+      const amounts = await client.readContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'getAmountsOut', args: [amountIn, path] });
+      const out = amounts[amounts.length - 1] ?? 0n;
+      if (out > 0n && (!best || out > best.amountOut))
+        best = { amountOut: out, route: route.map((x, i) => (i === 0 ? from : i === route.length - 1 ? to : x)) };
+    } catch { /* route has no liquidity */ }
+  }
+  if (!best) throw new Error('NO_ROUTE');
+  return best;
+}
+export async function fetchFeeBps(): Promise<number> {
+  if (CONTRACTS.router === ZERO) return 250;
+  const v = await publicClient(11155111).readContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'feeBps' });
+  return Number(v);
+}
+export async function readCustomToken(address: Address): Promise<{ symbol: string; name: string; decimals: number }> {
+  const c = publicClient(11155111);
+  const [symbol, decimals] = await Promise.all([
+    c.readContract({ address, abi: erc20Abi, functionName: 'symbol' }),
+    c.readContract({ address, abi: erc20Abi, functionName: 'decimals' }),
+  ]);
+  let name = symbol;
+  try {
+    name = await c.readContract({ address, abi: [...erc20Abi, { type: 'function', name: 'name', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }] as const, functionName: 'name' });
+  } catch { /* name optional */ }
+  const dec = Number(decimals);
+  if (!Number.isInteger(dec) || dec < 0 || dec > 36) throw new Error('TOKEN_DECIMALS');
+  return { symbol: sanitizeSymbol(symbol), name: sanitizeText(name, 64), decimals: dec };
+}
+export async function fetchFaucetTokens(): Promise<{ token: Address; amount: bigint }[] | null> {
+  if (CONTRACTS.faucet === ZERO) return null;
+  try {
+    const [tokens, amounts] = await publicClient(11155111).readContract({ address: CONTRACTS.faucet, abi: faucetAbi, functionName: 'getFaucetTokens' });
+    return tokens.map((token, i) => ({ token, amount: amounts[i] ?? 0n }));
+  } catch { return null; }
+}
+const pathAddr = (s: TokenSymbol): Address => (s === 'ETH' ? CONTRACTS.weth : (tokenBySymbol(s).address as Address));
+export const walletClient = (account: LocalAccount) =>
+  createWalletClient({ account, chain: sepolia, transport: http(chainById(11155111).rpcUrl) });
+export async function waitTx(hash: Hash): Promise<'success' | 'reverted'> {
+  const receipt = await publicClient(11155111).waitForTransactionReceipt({ hash, timeout: 120_000 });
+  return receipt.status;
+}
+export async function ensureAllowance(account: LocalAccount, token: Address, spender: Address, amount: bigint): Promise<Hash | null> {
+  assertTradingChain(11155111);
+  const current = await publicClient(11155111).readContract({ address: token, abi: erc20Abi, functionName: 'allowance', args: [account.address, spender] });
+  if (current >= amount) return null;
+  const hash = await walletClient(account).writeContract({ address: token, abi: erc20Abi, functionName: 'approve', args: [spender, amount] });
+  await waitTx(hash); return hash;
+}
+export async function swapOnChain(account: LocalAccount, from: TokenSymbol, to: TokenSymbol, amountIn: bigint, minOut: bigint, route?: TokenSymbol[], deadlineMin = 20): Promise<Hash> {
+  assertTradingChain(11155111);
+  const w = walletClient(account);
+  const dl = BigInt(Math.floor(Date.now() / 1000) + deadlineMin * 60);
+  const path = (route && route.length >= 2 ? route : [from, to]).map(pathAddr);
+  if (from === 'ETH') return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'swapExactETHForTokens', args: [minOut, path, account.address, dl], value: amountIn });
+  await ensureAllowance(account, pathAddr(from), CONTRACTS.router, amountIn);
+  if (to === 'ETH') return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'swapExactTokensForETH', args: [amountIn, minOut, path, account.address, dl] });
+  return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'swapExactTokensForTokens', args: [amountIn, minOut, path, account.address, dl] });
+}
+export async function addLiquidityOnChain(account: LocalAccount, a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint, slippagePct: number): Promise<Hash> {
+  assertTradingChain(11155111);
+  const w = walletClient(account);
+  const min = (v: bigint) => v * BigInt(Math.round((100 - slippagePct) * 100)) / 10000n;
+  if (a === 'ETH' || b === 'ETH') {
+    const token = a === 'ETH' ? b : a; const amtToken = a === 'ETH' ? amtB : amtA; const amtEth = a === 'ETH' ? amtA : amtB;
+    await ensureAllowance(account, pathAddr(token), CONTRACTS.router, amtToken);
+    return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'addLiquidityETH', args: [pathAddr(token), amtToken, min(amtToken), min(amtEth), account.address, deadline()], value: amtEth });
+  }
+  await ensureAllowance(account, pathAddr(a), CONTRACTS.router, amtA);
+  await ensureAllowance(account, pathAddr(b), CONTRACTS.router, amtB);
+  return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'addLiquidity', args: [pathAddr(a), pathAddr(b), amtA, amtB, min(amtA), min(amtB), account.address, deadline()] });
+}
+export async function removeLiquidityOnChain(account: LocalAccount, pool: OnChainPool, pct: number): Promise<Hash> {
+  assertTradingChain(11155111);
+  const liquidity = pool.lpMine * BigInt(Math.round(pct * 100)) / 10000n;
+  await ensureAllowance(account, pool.pair, CONTRACTS.router, liquidity);
+  const usesEth = pool.a === 'WETH' || pool.b === 'WETH';
+  if (usesEth) {
+    const token = pool.a === 'WETH' ? pool.b : pool.a;
+    return walletClient(account).writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'removeLiquidityETH', args: [pathAddr(token), liquidity, 0n, 0n, account.address, deadline()] });
+  }
+  return walletClient(account).writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'removeLiquidity', args: [pathAddr(pool.a), pathAddr(pool.b), liquidity, 0n, 0n, account.address, deadline()] });
+}
+export async function createPairOnChain(account: LocalAccount, a: TokenSymbol, b: TokenSymbol): Promise<Hash> {
+  assertTradingChain(11155111);
+  return walletClient(account).writeContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'createPair', args: [pathAddr(a), pathAddr(b)] });
+}
+export async function faucetOnChain(account: LocalAccount): Promise<Hash> {
+  assertTradingChain(11155111);
+  if (CONTRACTS.faucet === ZERO) throw new Error('FAUCET_NOT_DEPLOYED');
+  return walletClient(account).writeContract({ address: CONTRACTS.faucet, abi: faucetAbi, functionName: 'claim' });
+}
+export async function faucetStatus(address: Address): Promise<{ cooldownSec: bigint; lastClaimSec: bigint } | null> {
+  if (CONTRACTS.faucet === ZERO) return null;
+  const c = publicClient(11155111);
+  const [cooldownSec, lastClaimSec] = await Promise.all([
+    c.readContract({ address: CONTRACTS.faucet, abi: faucetAbi, functionName: 'cooldown' }),
+    c.readContract({ address: CONTRACTS.faucet, abi: faucetAbi, functionName: 'lastClaim', args: [address] }),
+  ]);
+  return { cooldownSec, lastClaimSec };
+}
+export async function sendOnChain(account: LocalAccount, sym: TokenSymbol, to: Address, amount: bigint): Promise<Hash> {
+  assertTradingChain(11155111);
+  if (!/^0x[0-9a-fA-F]{40}$/.test(to) || amount <= 0n) throw new Error('INVALID_RECIPIENT_OR_AMOUNT');
+  if (sym === 'ETH') return walletClient(account).sendTransaction({ to, value: amount });
+  return walletClient(account).writeContract({ address: pathAddr(sym), abi: erc20Abi, functionName: 'transfer', args: [to, amount] });
+}
+
+/** Recent Swap events across known pairs (on-chain recent-trades feed). */
+export async function fetchRecentTrades(): Promise<{ pair: string; hash: string; blockNumber: bigint }[]> {
+  const { getLogsChunked, topicOf } = await import('./rewards');
+  const pools = await fetchPools(null).catch(() => []);
+  if (!pools.length) return [];
+  const logs = await getLogsChunked(pools.map((p) => p.pair), [topicOf('Swap(address,uint256,uint256,uint256,uint256,address)')]).catch(() => []);
+  const label = new Map(pools.map((p) => [p.pair.toLowerCase(), `${p.a}/${p.b}`]));
+  return logs.slice(-20).reverse().map((l) => ({
+    pair: label.get(l.address.toLowerCase()) ?? 'pair', hash: l.transactionHash, blockNumber: l.blockNumber,
+  }));
+}
+/** Price series from pair Sync(uint112,uint112) reserve snapshots. */
+export async function fetchSyncPrices(pair: Address, aIsToken0: boolean, decA: number, decB: number): Promise<number[]> {
+  const { getLogsChunked, topicOf } = await import('./rewards');
+  const logs = await getLogsChunked([pair], [topicOf('Sync(uint112,uint112)')]).catch(() => []);
+  return logs.slice(-60).map((l) => {
+    const r0 = BigInt(`0x${l.data.slice(2, 66)}`), r1 = BigInt(`0x${l.data.slice(66, 130)}`);
+    const rA = aIsToken0 ? r0 : r1, rB = aIsToken0 ? r1 : r0;
+    return rA > 0n ? (Number(rB) / 10 ** decB) / (Number(rA) / 10 ** decA) : 0;
+  }).filter((v) => v > 0);
+}

@@ -1,0 +1,67 @@
+/**
+ * Wallet encryption at rest.
+ * - KDF: PBKDF2-HMAC-SHA256, 210k iterations, 16-byte random salt (@noble/hashes, audited pure JS).
+ *   (OWASP's 600k target measured >10s/unlock with pure-JS PBKDF2 on low-end
+ *   hardware; 210k + 6-digit minimum PIN + persisted exponential lockout +
+ *   SecureStore is the chosen tradeoff for this testnet wallet. Raise
+ *   ITERATIONS if a native KDF becomes available — blobs carry their own
+ *   iteration count, so old backups keep working.)
+ * - Cipher: AES-256-GCM, 12-byte random nonce per encryption (@noble/ciphers).
+ *   Salt AND nonce are freshly drawn from the expo-crypto CSPRNG on every
+ *   encrypt (create / import / PIN change), so nonce reuse under one derived
+ *   key cannot occur in practice.
+ * - Plaintext secret exists only in memory while unlocked. Only the encrypted
+ *   blob is stored (SecureStore) / exported as backup.
+ */
+import { gcm } from '@noble/ciphers/aes';
+import { pbkdf2 } from '@noble/hashes/pbkdf2';
+import { sha256 } from '@noble/hashes/sha256';
+import { getRandomBytesAsync } from 'expo-crypto';
+
+export interface EncryptedBlob {
+  v: 1; kdf: 'pbkdf2-sha256'; iterations: number;
+  salt: string; nonce: string; ciphertext: string; // base64
+}
+const ITERATIONS = 210_000;
+/** Bounds for blobs arriving from an imported backup (untrusted): a crafted
+ *  blob must not hang the app with 10^9 KDF iterations or a giant payload,
+ *  and a weakened blob (few iterations) is refused outright. */
+export const MIN_BLOB_ITERATIONS = 100_000;
+export const MAX_BLOB_ITERATIONS = 2_000_000;
+const b64 = (bytes: Uint8Array): string => {
+  let s = ''; bytes.forEach((b) => { s += String.fromCharCode(b); });
+  return globalThis.btoa(s);
+};
+const unb64 = (s: string): Uint8Array => {
+  if (typeof s !== 'string' || s.length > 8192 || !/^[A-Za-z0-9+/]+={0,2}$/.test(s)) {
+    throw new Error('INVALID_BLOB');
+  }
+  const bin = globalThis.atob(s); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+const utf8 = (s: string) => new TextEncoder().encode(s);
+const fromUtf8 = (b: Uint8Array) => new TextDecoder().decode(b);
+const derive = (pin: string, salt: Uint8Array, iterations: number) =>
+  pbkdf2(sha256, utf8(pin), salt, { c: iterations, dkLen: 32 });
+
+export async function encryptSecret(plaintext: string, pin: string): Promise<EncryptedBlob> {
+  const salt = await getRandomBytesAsync(16);
+  const nonce = await getRandomBytesAsync(12);
+  const key = derive(pin, salt, ITERATIONS);
+  const ciphertext = gcm(key, nonce).encrypt(utf8(plaintext));
+  return { v: 1, kdf: 'pbkdf2-sha256', iterations: ITERATIONS, salt: b64(salt), nonce: b64(nonce), ciphertext: b64(ciphertext) };
+}
+export function decryptSecret(blob: EncryptedBlob, pin: string): string {
+  if (!blob || blob.v !== 1 || blob.kdf !== 'pbkdf2-sha256') throw new Error('UNSUPPORTED_BLOB');
+  if (!Number.isInteger(blob.iterations)
+    || blob.iterations < MIN_BLOB_ITERATIONS || blob.iterations > MAX_BLOB_ITERATIONS) {
+    throw new Error('INVALID_BLOB');
+  }
+  const salt = unb64(blob.salt); const nonce = unb64(blob.nonce); const ct = unb64(blob.ciphertext);
+  if (salt.length < 16 || salt.length > 32 || nonce.length !== 12 || ct.length < 17 || ct.length > 4096) {
+    throw new Error('INVALID_BLOB');
+  }
+  const key = derive(pin, salt, blob.iterations);
+  return fromUtf8(gcm(key, nonce).decrypt(ct)); // throws on wrong PIN (GCM tag)
+}

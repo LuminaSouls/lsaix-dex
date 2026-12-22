@@ -1,0 +1,273 @@
+import React, { useState } from 'react';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { isAddress, type Address } from 'viem';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { colors, radius, glow } from '../theme';
+import { useApp } from '../state/AppContext';
+import { tokenBySymbol, type TokenSymbol } from '../config/tokens';
+import { fmt, fmtCountdown, fmtDate } from '../utils/format';
+import { OFFICIAL_LINKS } from '../config/contracts';
+import { Linking } from 'react-native';
+import type { Dict } from '../i18n';
+
+export function Screen({ children }: { children: React.ReactNode }) {
+  return <View style={s.screen}>{children}</View>;
+}
+export function Card({ children, style }: { children: React.ReactNode; style?: object }) {
+  return <View style={[s.card, style]}>{children}</View>;
+}
+export function Title({ children }: { children: React.ReactNode }) {
+  const { rtl } = useApp();
+  return <Text style={[s.title, { textAlign: rtl ? 'right' : 'left' }]}>{children}</Text>;
+}
+export function Sub({ children }: { children: React.ReactNode }) {
+  const { rtl } = useApp();
+  return <Text style={[s.sub, { textAlign: rtl ? 'right' : 'left' }]}>{children}</Text>;
+}
+export function Row({ children, style }: { children: React.ReactNode; style?: object }) {
+  const { rtl } = useApp();
+  return <View style={[{ flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, style]}>{children}</View>;
+}
+export function GoldButton({ label, onPress, disabled, busy, danger }: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean; danger?: boolean }) {
+  return (
+    <Pressable onPress={onPress} disabled={disabled || busy} style={({ pressed }) => [s.goldBtn, glow, danger && s.dangerBtn, (disabled || busy) && s.disabled, pressed && { opacity: 0.85 }]}>
+      {busy ? <ActivityIndicator color={colors.goldText} /> : <Text style={s.goldBtnText}>{label}</Text>}
+    </Pressable>
+  );
+}
+export function GhostButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [s.ghostBtn, disabled && s.disabled, pressed && { opacity: 0.8 }]}>
+      <Text style={s.ghostText}>{label}</Text>
+    </Pressable>
+  );
+}
+export function Field(props: React.ComponentProps<typeof TextInput>) {
+  const { rtl } = useApp();
+  return <TextInput placeholderTextColor={colors.muted} {...props} style={[s.input, { textAlign: rtl ? 'right' : 'left' }, props.style]} />;
+}
+export function DemoBanner() {
+  const { t, demoMode } = useApp();
+  if (!demoMode) return null;
+  return <View style={s.demo}><Text style={s.demoTitle}>✦ {t.demo}</Text><Text style={s.demoText}>{t.demoNote}</Text></View>;
+}
+export function MainnetBanner() {
+  const { t, chainId } = useApp();
+  if (chainId !== 1) return null;
+  return <View style={s.locked}><Text style={s.lockedText}>🔒 {t.mainnetLocked}</Text></View>;
+}
+const promoImg = require('../../assets/testnet-promo.jpg');
+const badgeImg = require('../../assets/testnet-badge.png');
+/** Official promo/testnet banner image (About header + trade banner). */
+export function PromoBanner({ height = 150 }: { height?: number }) {
+  return <Image source={promoImg} style={{ width: '100%', height, borderRadius: radius, borderColor: colors.goldDark, borderWidth: 1 }} resizeMode="cover" />;
+}
+/** Glowing TESTNET badge: generated badge art + bilingual warning text. */
+export function TestnetBadge({ compact }: { compact?: boolean }) {
+  const { t } = useApp();
+  return (
+    <View style={s.testnet}>
+      <Image source={badgeImg} style={{ width: compact ? 92 : 132, height: compact ? 48 : 69, borderRadius: 8 }} resizeMode="cover" />
+      <Text style={s.testnetText}>{t.testnetBadge}</Text>
+    </View>
+  );
+}
+export function ErrorText({ text }: { text: string | null }) {
+  if (!text) return null;
+  return <Text style={s.error}>{text}</Text>;
+}
+export function TokenBadge({ symbol }: { symbol: TokenSymbol }) {
+  const tok = tokenBySymbol(symbol);
+  return (
+    <View style={[s.badge, { borderColor: tok.color }]}>
+      <Text style={{ color: tok.color, fontWeight: '800' }}>{tok.glyph}</Text>
+      <Text style={s.badgeText}>{symbol}</Text>
+    </View>
+  );
+}
+export function TokenPicker({ value, onChange, exclude }: { value: TokenSymbol; onChange: (s: TokenSymbol) => void; exclude?: TokenSymbol }) {
+  const app = useApp(); const { t, balances } = app;
+  const [open, setOpen] = useState(false);
+  const [importAddr, setImportAddr] = useState(''); const [importErr, setImportErr] = useState<string | null>(null); const [importing, setImporting] = useState(false);
+  const [query, setQuery] = useState(''); const [favs, setFavs] = useState<string[]>([]);
+  React.useEffect(() => { AsyncStorage.getItem('lsaix.favTokens.v1').then((r) => { if (r) setFavs(JSON.parse(r) as string[]); }).catch(() => undefined); }, []);
+  const toggleFav = (sym: string) => {
+    const next = favs.includes(sym) ? favs.filter((x) => x !== sym) : [...favs, sym];
+    setFavs(next); void AsyncStorage.setItem('lsaix.favTokens.v1', JSON.stringify(next));
+  };
+  const visibleTokens = app.tokens
+    .filter((tok) => tok.symbol !== exclude)
+    .filter((tok) => !query || tok.symbol.toLowerCase().includes(query.toLowerCase()) || tok.name.toLowerCase().includes(query.toLowerCase()))
+    .sort((a, b) => Number(favs.includes(b.symbol)) - Number(favs.includes(a.symbol)));
+  return (
+    <>
+      <Pressable onPress={() => setOpen(true)} style={s.picker}><TokenBadge symbol={value} /><Text style={s.chev}>▾</Text></Pressable>
+      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
+        <Pressable style={s.overlay} onPress={() => setOpen(false)}>
+          <Pressable style={s.sheet} onPress={() => undefined}>
+            <Title>{t.selectToken}</Title>
+            <Field value={query} onChangeText={setQuery} placeholder={t.searchToken} autoCapitalize="none" autoCorrect={false} />
+            <ScrollView style={{ maxHeight: 380 }}>
+            {visibleTokens.map((tok) => (
+              <Pressable key={tok.symbol} style={s.tokenRow} onPress={() => { onChange(tok.symbol); setOpen(false); }}>
+                <TokenBadge symbol={tok.symbol} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.tokenName}>{tok.name}{tok.custom ? ` · ${t.customToken}` : ` · ${t.testToken}`}</Text>
+                  <Text style={s.sub}>{t.balance}: {fmt(balances[tok.symbol] ?? 0n, tok.decimals)}</Text>
+                </View>
+                <Pressable onPress={() => toggleFav(tok.symbol)} style={{ padding: 6 }}>
+                  <Text style={{ color: favs.includes(tok.symbol) ? colors.gold : colors.muted, fontSize: 18 }}>{favs.includes(tok.symbol) ? '★' : '☆'}</Text>
+                </Pressable>
+                {tok.custom && (
+                  <Pressable onPress={() => void app.removeCustomToken(tok.symbol)} style={{ padding: 6 }}>
+                    <Text style={{ color: colors.danger, fontWeight: '800' }}>✕ {t.removeToken}</Text>
+                  </Pressable>
+                )}
+              </Pressable>
+            ))}
+            </ScrollView>
+            <Title>{t.importToken}</Title>
+            <Field value={importAddr} onChangeText={setImportAddr} placeholder={t.importTokenAddr} autoCapitalize="none" autoCorrect={false} />
+            <ErrorText text={importErr} />
+            <GoldButton label={t.importBtn} busy={importing} disabled={!isAddress(importAddr.trim())} onPress={() => {
+              setImporting(true); setImportErr(null);
+              app.importCustomToken(importAddr.trim() as Address)
+                .then((tok) => { onChange(tok.symbol); setImportAddr(''); setOpen(false); })
+                .catch((e) => setImportErr(e instanceof Error ? e.message : String(e)))
+                .finally(() => setImporting(false));
+            }} />
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
+  );
+}
+export const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg, padding: 16, gap: 12, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  card: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius, padding: 16, gap: 10 },
+  title: { color: colors.text, fontSize: 22, fontWeight: '800' },
+  sub: { color: colors.muted, fontSize: 13, lineHeight: 19 },
+  goldBtn: { backgroundColor: colors.gold, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', minHeight: 50 },
+  dangerBtn: { backgroundColor: colors.danger },
+  goldBtnText: { color: colors.goldText, fontWeight: '800', fontSize: 16 },
+  ghostBtn: { borderColor: colors.gold, borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center', backgroundColor: colors.bg2 },
+  ghostText: { color: colors.gold, fontWeight: '700', fontSize: 15 },
+  disabled: { opacity: 0.45 },
+  input: { backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1, borderRadius: 12, color: colors.text, padding: 12, fontSize: 16 },
+  demo: { backgroundColor: '#3a2a08', borderColor: colors.goldDark, borderWidth: 1, borderRadius: 12, padding: 10, gap: 2 },
+  demoTitle: { color: colors.gold, fontWeight: '800' },
+  demoText: { color: colors.warn, fontSize: 12, lineHeight: 17 },
+  locked: { backgroundColor: '#3d1030', borderColor: colors.danger, borderWidth: 1, borderRadius: 12, padding: 10 },
+  lockedText: { color: '#ffb3c8', fontSize: 13, lineHeight: 19 },
+  error: { color: colors.danger, fontSize: 13, lineHeight: 18 },
+  badge: { flexDirection: 'row', gap: 6, alignItems: 'center', borderWidth: 1, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 10, backgroundColor: colors.bg2 },
+  badgeText: { color: colors.text, fontWeight: '800' },
+  picker: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  chev: { color: colors.gold, fontSize: 18 },
+  overlay: { flex: 1, backgroundColor: 'rgba(10,4,24,0.7)', justifyContent: 'flex-end' },
+  sheet: { backgroundColor: colors.bg2, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 18, gap: 10, borderColor: colors.border, borderWidth: 1 },
+  tokenRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
+  tokenName: { color: colors.text, fontWeight: '700' },
+  testnet: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#2a1a05', borderColor: colors.gold, borderWidth: 1, borderRadius: 12, padding: 8 },
+  testnetText: { color: colors.gold, fontWeight: '800', fontSize: 12, lineHeight: 17, flex: 1 },
+  label: { color: colors.muted, fontSize: 13 },
+  value: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  bigAmount: { color: colors.text, fontSize: 26, fontWeight: '800' },
+});
+
+/** Map internal error codes to localized, user-safe messages. */
+export function localizeError(t: Dict, msg: string): string {
+  if (msg.startsWith('PIN_LOCKED:')) return `${t.pinLocked} ${msg.split(':')[1]} ${t.seconds}`;
+  const map: Record<string, string> = {
+    WRONG_PIN: t.wrongPin, PIN_WIPED: t.pinWiped, PIN_TOO_SHORT: t.pinTooShort,
+    PIN_TOO_WEAK: t.pinTooWeak, CODE_INVALID_ATTEMPT: t.codeInvalidAttempt,
+    CODE_INVALID: t.codeInvalid, CODE_INACTIVE: t.codeInactive, CODE_EXPIRED: t.codeExpired,
+    CODE_FULL: t.codeFull, CODE_ALREADY: t.codeAlready, FAUCET_ABUSE: t.faucetAbuse,
+    COOLDOWN: t.faucetWait, BANNED: t.bannedTitle, INVALID_AMOUNT: t.invalidAmount,
+    INVALID_LOGO_URL: t.invalidLogo, ADMIN_ONLY: t.adminLocked,
+  };
+  return map[msg] ?? msg;
+}
+export function WarnedBanner() {
+  const app = useApp(); const { t } = app;
+  if (!app.modRecord || app.modRecord.status !== 1 || app.warnDismissed) return null;
+  return (
+    <View style={[s.locked, { margin: 12, marginBottom: 0 }]}>
+      <Text style={s.lockedText}>⚠ {t.warnedTitle}: {app.modRecord.lastReason || t.warnedBody}</Text>
+      <Text style={s.lockedText}>{t.warnedBody} ({t.modWarnings}: {app.modRecord.warningCount})</Text>
+      <Pressable onPress={app.dismissWarning} style={{ paddingVertical: 6 }}>
+        <Text style={{ color: colors.gold, fontWeight: '800' }}>{t.dismiss}</Text>
+      </Pressable>
+    </View>
+  );
+}
+const escrowStatusKey = (st: number) =>
+  st === 1 ? 'escrowStatusAppeal' : st === 2 ? 'escrowStatusReturned'
+    : st === 3 ? 'escrowStatusRejected' : st === 4 ? 'escrowStatusReleased' : 'escrowStatusSeized';
+/** Full banned screen: reason/date, escrow case + appeal form, appeal links.
+ *  Platform use is blocked except this screen (appeal + official links). */
+export function BannedScreen() {
+  const app = useApp(); const { t } = app;
+  const rec = app.modRecord;
+  const c = app.escrowCase;
+  const [text, setText] = useState(''); const [evidence, setEvidence] = useState('');
+  const [contact, setContact] = useState(''); const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!rec || rec.status !== 2) return null;
+  const soul = c ? (typeof c.soul === 'bigint' ? c.soul : BigInt(c.soul)) : 0n;
+  const eth = c ? (typeof c.eth === 'bigint' ? c.eth : BigInt(c.eth)) : 0n;
+  return (
+    <Screen>
+      <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 32 }}>
+        <Title>⛔ {t.bannedTitle}</Title>
+        <TestnetBadge compact />
+        <Card>
+          <Sub>{t.bannedBody}</Sub>
+          <Row><Text style={s.label}>{t.bannedReason}</Text><Text style={s.value}>{rec.lastReason || '—'}</Text></Row>
+          <Row><Text style={s.label}>{t.bannedDate}</Text><Text style={s.value}>{fmtDate(rec.updatedAt)}</Text></Row>
+          <Sub>{t.bannedLiquidityNote}</Sub>
+        </Card>
+        {c && (
+          <Card>
+            <Title>{t.escrowTitle} · {t.caseId} #{c.id}</Title>
+            <Sub>{t.escrowCopy}</Sub>
+            <Row><Text style={s.label}>{t.escrowSeized}</Text>
+              <Text style={s.value}>{c.points} {t.escrowPoints} · {fmt(soul, 18, 4)} {t.escrowSoul} · {fmt(eth, 18, 4)} {t.escrowEth}</Text></Row>
+            <Row><Text style={s.label}>{t.modStatus}</Text><Text style={s.value}>{t[escrowStatusKey(c.status)]}</Text></Row>
+            <Row><Text style={s.label}>{t.escrowDeadline}</Text>
+              <Text style={s.value}>{fmtDate(c.appealDeadline)} ({t.timeLeft}: {fmtCountdown(c.appealDeadline - Date.now())})</Text></Row>
+            <Row><Text style={s.label}>{t.escrowGrace}</Text><Text style={s.value}>{fmtDate(c.graceEndsAt)}</Text></Row>
+          </Card>
+        )}
+        {c && c.status === 0 && (
+          <Card>
+            <Title>{t.appealTitle}</Title>
+            <Field value={text} onChangeText={setText} placeholder={t.appealExplain} multiline maxLength={2000} />
+            <Field value={evidence} onChangeText={setEvidence} placeholder={t.appealEvidence}
+              autoCapitalize="none" autoCorrect={false} maxLength={512} />
+            <Field value={contact} onChangeText={setContact} placeholder={t.appealContact}
+              autoCapitalize="none" maxLength={120} />
+            <ErrorText text={msg} />
+            <GoldButton label={t.appealSubmit} busy={busy} disabled={!text.trim()} onPress={() => {
+              setBusy(true); setMsg(null);
+              app.doSubmitAppeal(c.id, text, evidence.trim(), contact.trim())
+                .then(() => setMsg(t.appealSent))
+                .catch((e) => setMsg(localizeError(t, e instanceof Error ? e.message : String(e))))
+                .finally(() => setBusy(false));
+            }} />
+          </Card>
+        )}
+        <Card>
+          <Sub>{t.bannedAppeal}</Sub>
+          <GhostButton label={t.appealX} onPress={() => void Linking.openURL(OFFICIAL_LINKS.x)} />
+          <GhostButton label={t.appealDiscord} onPress={() => void Linking.openURL(OFFICIAL_LINKS.discord)} />
+          <GhostButton label={t.website} onPress={() => void Linking.openURL(OFFICIAL_LINKS.website)} />
+          {app.demoMode && app.address && (
+            <GhostButton label={t.demoUnbanSelf}
+              onPress={() => void app.doModAction('unban', app.address!, 'demo self-test')} />
+          )}
+        </Card>
+      </ScrollView>
+    </Screen>
+  );
+}

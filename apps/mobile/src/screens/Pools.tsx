@@ -1,0 +1,166 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, ScrollView, Text, View } from 'react-native';
+import { useApp } from '../state/AppContext';
+import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, TokenBadge, TokenPicker, s } from '../components/ui';
+import { PriceChart, simulatedSeries } from '../components/PriceChart';
+import { fetchRecentTrades, fetchSyncPrices } from '../chain/client';
+import { demoValueTusdc } from '../chain/demo';
+import { tokenBySymbol, type TokenSymbol } from '../config/tokens';
+import { fmt, parseAmount } from '../utils/format';
+import { colors } from '../theme';
+
+interface PoolView { a: TokenSymbol; b: TokenSymbol; reserveA: bigint; reserveB: bigint; lpMine: bigint; lpTotal: bigint; feesUsd: number; }
+export default function Pools() {
+  const app = useApp(); const { t } = app;
+  const [selected, setSelected] = useState<PoolView | null>(null);
+  const [mode, setMode] = useState<'list' | 'add' | 'remove' | 'create'>('list');
+  const [amtA, setAmtA] = useState(''); const [amtB, setAmtB] = useState('');
+  const [pct, setPct] = useState(50);
+  const [newA, setNewA] = useState<TokenSymbol>('SOUL'); const [newB, setNewB] = useState<TokenSymbol>('ETH');
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const [recentTrades, setRecentTrades] = useState<{ pair: string; hash: string }[]>([]);
+  const [syncSeries, setSyncSeries] = useState<number[]>([]);
+  useEffect(() => {
+    if (app.demoMode) return;
+    fetchRecentTrades().then(setRecentTrades).catch(() => undefined);
+  }, [app.demoMode, app.activity.length]);
+  useEffect(() => {
+    if (app.demoMode || !selected) { setSyncSeries([]); return; }
+    const pool = app.poolsOnChain.find((x) => x.a === selected.a && x.b === selected.b);
+    if (!pool) return;
+    fetchSyncPrices(pool.pair, true, tokenBySymbol(selected.a).decimals, tokenBySymbol(selected.b).decimals)
+      .then(setSyncSeries).catch(() => undefined);
+  }, [app.demoMode, selected, app.poolsOnChain]);
+  const pools: PoolView[] = useMemo(() => app.demoMode
+    ? (app.demo?.pools ?? []).map((p) => ({ a: p.a, b: p.b, reserveA: BigInt(p.reserveA), reserveB: BigInt(p.reserveB), lpMine: BigInt(p.lpMine), lpTotal: BigInt(p.lpTotal), feesUsd: p.feesUsd }))
+    : app.poolsOnChain.map((p) => ({ ...p, feesUsd: 0 })), [app.demoMode, app.demo, app.poolsOnChain]);
+  const locked = app.chainId === 1;
+  const run = (fn: () => Promise<void>, after?: () => void) => {
+    setBusy(true); setErr(null);
+    fn().then(() => { Alert.alert(t.success, app.demoMode ? t.simulated : t.txSent); after?.(); })
+      .catch((e) => setErr(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
+  };
+  // Rough USD TVL using tUSDC as numeraire where possible (display only).
+  const tvlNum = (p: PoolView): number => {
+    if (app.demoMode && app.demo) {
+      const v = demoValueTusdc(app.demo, p.a, p.reserveA) + demoValueTusdc(app.demo, p.b, p.reserveB);
+      return Number(v) / 1e6;
+    }
+    const num = (v: bigint, sym: TokenSymbol) => Number(v) / 10 ** tokenBySymbol(sym).decimals;
+    if (p.b === 'tUSDC') return num(p.reserveB, p.b) * 2;
+    if (p.a === 'tUSDC') return num(p.reserveA, p.a) * 2;
+    return 0;
+  };
+  const tvl = (p: PoolView): string => {
+    const v = tvlNum(p);
+    return v > 0 ? `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : '—';
+  };
+  const volume24h = (p: PoolView): string =>
+    p.feesUsd ? `$${(p.feesUsd / 0.025).toLocaleString(undefined, { maximumFractionDigits: 0 })}` : '—';
+  const trending = [...pools].sort((a, b) => tvlNum(b) - tvlNum(a)).slice(0, 3);
+  const apy = (p: PoolView): string => {
+    const tvlNum = Number(tvl(p).replace(/[$,]/g, ''));
+    if (!tvlNum || !p.feesUsd) return '—';
+    return `${((p.feesUsd * 365) / tvlNum * 100).toFixed(1)}%`;
+  };
+  const amountForm = (a: TokenSymbol, b: TokenSymbol) => (
+    <>
+      <Row><TokenBadge symbol={a} /><Text style={s.label}>{t.balance}: {fmt(app.balances[a] ?? 0n, tokenBySymbol(a).decimals)}</Text></Row>
+      <Field value={amtA} onChangeText={setAmtA} placeholder="0.0" keyboardType="decimal-pad" />
+      <Row><TokenBadge symbol={b} /><Text style={s.label}>{t.balance}: {fmt(app.balances[b] ?? 0n, tokenBySymbol(b).decimals)}</Text></Row>
+      <Field value={amtB} onChangeText={setAmtB} placeholder="0.0" keyboardType="decimal-pad" />
+    </>
+  );
+  return (
+    <Screen>
+      <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+        <Title>✦ {t.pools}</Title>
+        <TestnetBadge compact /><DemoBanner /><MainnetBanner /><ErrorText text={err ?? app.error} />
+        {mode === 'list' && (
+          <>
+            <Card>
+              <Title>🔥 {t.trendingPools}</Title>
+              {trending.map((p, i) => (
+                <Row key={`tr-${p.a}/${p.b}`}><Text style={s.value}>{i + 1}. {p.a}/{p.b}</Text>
+                  <Text style={s.label}>{t.tvl} {tvl(p)} · {t.volume24h} {volume24h(p)} · {t.apy} {apy(p)}</Text></Row>
+              ))}
+            </Card>
+            {pools.length === 0 && <Card><Sub>{app.loading ? t.loading : t.noActivity}</Sub></Card>}
+            {pools.map((p) => (
+              <Card key={`${p.a}/${p.b}`}>
+                <Row><View style={{ flexDirection: 'row', gap: 6 }}><TokenBadge symbol={p.a} /><TokenBadge symbol={p.b} /></View>
+                  <Text style={{ color: colors.gold, fontWeight: '800' }}>{p.a}/{p.b}</Text></Row>
+                <Row><Text style={s.label}>{t.reserves}</Text><Text style={s.value}>{fmt(p.reserveA, tokenBySymbol(p.a).decimals)} {p.a} · {fmt(p.reserveB, tokenBySymbol(p.b).decimals)} {p.b}</Text></Row>
+                <Row><Text style={s.label}>{t.tvl}</Text><Text style={s.value}>{tvl(p)}</Text></Row>
+                <Row><Text style={s.label}>{t.apy}</Text><Text style={s.value}>{apy(p)}</Text></Row>
+                <Row><Text style={s.label}>{t.volume24h}</Text><Text style={s.value}>{volume24h(p)}</Text></Row>
+                <Row><Text style={s.label}>{t.yourLp}</Text><Text style={s.value}>{p.lpTotal > 0n ? `${(Number(p.lpMine * 10000n / p.lpTotal) / 100).toFixed(2)}%` : '0%'}</Text></Row>
+                <Row>
+                  <GhostButton label={t.poolDetail} onPress={() => { setSelected(p); setMode('add'); }} />
+                  <GhostButton label={t.addLiquidity} disabled={locked} onPress={() => { setSelected(p); setMode('add'); }} />
+                  <GhostButton label={t.removeLiquidity} disabled={locked || p.lpMine === 0n} onPress={() => { setSelected(p); setMode('remove'); }} />
+                </Row>
+              </Card>
+            ))}
+            <Card>
+              <Title>{t.recentTrades}</Title>
+              {app.demoMode
+                ? (app.activity.filter((a) => a.kind === 'swap').length === 0
+                    ? <Sub>{t.noActivity} ({t.simulated})</Sub>
+                    : app.activity.filter((a) => a.kind === 'swap').slice(0, 10).map((a) => (
+                      <Row key={a.id}><Text style={s.value}>{a.label}</Text><Text style={s.label}>{new Date(a.at).toLocaleTimeString()} · {t.simulated}</Text></Row>)))
+                : (recentTrades.length === 0 ? <Sub>{t.noActivity}</Sub>
+                    : recentTrades.map((x) => (
+                      <Row key={x.hash}><Text style={s.value}>{x.pair}</Text><Text style={s.label}>{x.hash.slice(0, 10)}…</Text></Row>)))}
+            </Card>
+            <GoldButton label={t.createPool} disabled={locked} onPress={() => setMode('create')} />
+            <GhostButton label={t.refresh} onPress={() => void app.refresh()} />
+          </>
+        )}
+        {mode === 'add' && selected && (<>
+          <PriceChart title={`${selected.a} → ${selected.b}`}
+            series={app.demoMode
+              ? simulatedSeries(`${selected.a}/${selected.b}`, selected.reserveA > 0n ? (Number(selected.reserveB) / 10 ** tokenBySymbol(selected.b).decimals) / (Number(selected.reserveA) / 10 ** tokenBySymbol(selected.a).decimals) : 0)
+              : syncSeries}
+            currentLabel={`${selected.a}/${selected.b}`} source={app.demoMode ? 'demo' : 'onchain'} />
+          <Card>
+            <Title>{t.addLiquidity}: {selected.a}/{selected.b}</Title>
+            <Sub>{t.reserves}: {fmt(selected.reserveA, tokenBySymbol(selected.a).decimals)} {selected.a} · {fmt(selected.reserveB, tokenBySymbol(selected.b).decimals)} {selected.b}</Sub>
+            <Sub>{t.tvl}: {tvl(selected)} · {t.apy}: {apy(selected)} · {t.yourLp}: {fmt(selected.lpMine, 18)}</Sub>
+            {amountForm(selected.a, selected.b)}
+            <GoldButton busy={busy} disabled={locked} label={t.addLiquidity} onPress={() => run(
+              () => app.doAdd(selected.a, selected.b, parseAmount(amtA, tokenBySymbol(selected.a).decimals), parseAmount(amtB, tokenBySymbol(selected.b).decimals)),
+              () => setMode('list'))} />
+            <GhostButton label={t.removeLiquidity} disabled={selected.lpMine === 0n} onPress={() => setMode('remove')} />
+            <GhostButton label={t.back} onPress={() => setMode('list')} />
+          </Card>
+        </>)}
+        {mode === 'remove' && selected && (
+          <Card>
+            <Title>{t.removeLiquidity}: {selected.a}/{selected.b}</Title>
+            <Sub>{t.yourLp}: {fmt(selected.lpMine, 18)} LP</Sub>
+            <Row>{[25, 50, 75, 100].map((v) => <GhostButton key={v} label={pct === v ? `✓ ${v}%` : `${v}%`} onPress={() => setPct(v)} />)}</Row>
+            <Field value={String(pct)} onChangeText={(v) => setPct(Math.max(0, Math.min(100, Number(v) || 0)))} keyboardType="number-pad" placeholder={t.percent} />
+            {selected.lpTotal > 0n && <Sub>≈ {fmt(selected.lpMine * BigInt(pct) / 100n * selected.reserveA / selected.lpTotal, tokenBySymbol(selected.a).decimals)} {selected.a} + {fmt(selected.lpMine * BigInt(pct) / 100n * selected.reserveB / selected.lpTotal, tokenBySymbol(selected.b).decimals)} {selected.b}</Sub>}
+            <GoldButton busy={busy} disabled={locked || pct === 0} label={t.removeLiquidity} onPress={() => run(() => app.doRemove(selected.a, selected.b, pct), () => setMode('list'))} />
+            <GhostButton label={t.back} onPress={() => setMode('list')} />
+          </Card>
+        )}
+        {mode === 'create' && (
+          <Card>
+            <Title>{t.createPool}</Title>
+            <Sub>{t.newPoolNote}</Sub>
+            <Row><TokenPicker value={newA} exclude={newB} onChange={setNewA} /><TokenPicker value={newB} exclude={newA} onChange={setNewB} /></Row>
+            {pools.some((p) => (p.a === newA && p.b === newB) || (p.a === newB && p.b === newA)) && <Sub>{t.exists}</Sub>}
+            {amountForm(newA, newB)}
+            <GoldButton busy={busy} disabled={locked} label={t.createPool} onPress={() => run(
+              () => app.doCreatePool(newA, newB,
+                parseAmount(amtA, tokenBySymbol(newA).decimals), parseAmount(amtB, tokenBySymbol(newB).decimals)),
+              () => setMode('list'))} />
+            <GhostButton label={t.back} onPress={() => setMode('list')} />
+          </Card>
+        )}
+      </ScrollView>
+    </Screen>
+  );
+}

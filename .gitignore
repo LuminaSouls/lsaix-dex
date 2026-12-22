@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+.expo/
+*.apk
+*.aab
+*.ipa
+
+# Hardhat
+contracts/artifacts/
+contracts/cache/
+contracts/typechain-types/
+contracts/coverage/
+contracts/coverage.json
+
+# Environment & secrets — NEVER commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+keystore*.json
+*.keystore
+*.jks
+
+# Deployments: keep sepolia.json (public addresses only), ignore local
+contracts/deployments/local.json
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+*.log
