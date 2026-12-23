@@ -15,7 +15,7 @@ import {
   sanitizeSymbol, sanitizeText,
 } from '../lib/security';
 import {
-  demoLeaderboard, rankEntries, isEligible, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
+  demoLeaderboard, rankEntries, isEligible, tierForRank, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
   type LeaderboardConfig,
 } from '../lib/leaderboard';
 import { readLeaderboard, tryRedeemCodeOnchain } from '../lib/onchain';
@@ -344,22 +344,28 @@ export function RewardsPage() {
       return { ...DEFAULT_LB_CONFIG, ...(JSON.parse(localStorage.getItem(LB_CONFIG_KEY) ?? '{}') as LeaderboardConfig) };
     } catch { return DEFAULT_LB_CONFIG; }
   });
-  const [lbSearch, setLbSearch] = useState(''); const [lbShown, setLbShown] = useState(100);
+  const [lbSearch, setLbSearch] = useState(''); const [lbShown, setLbShown] = useState(50);
   const [chainLb, setChainLb] = useState<{ address: string; points: number }[]>([]);
   useEffect(() => {
-    if (deployed) readLeaderboard().then(setChainLb).catch(() => undefined);
-  }, [deployed]);
+    if (deployed) readLeaderboard(address).then(setChainLb).catch(() => undefined);
+  }, [deployed, address]);
   const leaderboard = rankEntries(deployed
     ? chainLb.map((x) => ({ ...x, checkIns: 1 }))
     : demoLeaderboard(address, points, r.checkin.total));
   const myLb = address
-    ? leaderboard.find((x) => x.address.toLowerCase() === address.toLowerCase()) : undefined;
+    ? (leaderboard.find((x) => x.address.toLowerCase() === address.toLowerCase())
+      ?? (() => {
+        const rank = leaderboard.filter((x) => x.points > points
+          || (x.points === points && x.address.toLowerCase() < address.toLowerCase())).length + 1;
+        return { address, points, checkIns: r.checkin.total, rank, tier: tierForRank(rank) };
+      })())
+    : undefined;
   const nextTierAt = myLb ? (myLb.rank > 500 ? 500 : myLb.rank > 250 ? 250 : myLb.rank > 100 ? 100 : 0) : 0;
   const pointsToNext = myLb && nextTierAt
     ? Math.max(0, (leaderboard[nextTierAt - 1]?.points ?? 0) - myLb.points + 1) : 0;
   const tierBadge = (tier: string | null) =>
     tier === 'OG' ? '👑 OG' : tier === 'WL' ? '✦ WL' : tier === 'FCFS' ? '⚡ FCFS' : '';
-  const lbVisible = leaderboard.filter((x) => x.rank <= 500)
+  const lbVisible = leaderboard.filter((x) => x.rank <= 150)
     .filter((x) => !lbSearch || x.address.toLowerCase().includes(lbSearch.trim().toLowerCase()))
     .slice(0, lbShown);
   return (
@@ -495,7 +501,7 @@ export function RewardsPage() {
             <input className="input grow mono" dir="ltr" maxLength={42} placeholder={t('lbSearch')}
               value={lbSearch} onChange={(e) => setLbSearch(e.target.value)} />
             <button className="btn sm" onClick={() => {
-              if (deployed) void readLeaderboard().then(setChainLb).catch(() => undefined);
+              if (deployed) void readLeaderboard(address).then(setChainLb).catch(() => undefined);
               void refreshOnchain();
             }}>{t('retry')}</button>
           </div>
@@ -513,8 +519,8 @@ export function RewardsPage() {
                 </tr>
               ))}
             </tbody></table></div>
-          {lbShown < leaderboard.filter((x) => x.rank <= 500).length && (
-            <button className="btn sm" onClick={() => setLbShown(lbShown + 100)}>{t('lbShowMore')}</button>
+          {lbShown < Math.min(150, leaderboard.length) && (
+            <button className="btn sm" onClick={() => setLbShown(Math.min(150, lbShown + 50))}>{t('lbShowMore')}</button>
           )}
           {!deployed && <p className="xs muted">{t('demoDataNote')}</p>}
         </div>

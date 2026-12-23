@@ -17,7 +17,7 @@ export function ReferralPage() {
         </div>
         <p>
           {ar
-            ? 'شارك رابط الدعوة أو الكود بتاعك مع أصحابك: أنت تاخد نقاط وهم ياخدوا نقاط بعد اعتماد الأدمن، وإحالاتك كلها ظاهرة هنا.'
+            ? 'شارك رابط الدعوة أو رمزك مع أصدقائك: تحصل على نقاط ويحصلون على نقاط بعد اعتماد الإدارة، وتظهر جميع إحالاتك هنا.'
             : 'Share your invite link or code with friends: you earn points and they earn points after admin approval, and all your referrals show here.'}
         </p>
       </div>

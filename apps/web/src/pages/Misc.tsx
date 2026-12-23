@@ -236,8 +236,8 @@ export function WalletPage() {
           <input className="input mono" dir="ltr" maxLength={42} placeholder="0x…"
             value={sendTo} onChange={(e) => setSendTo(e.target.value)} /></label>
         {sendToTrim !== '' && !isAddressLike(sendToTrim) && (
-          <p className="small danger">{ar ? 'العنوان غير صالح — لازم 0x وبعده 40 حرفًا سداسيًا.' : 'Invalid address — must be 0x followed by 40 hex characters.'}</p>)}
-        {sendSelf && <p className="small danger">{ar ? 'ده عنوان محفظتك نفسه.' : 'That is your own wallet address.'}</p>}
+          <p className="small danger">{ar ? 'العنوان غير صالح؛ يجب أن يبدأ بـ0x متبوعًا بـ40 حرفًا سداسيًا عشريًا.' : 'Invalid address — must be 0x followed by 40 hex characters.'}</p>)}
+        {sendSelf && <p className="small danger">{ar ? 'هذا هو عنوان محفظتك.' : 'That is your own wallet address.'}</p>}
         <label className="field"><span>{ar ? 'المبلغ' : 'Amount'} · {ar ? 'المتاح' : 'Available'}:{' '}
           <b className="num">{balancesLoaded ? `${fmtRaw(sendBalance, sendTok.symbol, 6)} ${sendTok.symbol}` : '…'}</b></span>
           <span className="row">
@@ -253,7 +253,7 @@ export function WalletPage() {
         {sendRaw > sendBalance && balancesLoaded && (
           <p className="small danger">{ar ? 'المبلغ أكبر من رصيدك.' : 'Amount exceeds your balance.'}</p>)}
         {sendEthAll && sendRaw <= sendBalance && (
-          <p className="small danger">{ar ? 'سيب شوية ETH لرسوم الشبكة — ما ينفعش تبعت الرصيد كله.' : 'Keep some ETH for the network fee — you cannot send the full balance.'}</p>)}
+          <p className="small danger">{ar ? 'احتفظ بكمية من ETH لرسوم الشبكة؛ لا يمكنك إرسال الرصيد بالكامل.' : 'Keep some ETH for the network fee — you cannot send the full balance.'}</p>)}
         {deployed && !address ? (
           <button className="btn primary big block" onClick={() => go('settings')}>
             G&nbsp;{t('googleSignIn')}</button>
@@ -262,7 +262,7 @@ export function WalletPage() {
             {ar ? `إرسال ${sendTok.symbol}` : `Send ${sendTok.symbol}`}</button>
         )}
         <p className="xs muted">{ar
-          ? 'الإرسال على Sepolia Testnet فقط، والعملات تجريبية بلا قيمة حقيقية. راجع العنوان كويس — المعاملة ما بتتلغيش.'
+          ? 'الإرسال متاح على شبكة Sepolia التجريبية فقط، والعملات تجريبية بلا قيمة حقيقية. تحقق من العنوان بعناية؛ لا يمكن إلغاء المعاملة بعد إرسالها.'
           : 'Sepolia testnet only; tokens have no real value. Double-check the address — transfers cannot be undone.'}</p>
       </div>
       )}
@@ -288,13 +288,13 @@ export function WalletPage() {
               void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok');
             }}>{t('copyAddress')}</button>
             <p className="xs muted">{ar
-              ? 'شارك العنوان ده لاستلام عملات Sepolia التجريبية فقط. ما تبعتش أموالًا حقيقية على الشبكة الرئيسية لهذا العنوان من هنا.'
+              ? 'شارك هذا العنوان لاستلام عملات Sepolia التجريبية فقط. لا ترسل أموالًا حقيقية على الشبكة الرئيسية إلى هذا العنوان.'
               : 'Share this address to receive Sepolia test tokens only. Do not send real mainnet funds to it from here.'}</p>
           </>
         ) : (
           <>
             <p className="small muted">{ar
-              ? 'سجّل الدخول بجوجل عشان محفظتك التلقائية تتفتح ويظهر عنوانك ورمز QR.'
+              ? 'سجّل الدخول باستخدام جوجل لفتح محفظتك التلقائية وعرض عنوانك ورمز الاستجابة السريعة.'
               : 'Sign in with Google so your automatic wallet opens and your address + QR appear.'}</p>
             <button className="btn primary big block" onClick={() => go('settings')}>
               G&nbsp;{t('googleSignIn')}</button>
@@ -325,8 +325,8 @@ export function WalletPage() {
           <div style={{ height: 16 }} />
           <h3 id="sec-history">{t('txHistory')}</h3>
           {app.txs.length === 0 ? <Empty text={t('noTx')} /> : (
-            <div className="list">
-              {app.txs.slice(0, 15).map((tx) => (
+            <div className="list tx-history-scroll">
+              {app.txs.map((tx) => (
                 <div key={tx.id} className="list-item">
                   <span className="grow small">{tx.label}<br />
                     <span className="xs muted">{timeAgo(tx.at, lang)}{tx.demo ? ` · ${t('demoBadge')}` : ''}</span></span>
@@ -379,10 +379,10 @@ export function WalletPage() {
                     : `${fmtRaw(realEth, 'ETH', 6)} ETH`}</span></div>
             )}
             {deployed && address && realEth === undefined && (
-              <p className="small muted">{ar ? 'بنحدّث رصيدك الحقيقي من الشبكة…' : 'Refreshing your real balance from the network…'}</p>)}
+              <p className="small muted">{ar ? 'نحدّث رصيدك الفعلي من الشبكة…' : 'Refreshing your real balance from the network…'}</p>)}
             {ethConfirmedZero && (
               <p className="small">⚠️ {ar
-                ? 'رصيد Sepolia ETH الحقيقي المؤكد صفر، فزر المطالبة معطّل لحد ما تشحن ETH للرسوم من صنبور رسمي:'
+                ? 'رصيد Sepolia ETH الفعلي المؤكد صفر، لذلك زر المطالبة معطّل حتى تحصل على ETH للرسوم من صنبور رسمي:'
                 : 'Your confirmed real Sepolia ETH balance is zero, so claiming is disabled until you top up ETH for gas from an official faucet:'}</p>)}
             <p className="small muted">⛽ {t('getSepoliaEth')}:</p>
             <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
@@ -408,13 +408,13 @@ export function WalletPage() {
             {nftErr && <div className="notice danger">{nftErr}</div>}
             {deployed && !address ? (
               <p className="small muted">{ar
-                ? 'سجّل الدخول بجوجل عشان تشوف الشارات المسكوكة في محفظتك.'
+                ? 'سجّل الدخول باستخدام جوجل لعرض الشارات المسكوكة في محفظتك.'
                 : 'Sign in with Google to see the badges minted in your wallet.'}</p>
             ) : ownedBadges === null ? (
               <p className="small muted">{t('loading')}</p>
             ) : ownedBadges.length === 0 ? (
               <Empty text={ar
-                ? 'لسه ما سكّتش أي شارة. كمّل إنجاز وسكّ أول شارة من معرض الشارات.'
+                ? 'لم تقم بسك أي شارة بعد. أكمل أحد الإنجازات وقم بسك أول شارة من معرض الشارات.'
                 : 'No badge NFTs minted yet. Complete an achievement and mint your first badge from the gallery.'} />
             ) : (
               <div style={{ display: 'grid', gap: 12,
@@ -923,21 +923,21 @@ function NftLaunchAdmin() {
   );
   return (
     <div className="card glow">
-      <h2>♛ {ar ? 'إعدادات NFT والإطلاق' : 'NFT & launch settings'}</h2>
+      <h2>♛ {ar ? 'إعدادات الرموز غير القابلة للاستبدال والإطلاق' : 'NFT & launch settings'}</h2>
       <div className="grid cols-2">
-        {field(ar ? 'موعد سك NFT (فارغ = غير مؤكد)' : 'NFT mint date (empty = TBA)', 'nftMintDate')}
-        {field(ar ? 'سعر سك NFT (فارغ = غير مؤكد، OG مجاني)' : 'NFT mint price (empty = TBA, OG free)', 'nftMintPrice')}
+        {field(ar ? 'موعد سك الرموز غير القابلة للاستبدال (فارغ = غير مؤكد)' : 'NFT mint date (empty = TBA)', 'nftMintDate')}
+        {field(ar ? 'سعر سك الرموز غير القابلة للاستبدال (فارغ = غير مؤكد، OG مجاني)' : 'NFT mint price (empty = TBA, OG free)', 'nftMintPrice')}
       </div>
       {field('OpenSea URL', 'nftOpenSeaUrl')}
-      {field(ar ? 'إعلان NFT' : 'NFT announcement', 'nftAnnouncement')}
-      {field(ar ? 'إعلان الإطلاق / Launchpad' : 'Launch / Launchpad announcement', 'launchAnnouncement')}
+      {field(ar ? 'إعلان الرموز غير القابلة للاستبدال' : 'NFT announcement', 'nftAnnouncement')}
+      {field(ar ? 'إعلان منصة الإطلاق' : 'Launch / Launchpad announcement', 'launchAnnouncement')}
       <div className="grid cols-2">
         {field(ar ? 'الحد الأدنى لسيولة الإطلاق (bps)' : 'Min launch liquidity (bps)', 'launchMinLiquidityBps', true)}
         {field(ar ? 'أقصى قفل LP (أيام)' : 'Max LP lock (days)', 'launchMaxLockDays', true)}
       </div>
       <button className="btn primary block" onClick={save}>{ar ? 'حفظ' : 'Save'}</button>
       <p className="xs muted">{ar
-        ? 'إعدادات واجهة محلية على هذا الجهاز؛ حدود عقود Launchpad هي الحاكمة، وموعد/سعر NFT لا يُعرضان كمؤكدين إلا إذا كتبتهما هنا.'
+        ? 'إعدادات واجهة محلية على هذا الجهاز؛ حدود عقود منصة الإطلاق هي الحاكمة، وموعد/سعر NFT لا يُعرضان كمؤكدين إلا إذا كتبتهما هنا.'
         : 'Local UI settings on this device; Launchpad contract limits govern, and NFT date/price show as confirmed only if you set them here.'}</p>
     </div>
   );
@@ -1220,7 +1220,7 @@ export function GoogleCard() {
       <h2>G&nbsp; {t('googleSignIn')}</h2>
       <p className="small muted">{t('googleProfileOnly')}</p>
       {!prof && (
-        <label className="field"><span>{app.lang === 'ar' ? 'كود دعوة صديق (اختياري)' : 'Friend invite code (optional)'}</span>
+        <label className="field"><span>{app.lang === 'ar' ? 'رمز دعوة صديق (اختياري)' : 'Friend invite code (optional)'}</span>
           <input className="input mono" dir="ltr" maxLength={80} value={refCode}
             onChange={(e) => { const v = e.target.value.toUpperCase(); setRefCode(v);
               try { localStorage.setItem('lsaix.pendingReferral.v1', v); } catch { /* ignore */ } }} /></label>

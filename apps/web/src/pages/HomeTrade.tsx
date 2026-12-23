@@ -115,7 +115,7 @@ export function HomePage() {
       <div style={{ height: 16 }} />
       <button className="card glow" style={{ textAlign: 'start', color: 'inherit', width: '100%' }} onClick={() => go('nft')}>
         <div style={{ fontSize: 26 }} aria-hidden>♛</div>
-        <b>{lang === 'ar' ? 'سك Lumina Souls NFTs — 5,555' : 'Lumina Souls NFT Mint — 5,555'}</b>
+        <b>{lang === 'ar' ? 'سك مجموعة Lumina Souls — 5,555' : 'Lumina Souls NFT Mint — 5,555'}</b>
         <p className="small muted" style={{ lineHeight: 1.7 }}>
           {lang === 'ar'
             ? 'OG أول 100 والسك مجاني، WL وFCFS و200 عشوائي. التاريخ والسعر غير مؤكدين بعد.'
@@ -125,10 +125,10 @@ export function HomePage() {
       <div style={{ height: 16 }} />
       <button className="card glow" style={{ textAlign: 'start', color: 'inherit', width: '100%' }} onClick={() => go('referral')}>
         <div style={{ fontSize: 26 }} aria-hidden>🎁</div>
-        <b>{lang === 'ar' ? 'دعوة صديق — رابطك وكودك وإحالاتك' : 'Invite a friend — your link, code and referrals'}</b>
+        <b>{lang === 'ar' ? 'دعوة صديق — رابطك ورمزك وإحالاتك' : 'Invite a friend — your link, code and referrals'}</b>
         <p className="small muted" style={{ lineHeight: 1.7 }}>
           {lang === 'ar'
-            ? 'ادعُ أصحابك للمنصة وخد نقاط، وهم كمان ياخدوا نقاط بعد اعتماد الأدمن.'
+            ? 'ادعُ أصدقاءك إلى المنصة واحصل على نقاط، وسيحصلون أيضًا على نقاط بعد اعتماد الإدارة.'
             : 'Invite friends to the platform and earn points — they earn points too after admin approval.'}
         </p>
       </button>
