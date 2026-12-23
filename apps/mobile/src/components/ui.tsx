@@ -45,25 +45,78 @@ export function Row({ children, style }: { children: React.ReactNode; style?: ob
 export function Num({ children, style }: { children: React.ReactNode; style?: object }) {
   return <Text style={[{ writingDirection: 'ltr', textAlign: 'left' }, style]}>{children}</Text>;
 }
-export function GoldButton({ label, onPress, disabled, busy, danger, compact }: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean; danger?: boolean; compact?: boolean }) {
+export function GoldButton({ label, onPress, disabled, busy, danger, compact, fill }: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean; danger?: boolean; compact?: boolean; fill?: boolean }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled || busy} style={({ pressed }) => [s.goldBtn, compact && s.goldBtnCompact, glow, danger && s.dangerBtn, (disabled || busy) && s.disabled, pressed && { opacity: 0.85 }]}>
-      {busy ? <ActivityIndicator color={colors.goldText} /> : <Text style={[s.goldBtnText, compact && s.goldBtnTextCompact]}>{label}</Text>}
+    <Pressable onPress={onPress} disabled={disabled || busy} style={({ pressed }) => [s.goldBtn, compact && s.goldBtnCompact, fill && s.btnFill, glow, danger && s.dangerBtn, (disabled || busy) && s.disabled, pressed && { opacity: 0.85 }]}>
+      {busy ? <ActivityIndicator color={colors.goldText} /> : <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} style={[s.goldBtnText, compact && s.goldBtnTextCompact]}>{label}</Text>}
     </Pressable>
   );
 }
-export function GhostButton({ label, onPress, disabled, grow }: { label: string; onPress: () => void; disabled?: boolean; grow?: boolean }) {
+export function GhostButton({ label, onPress, disabled, grow, compact, fill }: { label: string; onPress: () => void; disabled?: boolean; grow?: boolean; compact?: boolean; fill?: boolean }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [s.ghostBtn, grow && { flex: 1, minWidth: 0 }, disabled && s.disabled, pressed && { opacity: 0.8 }]}>
-      <Text style={s.ghostText}>{label}</Text>
+    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [s.ghostBtn, compact && s.ghostBtnCompact, fill && s.btnFill, grow && { flex: 1, minWidth: 0 }, disabled && s.disabled, pressed && { opacity: 0.8 }]}>
+      <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} style={[s.ghostText, compact && s.ghostTextCompact]}>{label}</Text>
+    </Pressable>
+  );
+}
+/** Accept/reject pair with identical pixel geometry: both cells flex 1
+ *  from a 0 basis with a 10px gap; both buttons fill their cell at
+ *  exactly 54px high, 14px radius, 1px border, same padding and type. */
+export function ConfirmPair({ rejectLabel, onReject, confirmLabel, onConfirm, busy, disabled, danger }: {
+  rejectLabel: string; onReject: () => void;
+  confirmLabel: string; onConfirm: () => void;
+  busy?: boolean; disabled?: boolean; danger?: boolean;
+}) {
+  const { rtl } = useApp();
+  return (
+    <View style={{ flexDirection: rtl ? 'row-reverse' : 'row', gap: 10, alignItems: 'stretch', width: '100%' }}>
+      <View style={{ flex: 1, flexBasis: 0, minWidth: 0 }}>
+        <GhostButton fill label={rejectLabel} disabled={disabled || busy} onPress={onReject} />
+      </View>
+      <View style={{ flex: 1, flexBasis: 0, minWidth: 0 }}>
+        <GoldButton fill danger={danger} busy={busy} disabled={disabled} label={confirmLabel} onPress={onConfirm} />
+      </View>
+    </View>
+  );
+}
+/** Official multicolor Google "G" mark. */
+export function GoogleG({ size = 22 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 48 48">
+      <Path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z" />
+      <Path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <Path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <Path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z" />
+    </Svg>
+  );
+}
+export function GoogleButton({ label, onPress, disabled, busy }: {
+  label: string; onPress: () => void; disabled?: boolean; busy?: boolean;
+}) {
+  return (
+    <Pressable onPress={onPress} disabled={disabled || busy}
+      style={({ pressed }) => ({
+        backgroundColor: '#ffffff', borderColor: '#dadce0', borderWidth: 1, borderRadius: 999,
+        height: 56, minHeight: 56, paddingHorizontal: 20, width: '100%', maxWidth: '100%', minWidth: 0,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12,
+        opacity: disabled || busy ? 0.72 : pressed ? 0.85 : 1,
+      })}>
+      <GoogleG />
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
+        style={{ color: '#1f1f1f', fontSize: 16, lineHeight: 22, fontWeight: '700', flexShrink: 1, minWidth: 0, textAlign: 'center' }}>
+        {busy ? '…' : label}
+      </Text>
     </Pressable>
   );
 }
 export function Field(props: React.ComponentProps<typeof TextInput>) {
-  const { rtl } = useApp();
+  const { rtl, t } = useApp();
   const ltrField = !!props.keyboardType && props.keyboardType !== 'default'
     || props.autoCapitalize === 'none' || props.autoCapitalize === 'characters';
-  return <TextInput placeholderTextColor={colors.muted} {...props}
+  const fallbackPlaceholder = props.keyboardType === 'decimal-pad' ? '0.0'
+    : props.keyboardType === 'number-pad' || props.keyboardType === 'numeric' ? '0'
+      : t.enterAmount;
+  return <TextInput placeholderTextColor={colors.muted} placeholder={fallbackPlaceholder} {...props}
     style={[s.input, ltrField
       ? { textAlign: 'left', writingDirection: 'ltr' }
       : { textAlign: rtl ? 'right' : 'left' }, props.style]} />;
@@ -406,15 +459,18 @@ export const s = StyleSheet.create({
   card: { width: '100%', maxWidth: '100%', minWidth: 0, backgroundColor: colors.card, borderColor: 'rgba(155,107,255,0.38)', borderWidth: 1, borderRadius: 24, padding: 16, gap: 12, shadowColor: '#050210', shadowOpacity: 0.5, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
   title: { flexShrink: 1, minWidth: 0, lineHeight: 28, color: colors.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.2 },
   sub: { color: colors.muted, fontSize: 13, lineHeight: 20, flexShrink: 1 },
-  goldBtn: { backgroundColor: colors.gold, borderRadius: 999, paddingVertical: 15, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', minHeight: 54, maxWidth: '100%', flexShrink: 1 },
+  goldBtn: { backgroundColor: colors.gold, borderColor: 'transparent', borderWidth: 1, borderRadius: 999, paddingVertical: 0, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', height: 54, minHeight: 54, maxHeight: 54, maxWidth: '100%', flexShrink: 1 },
   dangerBtn: { backgroundColor: colors.danger },
-  goldBtnText: { color: colors.goldText, fontWeight: '900', fontSize: 15, lineHeight: 22, letterSpacing: 0.2, textAlign: 'center', flexShrink: 1, minWidth: 0 },
+  goldBtnText: { color: colors.goldText, fontWeight: '800', fontSize: 15, lineHeight: 19, letterSpacing: 0.2, textAlign: 'center', flexShrink: 1, minWidth: 0 },
   // Web `.btn.sm.primary`: min-height 44, padding 4/12, 13px, pill radius.
-  goldBtnCompact: { minHeight: 44, paddingVertical: 4, paddingHorizontal: 12, borderRadius: 999 },
+  goldBtnCompact: { height: 44, minHeight: 44, maxHeight: 44, paddingVertical: 0, paddingHorizontal: 12, borderRadius: 999 },
   goldBtnTextCompact: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
-  ghostBtn: { borderColor: 'rgba(245,196,81,0.65)', borderWidth: 1, borderRadius: 999, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg2, minHeight: 48, maxWidth: '100%', flexShrink: 1 },
-  ghostText: { color: colors.gold, fontWeight: '700', fontSize: 15, lineHeight: 21, textAlign: 'center', flexShrink: 1, minWidth: 0 },
-  disabled: { opacity: 0.45 },
+  ghostBtn: { borderColor: 'rgba(245,196,81,0.65)', borderWidth: 1, borderRadius: 999, paddingVertical: 0, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg2, height: 54, minHeight: 54, maxHeight: 54, maxWidth: '100%', flexShrink: 1 },
+  ghostBtnCompact: { height: 44, minHeight: 44, maxHeight: 44, paddingHorizontal: 12 },
+  btnFill: { width: '100%', height: 54, minHeight: 54, maxHeight: 54, borderRadius: 14, paddingHorizontal: 12, flexShrink: 0 },
+  ghostText: { color: colors.gold, fontWeight: '800', fontSize: 15, lineHeight: 19, textAlign: 'center', flexShrink: 1, minWidth: 0 },
+  ghostTextCompact: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  disabled: { opacity: 0.72 },
   input: { maxWidth: '100%', minWidth: 0, backgroundColor: colors.bg2, borderColor: 'rgba(155,107,255,0.45)', borderWidth: 1, borderRadius: 16, color: colors.text, paddingVertical: 14, paddingHorizontal: 16, fontSize: 15, minHeight: 52 },
   demo: { backgroundColor: '#3a2a08', borderColor: colors.goldDark, borderWidth: 1, borderRadius: 12, padding: 10, gap: 2 },
   demoTitle: { color: colors.gold, fontWeight: '800' },
@@ -543,14 +599,14 @@ export function BannedScreen() {
                 <Row><Text style={s.label}>{t.caseId}</Text><Text style={s.value}>#{c.id}</Text></Row>
                 <Row><Text style={s.label}>{t.faucetEstFee}</Text>
                   <Text style={s.value}>{app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Text></Row>
-                <GoldButton label={t.confirm} busy={busy} onPress={() => {
-                  setBusy(true); setMsg(null);
-                  app.doSubmitAppeal(c.id, text, evidence.trim(), contact.trim())
-                    .then(() => { setMsg(t.appealSent); setConfirming(false); })
-                    .catch((e) => setMsg(localizeError(t, e instanceof Error ? e.message : String(e))))
-                    .finally(() => setBusy(false));
-                }} />
-                <GhostButton label={t.reject} disabled={busy} onPress={() => setConfirming(false)} />
+                <ConfirmPair rejectLabel={t.reject} onReject={() => setConfirming(false)}
+                  confirmLabel={t.confirm} busy={busy} onConfirm={() => {
+                    setBusy(true); setMsg(null);
+                    app.doSubmitAppeal(c.id, text, evidence.trim(), contact.trim())
+                      .then(() => { setMsg(t.appealSent); setConfirming(false); })
+                      .catch((e) => setMsg(localizeError(t, e instanceof Error ? e.message : String(e))))
+                      .finally(() => setBusy(false));
+                  }} />
               </View>
             )}
           </Card>

@@ -385,7 +385,7 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
       <Title>⬟ {L.badgeTitle}</Title>
       <Sub>{L.badgeDesc}</Sub>
       <View onLayout={grid.onLayout} style={{
-        flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 16,
+        flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start',
       }}>
         {REFERRAL_BADGE_TIERS.map((tier, i) => {
           const b = findReferralBadge(badges, tier.threshold);
@@ -510,7 +510,7 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
       <Row><Text style={s.label}>{L.checkinStreak}</Text>
         <Text style={{ color: colors.gold, fontWeight: '900' }}>{streak} {L.checkinDay}</Text></Row>
       <View onLayout={grid.onLayout} style={{
-        flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 16,
+        flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start',
       }}>
         {CHECKIN_BADGE_TIERS.map((tier, i) => {
           const b = findCheckinBadge(badges, tier.week);

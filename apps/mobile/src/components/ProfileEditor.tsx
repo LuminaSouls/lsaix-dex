@@ -153,7 +153,7 @@ export function ProfileEditor() {
       ) : owned.length === 0 ? (
         <Sub>{L.none}</Sub>
       ) : (
-        <View onLayout={grid.onLayout} style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 10 }}>
+        <View onLayout={grid.onLayout} style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 10, alignItems: 'flex-start' }}>
           <Pressable accessibilityRole="button" accessibilityState={{ selected: badgeId === null && !image }}
             onPress={() => { setBadgeId(null); setImage(''); }} style={tile(badgeId === null && !image)}>
             {app.googleProfile?.picture ? (

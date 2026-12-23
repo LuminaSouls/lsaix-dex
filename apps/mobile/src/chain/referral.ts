@@ -165,6 +165,24 @@ export const badgeDisplayName = (name: string, lang: string): string => {
   return lang === 'ar' ? (ar ?? name) : (en ?? name);
 };
 
+
+/** Display a bilingual on-chain badge description in ONE language only:
+ *  internal markers ([checkin:week1], [referral:10]) are stripped and the
+ *  Arabic or English half is chosen by UI language. A description with no
+ *  half in the UI script is hidden rather than mixed into the page. */
+export const badgeDisplayDescription = (description: string, lang: string): string => {
+  const clean = description.replace(/\[[a-z]+(?::[^\]]*)?\]/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const parts = clean.split(' / ').map((p) => p.trim()).filter(Boolean);
+  const ar = parts.find((p) => /[\u0600-\u06ff]/.test(p));
+  const en = parts.find((p) => !/[\u0600-\u06ff]/.test(p));
+  if (parts.length < 2) {
+    const isAr = /[\u0600-\u06ff]/.test(clean);
+    return (lang === 'ar') === isAr ? clean : '';
+  }
+  return lang === 'ar' ? (ar ?? '') : (en ?? '');
+};
+
 /** Official badge-art key for a badge (embedded art beats a broken URI). */
 export const badgeArtKey = (b: { name: string; description?: string; conditionType?: number; threshold?: bigint }): string | null => {
   const d = b.description ?? '';

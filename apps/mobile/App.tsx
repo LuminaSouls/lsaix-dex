@@ -49,8 +49,8 @@ function MoreStack() {
     }}>
       <Stack.Screen name="MoreHome" component={More} options={{ headerShown: false }} />
       <Stack.Screen name="About" component={About} options={{ title: app.t.aboutUs }} />
-      <Stack.Screen name="Referral" component={Referral} options={{ title: app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend' }} />
-      <Stack.Screen name="NftMint" component={NftMint} options={{ title: app.lang === 'ar' ? 'سك الـNFT' : 'NFT Mint' }} />
+      <Stack.Screen name="Referral" component={Referral} options={{ title: app.t.inviteFriend }} />
+      <Stack.Screen name="NftMint" component={NftMint} options={{ title: app.t.nftMint }} />
       <Stack.Screen name="Admin" component={Admin} options={{ title: app.t.adminTitle }} />
       <Stack.Screen name="Settings" component={Settings} options={{ title: app.t.settings }} />
       <Stack.Screen name="Info" component={Info} options={{ title: app.t.info }} />
@@ -74,8 +74,8 @@ function Root() {
   const icon = (name: NavIconName) => ({ color }: { color: string }) => <NavIcon name={name} color={color} />;
   // Full label, auto-shrinking font instead of truncation (5 tabs @360px).
   const tabLabel = (label: string) => ({ color }: { color: string }) => (
-    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-      style={{ color, fontSize: 11, fontWeight: '700', textAlign: 'center', paddingHorizontal: 2 }}>{label}</Text>
+    <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}
+      style={{ color, fontSize: 11, lineHeight: 13, minHeight: 26, fontWeight: '700', textAlign: 'center', paddingHorizontal: 2 }}>{label}</Text>
   );
   const syncRoute = () => {
     const name = (navigationRef.getCurrentRoute() as { name?: string } | undefined)?.name ?? 'Trade';
@@ -97,20 +97,20 @@ function Root() {
         theme={{ ...DarkTheme, colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg2, text: colors.text, border: colors.border, primary: colors.gold } }}>
         <Tab.Navigator initialRouteName="Trade" screenOptions={{
           headerShown: false, freezeOnBlur: true, lazy: true,
-          tabBarStyle: { backgroundColor: colors.bg2, borderTopColor: 'rgba(245,196,81,0.22)', height: 62 + insets.bottom, paddingTop: 6, paddingBottom: 8 + insets.bottom },
-          tabBarActiveTintColor: colors.gold, tabBarInactiveTintColor: colors.muted,
-          tabBarItemStyle: { paddingHorizontal: 2 },
+          tabBarStyle: { backgroundColor: colors.bg2, borderTopColor: 'rgba(245,196,81,0.22)', height: 72 + insets.bottom, paddingTop: 5, paddingBottom: 6 + insets.bottom, paddingHorizontal: 2 },
+          tabBarActiveTintColor: colors.gold, tabBarInactiveTintColor: '#E6DBFF',
+          tabBarItemStyle: { flex: 1, minWidth: 0, paddingHorizontal: 2 },
         }}>
           {/* Home is reachable from the drawer; hidden from the tab bar. */}
           <Tab.Screen name="Home" component={Home}
-            options={{ title: app.t.home, tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+            options={{ title: app.t.home, tabBarButton: () => null, tabBarItemStyle: { display: 'none', flex: 0, width: 0, minWidth: 0, paddingHorizontal: 0, margin: 0 } }} />
           <Tab.Screen name="Trade" component={Swap} options={{ title: app.t.swap, tabBarLabel: tabLabel(app.t.swap), tabBarIcon: icon('swap') }} />
           <Tab.Screen name="Pools" component={Pools} options={{ title: app.t.pools, tabBarLabel: tabLabel(app.t.pools), tabBarIcon: icon('pools') }} />
           <Tab.Screen name="Stake" component={Stake} options={{ title: app.t.stake, tabBarLabel: tabLabel(app.t.stake), tabBarIcon: icon('stake') }} />
           <Tab.Screen name="Launch" component={Launch} options={{ title: app.t.launch, tabBarLabel: tabLabel(app.t.launch), tabBarIcon: icon('launch') }} />
           <Tab.Screen name="Rewards" component={Rewards} options={{ title: app.t.rewards, tabBarLabel: tabLabel(app.t.rewards), tabBarIcon: icon('rewards') }} />
-          <Tab.Screen name="Wallet" component={Wallet} options={{ title: app.t.wallet, tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
-          <Tab.Screen name="More" component={MoreStack} options={{ title: app.t.more, tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+          <Tab.Screen name="Wallet" component={Wallet} options={{ title: app.t.wallet, tabBarButton: () => null, tabBarItemStyle: { display: 'none', flex: 0, width: 0, minWidth: 0, paddingHorizontal: 0, margin: 0 } }} />
+          <Tab.Screen name="More" component={MoreStack} options={{ title: app.t.more, tabBarButton: () => null, tabBarItemStyle: { display: 'none', flex: 0, width: 0, minWidth: 0, paddingHorizontal: 0, margin: 0 } }} />
         </Tab.Navigator>
       </NavigationContainer>
       <Drawer

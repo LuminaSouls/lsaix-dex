@@ -16,7 +16,7 @@ import {
 import { demoBadgeEligible, demoBadgeProgress } from '../chain/demo';
 import type { Dict } from '../i18n';
 import { CheckinBadges, ReferralBadges } from './Referral';
-import { badgeArtKey, badgeDisplayName, hasOwnBadgeSection } from '../chain/referral';
+import { badgeArtKey, badgeDisplayDescription, badgeDisplayName, hasOwnBadgeSection } from '../chain/referral';
 import { BADGE_ART } from './badgeArt';
 import { useGridLayout } from './useGridLayout';
 
@@ -79,6 +79,7 @@ export function badgeErrorText(t: Dict, msg: string): string {
 function BadgeImage({ b, radius = 14, bordered = true }: {
   b: BadgeView; radius?: number; bordered?: boolean;
 }) {
+  const { lang } = useApp();
   const artKey = badgeArtKey(b);
   const uri = safeBadgeImageUri(b.imageURI);
   const [stage, setStage] = useState(0); // 0 official art, 1 on-chain URI, 2 placeholder
@@ -92,11 +93,11 @@ function BadgeImage({ b, radius = 14, bordered = true }: {
   };
   if (artKey && BADGE_ART[artKey] && stage === 0) {
     return <Image source={BADGE_ART[artKey]} style={style} resizeMode="contain"
-      onError={() => setStage(1)} accessibilityLabel={b.name} />;
+      onError={() => setStage(1)} accessibilityLabel={badgeDisplayName(b.name, lang)} />;
   }
   if (uri && stage <= 1) {
     return <Image source={{ uri }} style={style} resizeMode="contain"
-      onError={() => setStage(2)} accessibilityLabel={b.name} />;
+      onError={() => setStage(2)} accessibilityLabel={badgeDisplayName(b.name, lang)} />;
   }
   return (
     <View style={{ ...style, alignItems: 'center', justifyContent: 'center' }}>
@@ -164,7 +165,7 @@ export function OwnedNfts() {
       )}
       {owned.length > 0 && (
         <View onLayout={grid.onLayout} style={{
-          flexDirection: rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 12,
+          flexDirection: rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start',
         }}>
           {owned.map((b) => (
             <View key={b.id} style={{
@@ -263,7 +264,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
       {badges.length === 0 && !loading && <Sub>{t.badgeNoBadges}</Sub>}
       {achievementBadges.length > 0 && (
       <View onLayout={grid.onLayout} style={{
-        flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 16,
+        flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start',
       }}>
       {achievementBadges.map((b) => {
         const soldOut = b.maxSupply > 0n && b.minted >= b.maxSupply;
@@ -295,7 +296,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
                 borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, overflow: 'hidden',
               }}>{stateLabel}</Text>
             </Row>
-            {!!b.description && <Sub>{b.description}</Sub>}
+            {!!badgeDisplayDescription(b.description, app.lang) && <Sub>{badgeDisplayDescription(b.description, app.lang)}</Sub>}
             {b.demo && <Sub>✦ {t.demo}{b.id > 1 ? ` · ${t.badgeDemoExample}` : ''}</Sub>}
             <View style={{ gap: 0 }}>
             <Kv k={t.badgeCondition} v={conditionText(t, b)} rtl={app.rtl} />

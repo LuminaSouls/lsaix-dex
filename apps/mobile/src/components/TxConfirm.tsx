@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
-import { GhostButton, GoldButton, Row, Sub, Title, localizeError, s } from './ui';
+import { ConfirmPair, Sub, Title, localizeError, s } from './ui';
 import { colors } from '../theme';
 import { waitTx } from '../chain/client';
 import { shortAddr } from '../utils/format';
@@ -107,10 +107,8 @@ export function useTxConfirm() {
             )}
           </View>
           </ScrollView>
-          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 10 }}>
-            <View style={{ flex: 1, minWidth: 0 }}><GhostButton label={t.reject} onPress={close} /></View>
-            <View style={{ flex: 1, minWidth: 0 }}><GoldButton label={t.confirm} onPress={() => void execute()} /></View>
-          </View>
+          <ConfirmPair rejectLabel={t.reject} onReject={close}
+            confirmLabel={t.confirm} onConfirm={() => void execute()} />
         </Pressable>
       </Pressable>
     </Modal>

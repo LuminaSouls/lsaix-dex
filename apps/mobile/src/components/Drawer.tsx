@@ -122,10 +122,9 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     { key: 'stake', icon: 'stake', label: t.stake, route: 'Stake', action: () => go('stake', 'Stake') },
     { key: 'launch', icon: 'launch', label: t.launch, route: 'Launch', action: () => go('launch', 'Launch') },
     { key: 'rewards', icon: 'rewards', label: t.rewards, route: 'Rewards', action: () => go('rewards', 'Rewards') },
-    { key: 'referral', icon: 'referral', label: app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', route: 'Referral', action: () => go('referral', 'More', { screen: 'Referral' }) },
+    { key: 'referral', icon: 'referral', label: app.t.inviteFriend, route: 'Referral', action: () => go('referral', 'More', { screen: 'Referral' }) },
     { key: 'badges', icon: 'badges', label: t.badges, route: 'Rewards', action: () => tabSection('badges', 'Rewards', 'badges') },
     { key: 'leaderboard', icon: 'leaderboard', label: t.leaderboard, route: 'Rewards', action: () => tabSection('leaderboard', 'Rewards', 'leaderboard') },
-    { key: 'checkin', icon: 'checkin', label: t.checkinTitle, route: 'Rewards', action: () => tabSection('checkin', 'Rewards', 'checkin') },
     { key: 'promo', icon: 'promo', label: t.promoTitle, route: 'Rewards', action: () => tabSection('promo', 'Rewards', 'promo') },
     { key: 'wallet', icon: 'wallet', label: t.wallet, route: 'Wallet', action: () => go('wallet', 'Wallet') },
     { key: 'portfolio', icon: 'portfolio', label: t.portfolio, route: 'Wallet', action: () => tabSection('portfolio', 'Wallet', 'portfolio') },
@@ -133,7 +132,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     { key: 'faucet', icon: 'faucet', label: t.faucet, route: 'Wallet', action: () => tabSection('faucet', 'Wallet', 'faucet') },
   ];
   const infoItems: DrawerItem[] = [
-    { key: 'nftmint', icon: 'nftmint', label: app.lang === 'ar' ? 'سك الرموز غير القابلة للاستبدال' : 'NFT Mint', route: 'NftMint', action: () => go('nftmint', 'More', { screen: 'NftMint' }) },
+    { key: 'nftmint', icon: 'nftmint', label: app.t.nftMint, route: 'NftMint', action: () => go('nftmint', 'More', { screen: 'NftMint' }) },
     { key: 'about', icon: 'about', label: t.aboutUs, route: 'About', action: () => go('about', 'More', { screen: 'About' }) },
     { key: 'howto', icon: 'howto', label: t.howToUse, route: 'Info', action: () => info('howto', 'howto') },
     { key: 'links', icon: 'links', label: t.projectLinks, route: 'Info', action: () => info('links', 'links') },
@@ -236,7 +235,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
           {groups.map(([title, items]) => (
             <View key={title} style={{ gap: 2 }}>
               <Text style={{
-                color: colors.violet, fontSize: 12, fontWeight: '800', marginTop: 10, marginBottom: 4,
+                color: '#E6DBFF', fontSize: 12, fontWeight: '800', marginTop: 10, marginBottom: 4,
                 textAlign: rtl ? 'right' : 'left',
               }}>{title}</Text>
               {items.map((item) => {
