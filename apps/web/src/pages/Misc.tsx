@@ -902,14 +902,16 @@ export function AdminPage() {
           <div className="card">
             <h2>{t('socialReview')}</h2>
             {demo.rewards.social.state === 1 ? (
-              <div className="row wrap">
-                <span className="grow mono" dir="ltr">{demo.rewards.social.handle}</span>
-                <button className="btn sm primary" disabled={busy || deployed} onClick={() => run(() => {
-                  setDemo(demoReviewSocial(demo, true)); toast(t('success'), 'ok');
-                })}>{t('approveClaim')}</button>
-                <button className="btn sm danger" disabled={busy || deployed} onClick={() => run(() => {
-                  setDemo(demoReviewSocial(demo, false)); toast(t('success'), 'ok');
-                })}>{t('rejectClaim')}</button>
+              <div>
+                <span className="mono" dir="ltr">{demo.rewards.social.handle}</span>
+                <div className="confirm-actions">
+                  <button className="btn ghost" disabled={busy || deployed} onClick={() => run(() => {
+                    setDemo(demoReviewSocial(demo, false)); toast(t('success'), 'ok');
+                  })}>{t('rejectClaim')}</button>
+                  <button className="btn primary" disabled={busy || deployed} onClick={() => run(() => {
+                    setDemo(demoReviewSocial(demo, true)); toast(t('success'), 'ok');
+                  })}>{t('approveClaim')}</button>
+                </div>
               </div>
             ) : <Empty text={t('empty')} />}
             <div style={{ height: 12 }} />
@@ -1111,12 +1113,14 @@ function ModerationAdmin() {
               <span className="row wrap">
                 <label className="small"><input type="checkbox" checked={unbanToo}
                   onChange={(e) => setUnbanToo(e.target.checked)} /> {t('escrowUnbanToo')}</label>
-                <button className="btn sm primary" disabled={busy || c.status > 1}
-                  onClick={() => runTx(t('escrowApprove'), () => app.doEscrowAdmin('approve', c.id, reason, unbanToo))}>
-                  {t('escrowApprove')}</button>
-                <button className="btn sm danger" disabled={busy || c.status !== 1}
-                  onClick={() => runTx(t('escrowReject'), () => app.doEscrowAdmin('reject', c.id, reason, false))}>
-                  {t('escrowReject')}</button>
+                <span className="confirm-actions" style={{ flexBasis: '100%', marginTop: 0 }}>
+                  <button className="btn ghost" disabled={busy || c.status !== 1}
+                    onClick={() => runTx(t('escrowReject'), () => app.doEscrowAdmin('reject', c.id, reason, false))}>
+                    {t('escrowReject')}</button>
+                  <button className="btn primary" disabled={busy || c.status > 1}
+                    onClick={() => runTx(t('escrowApprove'), () => app.doEscrowAdmin('approve', c.id, reason, unbanToo))}>
+                    {t('escrowApprove')}</button>
+                </span>
                 <button className="btn sm" disabled={busy || !releaseOk}
                   title={releaseOk ? '' : t('escrowReleaseLocked')}
                   onClick={() => runTx(t('escrowRelease'), () => app.doEscrowAdmin('release', c.id, reason, false))}>

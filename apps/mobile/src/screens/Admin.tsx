@@ -14,7 +14,7 @@ import { fetchFaucetInventory, publicClient, refillFaucetOnChain, type FaucetInv
 import * as Crypto from 'expo-crypto';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
+import { Card, DemoBanner, ErrorText, Field, ConfirmPair, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtDate, parseAmount, shortAddr } from '../utils/format';
 import { codeHashOf, demoTotalStaked, STAKE_TIERS } from '../chain/demo';
@@ -434,10 +434,10 @@ export default function Admin() {
           {pendingList.map((p) => (
             <View key={p.user} style={{ gap: 6 }}>
               <Text style={s.value}>{shortAddr(p.user)}{p.handle ? ` · @${p.handle.replace(/^@/, '')}` : ''}</Text>
-              <Row>
-                <GhostButton grow label={t.approveClaim} disabled={locked || busy} onPress={() => run(() => app.doReviewSocial(p.user, true))} />
-                <GhostButton grow label={t.rejectClaim} disabled={locked || busy} onPress={() => run(() => app.doReviewSocial(p.user, false))} />
-              </Row>
+              <ConfirmPair rejectLabel={t.rejectClaim} confirmLabel={t.approveClaim}
+                disabled={locked || busy}
+                onReject={() => run(() => app.doReviewSocial(p.user, false))}
+                onConfirm={() => run(() => app.doReviewSocial(p.user, true))} />
             </View>
           ))}
         </Card>

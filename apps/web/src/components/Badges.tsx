@@ -539,11 +539,11 @@ export function BadgeAdminManager() {
                   <textarea className="input" dir="ltr" rows={3} value={wlText}
                     placeholder={t('badgeAddressesPlaceholder')}
                     onChange={(e) => setWlText(e.target.value)} />
-                  <div className="row wrap" style={{ marginTop: 8 }}>
-                    <button className="btn sm primary" disabled={busy || !wlText.trim()}
-                      onClick={() => whitelist(true)}>{t('badgeWhitelistAdd')}</button>
-                    <button className="btn sm danger" disabled={busy || !wlText.trim()}
+                  <div className="confirm-actions">
+                    <button className="btn ghost" disabled={busy || !wlText.trim()}
                       onClick={() => whitelist(false)}>{t('badgeWhitelistRemove')}</button>
+                    <button className="btn primary" disabled={busy || !wlText.trim()}
+                      onClick={() => whitelist(true)}>{t('badgeWhitelistAdd')}</button>
                   </div>
                 </div>
               )}

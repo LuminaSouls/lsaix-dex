@@ -54,7 +54,7 @@ export function GoldButton({ label, onPress, disabled, busy, danger, compact, fi
 }
 export function GhostButton({ label, onPress, disabled, grow, compact, fill }: { label: string; onPress: () => void; disabled?: boolean; grow?: boolean; compact?: boolean; fill?: boolean }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [s.ghostBtn, compact && s.ghostBtnCompact, fill && s.btnFill, grow && { flex: 1, minWidth: 0 }, disabled && s.disabled, pressed && { opacity: 0.8 }]}>
+    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [s.ghostBtn, compact && s.ghostBtnCompact, fill && s.btnFill, grow && { flex: 1, flexBasis: 0, minWidth: 0 }, disabled && s.disabled, pressed && { opacity: 0.8 }]}>
       <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75} style={[s.ghostText, compact && s.ghostTextCompact]}>{label}</Text>
     </Pressable>
   );
