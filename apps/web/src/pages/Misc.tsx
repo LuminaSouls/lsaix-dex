@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FIRST_DAY_BADGE_IMAGE_LOCAL, PROMO_IMAGE } from '../assets/images';
+import { PROMO_IMAGE } from '../assets/images';
 import { OfficialLinksList } from '../components/OfficialLinks';
 import {
   ALL_TOKENS, BUILTIN_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, SEPOLIA_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
@@ -36,7 +36,7 @@ import { loadSettings, saveSettings } from '../lib/settings';
 import { Hero } from './HomeTrade';
 import { BadgeAdminManager } from '../components/Badges';
 import { badgeArtKey, badgeDisplayName } from '../lib/referral';
-import { BADGE_ART } from '../assets/badgeArt';
+import { BadgeArtImg } from '../components/BadgeArtImg';
 import { ProfileEditor } from '../components/ProfileEditor';
 
 export function WalletPage() {
@@ -420,13 +420,13 @@ export function WalletPage() {
               <div style={{ display: 'grid', gap: 12,
                 gridTemplateColumns: 'repeat(auto-fill, minmax(min(140px, 100%), 1fr))' }}>
                 {ownedBadges.map((b) => {
-                  const local = b.id === 1 && (b.demo || b.imageURI.includes('first-day'));
-                  const uri = BADGE_ART[badgeArtKey(b) ?? ''] || (local ? FIRST_DAY_BADGE_IMAGE_LOCAL : safeBadgeImageUri(b.imageURI));
+                  const artKey = badgeArtKey(b);
+                  const uri = safeBadgeImageUri(b.imageURI);
                   return (
                     <div key={b.id} className="card" style={{ padding: 10, borderColor: 'var(--gold)' }}>
-                      {uri ? (
-                        <img src={uri} alt={badgeDisplayName(b.name, lang)} loading="lazy" referrerPolicy="no-referrer"
-                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      {artKey || uri ? (
+                        <BadgeArtImg artKey={artKey} fallbackSrc={uri}
+                          alt={badgeDisplayName(b.name, lang)}
                           style={{ width: '100%', aspectRatio: '1', objectFit: 'contain',
                             borderRadius: 10, background: 'var(--bg-2)', display: 'block' }} />
                       ) : (

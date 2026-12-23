@@ -5,7 +5,8 @@ import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '.
 import { sanitizeText } from '../lib/security';
 import { shortAddr } from '../lib/format';
 import { badgeArtKey, badgeDisplayName } from '../lib/referral';
-import { BADGE_ART } from '../assets/badgeArt';
+import { BadgeArtImg } from './BadgeArtImg';
+import { BADGE_ART_DATA } from '../assets/badgeArtData';
 
 /** Edit profile: display name + avatar chosen ONLY from soulbound NFT
  *  badges this wallet already owns. Saved locally, tied to the account. */
@@ -71,7 +72,8 @@ export function ProfileEditor() {
       </div>
     );
   }
-  const preview = image || googleProfile?.picture || '';
+  const preview = (image.startsWith('badge:') ? BADGE_ART_DATA[image.slice(6)] : image)
+    || googleProfile?.picture || '';
   const previewName = sanitizeText(name, 40) || googleProfile?.name
     || (address ? shortAddr(address) : '');
   const onUpload = (file: File | undefined) => {
@@ -96,7 +98,8 @@ export function ProfileEditor() {
     saveUserProfile({
       displayName: sanitizeText(name, 40),
       avatarBadgeId: badgeId,
-      avatarImage: image.startsWith('data:') && image.length <= 300000 ? image : safeBadgeImageUri(image),
+      avatarImage: image.startsWith('badge:') || (image.startsWith('data:') && image.length <= 300000)
+        ? image : safeBadgeImageUri(image),
     });
     toast(L.saved, 'ok');
   };
@@ -143,7 +146,8 @@ export function ProfileEditor() {
             <span className="small">{L.googlePic}</span>
           </button>
           {owned.map((b) => {
-            const uri = BADGE_ART[badgeArtKey(b) ?? ''] || safeBadgeImageUri(b.imageURI);
+            const artKey = badgeArtKey(b);
+            const uri = artKey ? `badge:${artKey}` : safeBadgeImageUri(b.imageURI);
             const active = badgeId === b.id;
             return (
               <button key={b.id} type="button" className="btn ghost" aria-pressed={active}
@@ -154,13 +158,9 @@ export function ProfileEditor() {
                   border: active ? '2px solid var(--gold)' : undefined,
                 }}>
                 {uri
-                  ? <img src={uri} alt={badgeDisplayName(b.name, lang)} width={56} height={56} loading="eager" decoding="async" referrerPolicy="no-referrer"
-                    style={{ display: 'block', borderRadius: 12, objectFit: 'cover', background: '#120826' }}
-                    onError={(e) => {
-                      const fallback = badgeArtKey(b) === 'first-day' ? './badge-first-day.webp' : '';
-                      if (fallback && !e.currentTarget.src.endsWith('badge-first-day.webp')) e.currentTarget.src = fallback;
-                      else e.currentTarget.style.display = 'none';
-                    }} />
+                  ? <BadgeArtImg artKey={artKey} fallbackSrc={artKey ? '' : uri}
+                      alt={badgeDisplayName(b.name, lang)} width={56} height={56} eager
+                      style={{ display: 'block', borderRadius: 12, objectFit: 'cover', background: '#120826' }} />
                   : <span aria-hidden style={{ fontSize: 28, color: 'var(--gold)' }}>⬟</span>}
                 <span className="small" style={{
                   maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',

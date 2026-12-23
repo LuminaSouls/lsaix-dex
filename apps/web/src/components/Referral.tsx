@@ -13,7 +13,8 @@ import {
   setBadgeWhitelistOnchain, type BadgeView,
 } from '../lib/badges';
 import { badgesDeployed } from '../config';
-import { BADGE_ART, BADGE_ART_DATA } from '../assets/badgeArt';
+import { BADGE_ART_DATA } from '../assets/badgeArtData';
+import { BadgeArtImg } from './BadgeArtImg';
 import { demoBadgeEligible, demoClaimBadge, demoCreateBadge, demoSetBadgeWhitelist } from '../lib/demo';
 import { approveReferralOnchain, claimReferralOnchain, readReferralRegistry, readReferrals, registerReferralCodeOnchain, resolveReferrerCode } from '../lib/onchain';
 import { demoClaimReferral, demoSetReferralPoints } from '../lib/demo';
@@ -384,11 +385,10 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
           return (
             <div key={tier.threshold} className="list-item" style={{ alignItems: 'flex-start' }}>
               <span style={{ position: 'relative', display: 'inline-block' }}>
-                <img loading="lazy" decoding="async" src={BADGE_ART[tier.key] || b?.imageURI || tier.image} alt={referralBadgeName(tier.threshold)}
+                <BadgeArtImg artKey={tier.key} fallbackSrc={b?.imageURI || ''} alt={referralBadgeName(tier.threshold)}
                   width={144} height={144}
                   style={{ borderRadius: 16, objectFit: 'contain', background: '#160b2e', maxWidth: '100%',
-                    opacity: reached || b?.owned ? 1 : 0.78, filter: reached || b?.owned ? 'none' : 'grayscale(0.22)' }}
-                  onError={(e) => { e.currentTarget.src = BADGE_ART[tier.key] || tier.image; }} />
+                    opacity: reached || b?.owned ? 1 : 0.78, filter: reached || b?.owned ? 'none' : 'grayscale(0.22)' }} />
                 {!reached && !b?.owned && (
                   <span style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 26 }}>🔒</span>)}
               </span>
@@ -550,13 +550,12 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
           return (
             <div key={tier.week} className="list-item" style={{ alignItems: 'flex-start' }}>
               <span style={{ position: 'relative', display: 'inline-block' }}>
-                <img loading="lazy" decoding="async" src={BADGE_ART[tier.key] || b?.imageURI || tier.image}
+                <BadgeArtImg artKey={tier.key} fallbackSrc={b?.imageURI || ''}
                   alt={checkinBadgeName(tier.week)}
                   width={144} height={144}
                   style={{ borderRadius: 16, objectFit: 'contain', background: '#160b2e', maxWidth: '100%',
                     opacity: reached || b?.owned ? 1 : 0.78,
-                    filter: reached || b?.owned ? 'none' : 'grayscale(0.22)' }}
-                  onError={(e) => { e.currentTarget.src = BADGE_ART[tier.key] || tier.image; }} />
+                    filter: reached || b?.owned ? 'none' : 'grayscale(0.22)' }} />
                 {!reached && !b?.owned && (
                   <span style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 26 }}>🔒</span>)}
               </span>

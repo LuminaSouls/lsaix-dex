@@ -26,7 +26,8 @@ const clean = (v: unknown): UserProfile => {
     displayName: sanitizeText(o.displayName, 40),
     avatarBadgeId: Number.isInteger(id) && id > 0 ? id : null,
     avatarImage: typeof o.avatarImage === 'string' && o.avatarImage.length <= 300000
-      && (/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(o.avatarImage.trim())
+      && (/^badge:[a-z0-9-]{1,40}$/.test(o.avatarImage.trim())
+        || /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(o.avatarImage.trim())
         || /^https:\/\/[^\s]+$/.test(o.avatarImage.trim()))
       ? o.avatarImage.trim() : '',
   };

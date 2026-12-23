@@ -3,7 +3,7 @@ import { useApp, type Route } from '../state/AppContext';
 import { DemoBadge, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './ui';
 import { shortAddr } from '../lib/format';
 import type { InfoSection } from '../content/info';
-import { BADGE_ART } from '../assets/badgeArt';
+import { useBadgeArt } from '../assets/badgeArt';
 
 interface DrawerItem {
   key: string; icon: NavIconName; label: string; route: Route | '';
@@ -111,10 +111,12 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   // Resolve a saved badge-image path (possibly a dead legacy URL) to the
   // bundled high-quality artwork; fall back to the Google picture, then ✦.
   const savedAvatar = userProfile.avatarImage || '';
-  const badgeKey = savedAvatar.match(/badge-images\/([a-z0-9-]+)\.webp/i)?.[1]
+  const badgeKey = savedAvatar.match(/^badge:([a-z0-9-]+)$/i)?.[1]
+    || savedAvatar.match(/badge-images\/([a-z0-9-]+)\.webp/i)?.[1]
     || (savedAvatar.includes('badges/first-day') ? 'first-day' : null);
+  const badgeAvatar = useBadgeArt(badgeKey);
   const avatarCandidates = [...new Set([
-    badgeKey ? BADGE_ART[badgeKey] : savedAvatar,
+    badgeKey ? badgeAvatar : savedAvatar,
     googleProfile?.picture || '',
   ].filter(Boolean))];
   const [avatarIdx, setAvatarIdx] = useState(0);

@@ -94,7 +94,7 @@ export const referralReason = (invitee: string, side: 'referrer' | 'invitee'): s
 export interface ReferralBadgeTier { threshold: number; key: string; image: string }
 export const REFERRAL_BADGE_TIERS: ReferralBadgeTier[] = [10, 50, 100, 500].map((threshold) => {
   const key = `referral-${threshold}`;
-  return { threshold, key, image: `https://dex.luminasouls.xyz/badge-images/${key}.webp` };
+  return { threshold, key, image: '' }; // art is embedded (badgeArt), no static file
 });
 export const referralBadgeName = (threshold: number): string =>
   `Referral ${threshold} / شارة إحالات ${threshold}`;
@@ -134,10 +134,10 @@ export interface CheckinBadgeTier {
 }
 export const CHECKIN_BADGE_TIERS: CheckinBadgeTier[] = [
   { week: 0, threshold: 1, conditionType: 7, key: 'first-day',
-    image: 'https://dex.luminasouls.xyz/badge-images/first-day.webp' },
+    image: '' }, // art is embedded (badgeArt), no static file
   ...Array.from({ length: 12 }, (_, i) => ({
     week: i + 1, threshold: (i + 1) * 7, conditionType: 1 as const, key: `week-${i + 1}`,
-    image: `https://dex.luminasouls.xyz/badge-images/week-${i + 1}.webp`,
+    image: '', // art is embedded (badgeArt), no static file
   })),
 ];
 export const checkinBadgeName = (week: number): string =>
@@ -179,3 +179,28 @@ export const badgeArtKey = (b: { name: string; description?: string; conditionTy
   }
   return null;
 };
+
+/** The setup ran more than once on-chain, so identical badges exist under
+ *  several ids. Collapse duplicates so each badge shows exactly once
+ *  everywhere (gallery, wallet, profile, referral/check-in tiers),
+ *  preferring the copy the user owns / can claim, then active, then newest. */
+export function dedupeBadges<T extends {
+  id: number; name: string; description?: string; conditionType?: number;
+  threshold?: bigint; owned?: boolean; canClaim?: boolean | null;
+  eligible?: boolean | null; whitelisted?: boolean | null; active?: boolean;
+}>(views: T[]): T[] {
+  const rank = (b: T): number =>
+    (b.owned ? 16 : 0) + (b.canClaim === true ? 8 : 0)
+    + (b.eligible === true ? 4 : 0) + (b.whitelisted === true ? 2 : 0)
+    + (b.active ? 1 : 0);
+  const best = new Map<string, T>();
+  const order: string[] = [];
+  for (const b of views) {
+    const key = badgeArtKey(b)
+      ?? `${b.conditionType ?? ''}|${(b.threshold ?? 0n).toString()}|${b.name.trim().toLowerCase()}`;
+    const cur = best.get(key);
+    if (!cur) { best.set(key, b); order.push(key); }
+    else if (rank(b) > rank(cur) || (rank(b) === rank(cur) && b.id > cur.id)) best.set(key, b);
+  }
+  return order.map((k) => best.get(k)!);
+}
