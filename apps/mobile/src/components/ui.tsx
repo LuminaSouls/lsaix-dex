@@ -39,7 +39,7 @@ export function Sub({ children }: { children: React.ReactNode }) {
 }
 export function Row({ children, style }: { children: React.ReactNode; style?: object }) {
   const { rtl } = useApp();
-  return <View style={[{ flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', maxWidth: '100%' }, style]}>{children}</View>;
+  return <View style={[{ flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'nowrap', maxWidth: '100%' }, style]}>{children}</View>;
 }
 /** Numbers/symbols always render LTR, even inside Arabic RTL text. */
 export function Num({ children, style }: { children: React.ReactNode; style?: object }) {

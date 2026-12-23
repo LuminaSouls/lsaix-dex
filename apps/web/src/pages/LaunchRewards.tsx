@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { OFFICIAL_LINKS } from '../config';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { DemoBadge, Empty, Progress, Stat, TestnetBadge, TokenIcon } from '../components/ui';
+import { DemoBadge, Empty, GoogleG, Progress, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import {
   POINTS_PER_THRESHOLD, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
   demoCancelPresale, demoCheckIn, demoClaimPresale, demoContribute, demoCreatePresale,
@@ -19,7 +19,7 @@ import {
   type LeaderboardConfig,
 } from '../lib/leaderboard';
 import { readLeaderboard, tryRedeemCodeOnchain } from '../lib/onchain';
-import { fmtDate, fmtNum, fmtRaw, parseAmount, shortAddr, timeAgo } from '../lib/format';
+import { fmtCompact, fmtDate, fmtNum, fmtRaw, parseAmount, shortAddr, timeAgo } from '../lib/format';
 import {
   checkInOnchain, claimPresaleOnchain, contributeOnchain, createPresaleOnchain, createTokenOnchain,
   finalizePresaleOnchain, readCheckin, readPoints, redeemCodeOnchain,
@@ -298,7 +298,7 @@ export function LaunchPage() {
 
 export function RewardsPage() {
   const app = useApp();
-  const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, lang, onchainPoints, refreshOnchain } = app;
+  const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, lang, onchainPoints, onchainBalances, refreshOnchain, go } = app;
   const tx = useTxConfirm();
   const [handle, setHandle] = useState('');
   const [code, setCode] = useState('');
@@ -335,6 +335,9 @@ export function RewardsPage() {
     }
   }, [deployed, address, refreshCheckin]);
   const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
+  const balancesLoaded = !deployed || onchainBalances !== null;
+  const ethConfirmedZero = deployed && !!address && balancesLoaded
+    && (onchainBalances?.ETH ?? 0n) === 0n;
   const run = (title: string, rows: [string, string][], fn: () => Promise<void> | void) => {
     tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
@@ -375,8 +378,8 @@ export function RewardsPage() {
         <p>{t('every10k')} · {t('socialClaim')}</p>
       </div>
       <div className="grid cols-3 stats" style={{ marginBottom: 16 }}>
-        <Stat k={t('myPoints')} v={fmtNum(points, 0)} />
-        <Stat k={t('statsVolume')} v={`${fmtNum(volume, 0)} tUSDC`} />
+        <Stat k={t('myPoints')} v={points >= 100000 ? fmtCompact(points) : fmtNum(points, 0)} />
+        <Stat k={t('statsVolume')} v={`${volume >= 100000 ? fmtCompact(volume) : fmtNum(volume, 0)} tUSDC`} />
         <Stat k={t('currentStreak')} v={`${streak} ${t('day')}`} />
       </div>
       <div className="grid cols-2">
@@ -391,7 +394,12 @@ export function RewardsPage() {
             ))}
           </div>
           <div style={{ height: 12 }} />
-          <button className="btn primary big block" disabled={busy || checkedToday} onClick={() => tx.confirm({
+          {deployed && !address ? (
+            <button className="btn primary big block" onClick={() => go('settings')}>
+              <GoogleG /> {t('googleSignIn')}
+            </button>
+          ) : (
+            <button className="btn primary big block" disabled={busy || checkedToday || !balancesLoaded || ethConfirmedZero} onClick={() => tx.confirm({
             title: t('dailyCheckin'), rows: [[t('points'), `+${pointsForCycleDay(cycleDayOfStreak(streak + 1), r.schedule)}`]],
             platformFeeSoul: null, networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
             closeOnSuccess: true,
@@ -408,7 +416,10 @@ export function RewardsPage() {
             toast(`+${res.points} ${t('points')} · ${t('currentStreak')}: ${res.streak}`, 'ok');
           } })}>{checkedToday
             ? <>✓ {t('checkedInToday')} · {t('nextCheckinIn')} <span className="num" dir="ltr">{nextCheckinText}</span></>
-            : t('checkInNow')}</button>
+            : !balancesLoaded ? t('loading')
+              : ethConfirmedZero ? t('getSepoliaEth')
+                : t('checkInNow')}</button>
+          )}
         </div>
         <div className="grid" style={{ gap: 16 }}>
           <div className="card">
@@ -505,7 +516,7 @@ export function RewardsPage() {
               void refreshOnchain();
             }}>{t('retry')}</button>
           </div>
-          <div className="table-wrap"><table className="tbl" style={{ minWidth: 520 }}>
+          <div className="table-wrap lb-wrap"><table className="tbl lb-table">
             <thead><tr><th>{t('rank')}</th><th>{t('user')}</th><th>{t('points')}</th><th /></tr></thead>
             <tbody>
               {lbVisible.map((row) => (
@@ -514,7 +525,7 @@ export function RewardsPage() {
                     ? { color: 'var(--gold)', fontWeight: 800 } : undefined}>
                   <td className="num">{row.rank}</td>
                   <td className="mono">{shortAddr(row.address)}{row.demo ? ` · ${t('demoBadge')}` : ''}</td>
-                  <td className="num">{fmtNum(row.points, 0)}</td>
+                  <td className="num" title={fmtNum(row.points, 0)}>{row.points >= 100000 ? fmtCompact(row.points) : fmtNum(row.points, 0)}</td>
                   <td>{tierBadge(row.tier)}</td>
                 </tr>
               ))}

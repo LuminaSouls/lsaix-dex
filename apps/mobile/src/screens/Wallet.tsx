@@ -97,6 +97,10 @@ export default function Wallet() {
   const faucetLeftMs = Math.max(0, faucetReadyAt - nowTick);
   const faucetLeftText = `${String(Math.floor(faucetLeftMs / 3600000)).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 60000) % 60).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 1000) % 60).padStart(2, '0')}`;
   const confirmFaucet = async () => {
+    if (!app.demoMode && (app.guest || !app.unlocked || !app.address)) {
+      setErr(t.googleSignInSettings);
+      return;
+    }
     // Fresh balance check at tap time: only a confirmed zero blocks here.
     if (!app.demoMode && app.address && !app.guest) {
       const fresh = await publicClient(11155111).getBalance({ address: app.address })
@@ -275,8 +279,8 @@ export default function Wallet() {
           {faucetWait && <Sub>⏳ {t.faucetWait} {faucetLeftText}</Sub>}
           {ethConfirmedZero && <Sub>⚠️ {t.needSepoliaEth}</Sub>}
           <SepoliaFaucetButtons />
-          <GoldButton busy={busy} disabled={locked || faucetWait || ethConfirmedZero || !app.address || app.guest}
-            label={faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
+          <GoldButton busy={busy} disabled={locked || faucetWait || ethConfirmedZero || !app.address || app.guest || (!app.demoMode && !app.unlocked)}
+            label={app.guest || (!app.demoMode && !app.unlocked) ? t.googleSignIn : faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
             onPress={() => void confirmFaucet()} />
         </Card>
         </View>

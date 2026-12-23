@@ -94,11 +94,19 @@ export const unlinkMessage = (p: GoogleProfile, a: Address): string =>
   `LuminaSouls DEX: unlink wallet ${a} from Google account ${p.email} (sub ${p.sub}).`;
 
 /** Render the official GIS button into `el`; resolves via callback. */
+const googleButtonRenderSeq = new WeakMap<HTMLElement, number>();
 export async function renderGoogleButton(
   el: HTMLElement, onProfile: (p: GoogleProfile) => void, onError: (e: Error) => void, locale?: string,
 ): Promise<void> {
   if (!googleConfigured()) throw new Error('GOOGLE_SETUP_NEEDED');
+  // A language switch can start a second render while GIS is still loading.
+  // Only the newest render for this element may paint; otherwise a stale
+  // Arabic button can land after the current-language one.
+  const seq = (googleButtonRenderSeq.get(el) ?? 0) + 1;
+  googleButtonRenderSeq.set(el, seq);
+  el.replaceChildren();
   await loadGis();
+  if (googleButtonRenderSeq.get(el) !== seq || !el.isConnected) return;
   window.google!.accounts.id.initialize({
     client_id: GOOGLE_CLIENT_ID,
     callback: (resp: { credential?: string }) => {
@@ -119,11 +127,14 @@ export async function renderGoogleButton(
   // change otherwise stacks the old-language (e.g. Arabic) button next to
   // the new one. Outline theme keeps the official multicolor G logo.
   el.replaceChildren();
-  const gisLocale = locale === 'zh' ? 'zh-CN' : locale === 'pt' ? 'pt-BR' : locale;
+  // Always pass an explicit locale: omitting it lets GIS fall back to the
+  // Google account / browser language, which flipped the button to Arabic
+  // inside an English UI.
+  const gisLocale = locale === 'zh' ? 'zh-CN' : locale === 'pt' ? 'pt-BR' : (locale || 'en');
   window.google!.accounts.id.renderButton(el, {
     theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with',
     logo_alignment: 'left', width: Math.max(240, Math.min(400, el.clientWidth || 360)),
-    ...(gisLocale ? { locale: gisLocale } : {}),
+    locale: gisLocale,
   });
 }
 

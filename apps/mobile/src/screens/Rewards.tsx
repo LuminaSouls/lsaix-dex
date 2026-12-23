@@ -5,7 +5,7 @@ import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, localizeError, s } from '../components/ui';
 import { colors } from '../theme';
-import { fmt, fmtCompact, fmtCountdown, shortAddr } from '../utils/format';
+import { fmt, fmtCompact, fmtCompactNum, fmtCountdown, shortAddr } from '../utils/format';
 import {
   POINTS_PER_THRESHOLD, SOCIAL_POINTS, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
   pointsForCycleDay, utcDay,
@@ -57,6 +57,9 @@ export default function Rewards() {
   const [, setTick] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(iv); }, []);
   const locked = app.chainId === 1;
+  const guestLive = !app.demoMode && (app.guest || !app.unlocked || !app.address);
+  const ethConfirmedZero = !app.demoMode && !guestLive && !app.loading
+    && (app.balances.ETH ?? 0n) === 0n;
   const onChain = !app.demoMode && rewardsDeployed;
   const load = useCallback(async () => {
     if (!onChain || !app.address) return;
@@ -176,8 +179,8 @@ export default function Rewards() {
           <Row><Text style={s.label}>{t.totalCheckins}</Text><Text style={s.value}>{totalCheckins}</Text></Row>
           <Row><Text style={s.label}>{t.nextReward}</Text><Text style={s.value}>+{nextReward} {t.pts} ({t.day} {nextCycleDay})</Text></Row>
           <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Sub>
-          <GoldButton busy={busy} disabled={locked || checkedToday}
-            label={locked ? t.mainnetLocked : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
+          <GoldButton busy={busy} disabled={locked || guestLive || ethConfirmedZero || checkedToday}
+            label={locked ? t.mainnetLocked : guestLive ? t.googleSignIn : ethConfirmedZero ? t.getSepoliaEth : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
             onPress={() => tx.confirm({ title: t.checkinTitle, rows: [[t.nextReward, `+${nextReward} ${t.pts}`]], platformFeeSoul: null, networkFee: netFee, action: app.doCheckIn, closeOnSuccess: true, after: () => { setJustCheckedDay(today); void load(); } })} />
           <Sub>{app.demoMode ? t.checkinSimNote : t.checkinGasNote}</Sub>
         </Card>
@@ -232,21 +235,30 @@ export default function Rewards() {
               : t.lbSnapshotTba}</Text></Row>
           {myLb && <Card>
             <Row><Text style={s.label}>{t.lbMyRank}</Text>
-              <Text style={s.value}>#{myLb.rank} {tierLabel(myLb.tier)} · {myLb.points.toLocaleString()} {t.pts}</Text></Row>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[s.value, { writingDirection: 'ltr' }]}>#{myLb.rank} {tierLabel(myLb.tier)} · {myLb.points >= 100000 ? fmtCompactNum(myLb.points) : myLb.points.toLocaleString()} {t.pts}</Text></Row>
             <Row><Text style={s.label}>{isEligible(myLb, lbCfg) ? `✓ ${t.lbEligible}` : t.lbNotEligible}</Text>
-              {pointsToNext > 0 && <Text style={s.value}>+{pointsToNext.toLocaleString()} {t.lbToNextTier}</Text>}</Row>
+              {pointsToNext > 0 && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={s.value}>+{pointsToNext >= 100000 ? fmtCompactNum(pointsToNext) : pointsToNext.toLocaleString()} {t.lbToNextTier}</Text>}</Row>
           </Card>}
           <Field value={lbSearch} onChangeText={setLbSearch} placeholder={t.lbSearch}
             autoCapitalize="none" autoCorrect={false} maxLength={42} />
           {lbVisible.length === 0 && <Sub>{t.noPointsYet}</Sub>}
           {lbVisible.map((x) => (
-            <Row key={x.address}>
-              <Text style={[s.value, app.address && x.address.toLowerCase() === app.address.toLowerCase()
-                ? { color: colors.gold } : undefined]}>
+            <View key={x.address} style={{
+              flexDirection: app.rtl ? 'row-reverse' : 'row', alignItems: 'center',
+              justifyContent: 'space-between', gap: 8, maxWidth: '100%', paddingVertical: 5,
+              borderBottomWidth: 1, borderBottomColor: colors.borderSoft,
+            }}>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
+                style={[s.value, { flex: 1, minWidth: 0, writingDirection: 'ltr' },
+                  app.address && x.address.toLowerCase() === app.address.toLowerCase()
+                    ? { color: colors.gold } : undefined]}>
                 {x.rank}. {shortAddr(x.address)}{x.demo ? ` · ${t.demo}` : ''} {tierLabel(x.tier)}
               </Text>
-              <Text style={{ color: colors.gold, fontWeight: '800' }}>{x.points.toLocaleString()} {t.pts}</Text>
-            </Row>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
+                style={{ color: colors.gold, fontWeight: '800', flexShrink: 0, writingDirection: 'ltr' }}>
+                {x.points >= 100000 ? fmtCompactNum(x.points) : x.points.toLocaleString()} {t.pts}
+              </Text>
+            </View>
           ))}
           {lbShown < Math.min(150, leaderboard.length) && <GhostButton label={t.lbShowMore} onPress={() => setLbShown(Math.min(150, lbShown + 50))} />}
           <GhostButton label={t.refresh} onPress={() => { void app.refresh(); void load(); }} />

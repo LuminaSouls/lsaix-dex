@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { ConfirmPair, Sub, Title, localizeError, s } from './ui';
 import { colors } from '../theme';
@@ -38,7 +38,13 @@ export function useTxConfirm() {
   const [toasts, setToasts] = useState<TxToast[]>([]);
   const toastId = useRef(0);
 
-  const confirm = (r: TxRequest) => setReq(r);
+  const confirm = (r: TxRequest) => {
+    if (!app.demoMode && (app.guest || !app.unlocked || !app.address)) {
+      Alert.alert(t.googleSignIn, t.googleSignInSettings);
+      return;
+    }
+    setReq(r);
+  };
   const close = () => setReq(null);
   const dismiss = (id: number) => setToasts((ts) => ts.filter((x) => x.id !== id));
   const patch = (id: number, patchToast: Partial<TxToast>) =>

@@ -29,12 +29,22 @@ interface TxToast { id: number; title: string; state: 'pending' | 'success' | 'f
 
 export function useTxConfirm() {
   const app = useApp();
-  const { t, address, deployed, errText, refreshOnchain } = app;
+  const { t, address, deployed, errText, refreshOnchain, toast, go } = app;
   const [req, setReq] = useState<TxRequest | null>(null);
   const [toasts, setToasts] = useState<TxToast[]>([]);
   const toastId = useRef(0);
 
-  const confirm = (r: TxRequest) => setReq(r);
+  const confirm = (r: TxRequest) => {
+    // Live transactions need the Google-created wallet. A guest must be
+    // sent to sign-in instead of seeing a confirmation form they cannot
+    // execute (liquidity, daily check-in, faucet, ...).
+    if (deployed && !address) {
+      toast(t('googleSignInSettings'), 'info');
+      go('settings');
+      return;
+    }
+    setReq(r);
+  };
   const close = () => setReq(null);
   const dismiss = (id: number) => setToasts((ts) => ts.filter((x) => x.id !== id));
   const patch = (id: number, patchToast: Partial<TxToast>) =>
