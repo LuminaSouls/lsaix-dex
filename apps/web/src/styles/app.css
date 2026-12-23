@@ -540,3 +540,89 @@ button, a, [role="button"], input, select { touch-action: manipulation; }
 }
 .tx-history-scroll::-webkit-scrollbar { width: 6px; }
 .tx-history-scroll::-webkit-scrollbar-thumb { background: var(--gold-dark); border-radius: 999px; }
+
+/* ---------- Long-language layout hardening (all 12 languages) ----------
+   Long translations (German compounds, French/Russian/Hindi phrases) must
+   wrap inside their own control/row instead of overflowing the screen or
+   colliding with neighbours. Applies to the sign-in card, footer, header,
+   tab bar and every main page. */
+html, body { max-width: 100%; }
+body { overflow-x: clip; }
+h1, h2, h3, h4, p, li, label, .small, .xs, .muted { overflow-wrap: anywhere; }
+.main, .card, .grid > *, .trade-layout > *, .footer-in > *, .header-in > * { min-width: 0; max-width: 100%; }
+.btn, .chip, .badge, .token-btn, .wallet-action, .token-choice, .drawer-item {
+  max-width: 100%; min-width: 0; overflow-wrap: anywhere; hyphens: auto;
+  white-space: normal; line-height: 1.3;
+}
+.btn { flex-wrap: wrap; }
+.badge { text-align: center; justify-content: center; }
+.chip { text-align: center; justify-content: center; }
+.row { flex-wrap: wrap; }
+.row > * { min-width: 0; max-width: 100%; }
+.kv { flex-wrap: wrap; }
+.kv .k { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.kv .v { flex: 1 1 140px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.list-item { flex-wrap: wrap; }
+.list-item > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.stat .v { white-space: normal; overflow-wrap: anywhere; }
+.stat .k { overflow-wrap: anywhere; }
+.footer-links { min-width: 0; max-width: 100%; align-items: center; }
+.footer-links a {
+  display: inline-flex; align-items: center; min-height: 44px; max-width: 100%;
+  overflow-wrap: anywhere; hyphens: auto; line-height: 1.3;
+}
+.header-actions { min-width: 0; flex: 0 1 auto; }
+.header-actions .btn { overflow-wrap: anywhere; }
+.topnav { flex: 1 1 auto; }
+.brand { min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.brand > span { overflow: hidden; text-overflow: ellipsis; }
+.lang-select { min-width: 0; max-width: 100%; }
+.lang-select select { min-width: 0; }
+.drawer-item > * { min-width: 0; }
+.drawer-head > * { min-width: 0; }
+.wallet-row { flex-wrap: wrap; }
+.wallet-row b { min-width: 0; overflow-wrap: anywhere; }
+.wallet-modal { max-width: min(440px, 100%); min-width: 0; }
+.modal { max-width: min(480px, 100%); min-width: 0; }
+.token-row > * { min-width: 0; overflow-wrap: anywhere; }
+.stake-best { position: static; display: inline-block; margin-bottom: 6px; max-width: 100%; overflow-wrap: anywhere; }
+.stake-plan .plan-name { padding-inline-end: 0; }
+.wallet-action { overflow-wrap: anywhere; hyphens: auto; line-height: 1.25; }
+.checkin-day { overflow-wrap: anywhere; line-height: 1.2; }
+.pool-stats .k, .pool-stats b, .stake-tile .k, .stake-tile .v { overflow-wrap: anywhere; }
+.tbl th, .tbl td { overflow-wrap: anywhere; }
+input, select, textarea { max-width: 100%; min-width: 0; }
+pre { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .header-actions .hide-phone { display: none !important; }
+}
+@media (max-width: 1023px) {
+  .header { height: auto; min-height: var(--header-h); }
+  .header-in { flex-wrap: wrap; height: auto; min-height: var(--header-h); padding-top: 6px; padding-bottom: 6px; row-gap: 6px; }
+  .topnav { order: 3; flex-basis: 100%; }
+}
+@media (max-width: 639px) {
+  .footer-in, .footer-links { width: 100%; }
+  .kv { flex-direction: column; align-items: stretch; gap: 2px; }
+  .kv .v { text-align: start; }
+  .tabbar a { line-height: 1.15; overflow-wrap: anywhere; }
+  .btn.big { padding-inline: var(--sp-3); }
+}
+
+/* Terms / Privacy: each link is its own full-width row/button. */
+.legal-links { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 100%; min-width: 0; }
+.legal-link {
+  display: flex; align-items: center; width: 100%; max-width: 100%; min-width: 0;
+  min-height: 48px; padding: 10px 14px; text-align: start;
+  border-radius: 14px; border: 1px solid rgba(245, 196, 81, 0.45);
+  background: rgba(245, 196, 81, 0.07); color: var(--gold);
+  font: inherit; font-size: var(--fs-sm); font-weight: 800; line-height: 1.35;
+  text-decoration: underline; overflow-wrap: anywhere; hyphens: auto; cursor: pointer;
+}
+.legal-link:hover { background: rgba(245, 196, 81, 0.14); }
+.footer-legal { flex: 1 1 100%; max-width: 420px; }
+.login-legal { display: grid; gap: 8px; margin: var(--sp-3) 0; min-width: 0; max-width: 100%; }
+.login-legal p { margin: 0; overflow-wrap: anywhere; }
+.legal-modal { max-height: min(88dvh, 720px); overflow-y: auto; }
+.legal-body { line-height: 1.8; overflow-wrap: anywhere; }
+.legal-notice { margin: 0; line-height: 1.8; overflow-wrap: anywhere; }
