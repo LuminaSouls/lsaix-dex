@@ -347,7 +347,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); min
 }
 .drawer-item.danger { color: var(--danger); }
 .drawer-item:disabled { opacity: 0.45; cursor: not-allowed; }
-.drawer-ic { color: var(--gold); font-size: 19px; font-weight: 800; width: 26px; flex: 0 0 26px; text-align: center; }
+.drawer-ic { color: var(--gold); width: 26px; flex: 0 0 26px; display: grid; place-items: center; }
 .drawer-item.danger .drawer-ic { color: var(--danger); }
 .drawer-dot { color: var(--gold); font-size: 10px; flex: 0 0 auto; }
 .info-section { scroll-margin-top: calc(var(--header-h) + 16px); }

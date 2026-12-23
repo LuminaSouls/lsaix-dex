@@ -38,17 +38,17 @@ const prefetch = (r: Route) => { void PREFETCH[r]?.(); };
 import { OfficialFooterLinks } from './components/OfficialLinks';
 import { Drawer, HamburgerButton } from './components/Drawer';
 
-const NAV: { route: Route; key: MsgKey; icon: NavIconName | string; tab?: boolean; primary?: boolean }[] = [
-  { route: 'home', key: 'navHome', icon: '⌂' },
+const NAV: { route: Route; key: MsgKey; icon: NavIconName; tab?: boolean; primary?: boolean }[] = [
+  { route: 'home', key: 'navHome', icon: 'home' },
   { route: 'trade', key: 'swap', icon: 'swap', tab: true, primary: true },
   { route: 'pools', key: 'navPools', icon: 'pools', tab: true, primary: true },
   { route: 'stake', key: 'navStake', icon: 'stake', tab: true, primary: true },
   { route: 'launch', key: 'navLaunch', icon: 'launch', tab: true, primary: true },
   { route: 'rewards', key: 'navRewards', icon: 'rewards', tab: true, primary: true },
-  { route: 'wallet', key: 'navWallet', icon: '⬢' },
-  { route: 'about', key: 'navAbout', icon: 'ℹ' },
-  { route: 'admin', key: 'navAdmin', icon: '🛡' },
-  { route: 'settings', key: 'navSettings', icon: '⚙' },
+  { route: 'wallet', key: 'navWallet', icon: 'wallet' },
+  { route: 'about', key: 'navAbout', icon: 'about' },
+  { route: 'admin', key: 'navAdmin', icon: 'admin' },
+  { route: 'settings', key: 'navSettings', icon: 'settings' },
 ];
 
 function Shell() {
@@ -139,7 +139,7 @@ function Shell() {
         {NAV.filter((n) => n.tab).map((n) => (
           <a key={n.route} href={`#/${n.route}`} className={route === n.route ? 'active' : ''}
             onMouseEnter={() => prefetch(n.route)} onTouchStart={() => prefetch(n.route)} onClick={(e) => { e.preventDefault(); go(n.route); }}>
-            <span className="ic" aria-hidden><NavIcon name={n.icon as NavIconName} /></span>{t(n.key)}
+            <span className="ic" aria-hidden><NavIcon name={n.icon} /></span>{t(n.key)}
           </a>
         ))}
       </nav>

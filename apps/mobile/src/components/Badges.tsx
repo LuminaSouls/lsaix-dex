@@ -88,6 +88,66 @@ function BadgeImage({ b, height = 260 }: { b: BadgeView; height?: number }) {
   );
 }
 
+/** Wallet NFTs section: ONLY the badges this wallet has actually minted
+ * (owned), with their artwork — locked/unclaimed badges never show here.
+ * Demo mode reads the labeled local simulator; on-chain mode reads
+ * LuminaBadges via fetchBadges and filters on `owned`. */
+export function OwnedNfts() {
+  const app = useApp(); const { t, rtl } = app;
+  const [chain, setChain] = useState<BadgeView[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const onChain = !app.demoMode && badgesDeployed;
+  const load = useCallback(async () => {
+    if (!onChain) return;
+    setLoading(true);
+    try { setChain(await fetchBadges(app.address)); setErr(null); }
+    catch (e) { setErr(badgeErrorText(t, e instanceof Error ? e.message : String(e))); }
+    finally { setLoading(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onChain, app.address]);
+  useEffect(() => { void load(); }, [load, app.activity.length]);
+
+  const demo = app.demo;
+  const owned: BadgeView[] = (app.demoMode && demo
+    ? demo.badges.list.map((b) => demoBadgeView(
+      b, demo.badges.owned.includes(b.id), demoBadgeEligible(demo, b, app.address)))
+    : (chain ?? [])).filter((b) => b.owned);
+  return (
+    <>
+      <Row><Title>{t.walletNftsTitle}</Title>
+        {onChain && <GhostButton label={t.refresh} onPress={() => void load()} />}</Row>
+      <Sub>{t.badgeWalletNote}{app.demoMode ? ` (${t.simulated})` : ''}</Sub>
+      {app.demoMode && <Sub>✦ {t.badgeDemoNote}</Sub>}
+      {!app.demoMode && !badgesDeployed && <Sub>{t.badgeNotDeployed}</Sub>}
+      {loading && <ActivityIndicator color={colors.gold} />}
+      <ErrorText text={err} />
+      {!loading && owned.length === 0 && (app.demoMode || badgesDeployed) && (
+        <Sub>{t.walletNftsEmpty}</Sub>
+      )}
+      {owned.length > 0 && (
+        <View style={{
+          flexDirection: rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 10,
+        }}>
+          {owned.map((b) => (
+            <View key={b.id} style={{ width: '47%', flexGrow: 1, gap: 6 }}>
+              <BadgeImage b={b} height={150} />
+              <Text style={{
+                color: colors.text, fontWeight: '900', fontSize: 14,
+                textAlign: rtl ? 'right' : 'left',
+              }} numberOfLines={2}>{b.name}</Text>
+              <Text style={{
+                color: colors.gold, fontWeight: '800', fontSize: 12,
+                textAlign: rtl ? 'right' : 'left',
+              }}>{t.badgeOwned} · {t.badgeSoulbound}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+    </>
+  );
+}
+
 /** Badges gallery (Rewards section; drawer deep-links here). Demo mode reads
  * the labeled local simulator; on-chain mode reads LuminaBadges via viem. */
 export function BadgesGallery({ stats }: { stats: BadgeStats }) {

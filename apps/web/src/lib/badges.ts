@@ -60,9 +60,12 @@ const read = <T>(functionName: string, args: unknown[] = []): Promise<T> =>
 
 async function write(functionName: string, args: unknown[], value?: bigint): Promise<Hash> {
   if (CONTRACTS.badges === ZERO) throw new Error('BADGES_NOT_DEPLOYED');
-  const account = await requireTradingWallet();
+  await requireTradingWallet();
+  // Omit `account`: passing the address string makes viem use
+  // eth_sendTransaction (node-managed) instead of local signing +
+  // eth_sendRawTransaction; the client already carries the local account.
   return getWalletClient().writeContract({
-    account, address: CONTRACTS.badges, abi: badgesAbi as never, functionName, args, value,
+    address: CONTRACTS.badges, abi: badgesAbi as never, functionName, args, value,
   } as never);
 }
 

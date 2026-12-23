@@ -8,9 +8,10 @@ import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, SepoliaFaucetButtons, Sub, TestnetBadge, Title, TokenBadge, TokenPicker, localizeError, s } from '../components/ui';
 import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, type TokenSymbol } from '../config/tokens';
-import { fmt, fmtCompact, parseAmount, shortAddr } from '../utils/format';
+import { fmt, parseAmount, shortAddr } from '../utils/format';
 import { FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH } from '../chain/demo';
-import { estimateFaucetFeeWei, faucetStatus, fetchFaucetTokens } from '../chain/client';
+import { estimateFaucetFeeWei, faucetStatus, fetchFaucetTokens, publicClient } from '../chain/client';
+import { OwnedNfts } from '../components/Badges';
 import { demoValueTusdc, demoTotalStaked } from '../chain/demo';
 import { colors } from '../theme';
 
@@ -51,16 +52,45 @@ export default function Wallet() {
     else if (app.address) faucetStatus(app.address).then((st) => {
       if (st && st.lastClaimSec > 0n) setFaucetReadyAt(Number(st.lastClaimSec + st.cooldownSec) * 1000);
     }).catch(() => undefined);
-  }, [app.demoMode, app.demo, app.address]);
+  }, [app.demoMode, app.demo, app.address, app.activity.length]);
   const [nowTick, setNowTick] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+  // Real native Sepolia ETH balance, fetched directly (not only via the
+  // shared balances map, which starts at zero and can lag/fail). null =
+  // unknown (still loading or RPC error): unknown must NEVER disable the
+  // faucet as if the balance were zero. Disable only on a confirmed zero
+  // (direct read = 0 AND shared map = 0) or on cooldown.
+  const [ethWei, setEthWei] = useState<bigint | null>(null);
+  useEffect(() => {
+    if (app.demoMode) { setEthWei(app.balances.ETH ?? 0n); return undefined; }
+    if (!app.address || app.guest) { setEthWei(null); return undefined; }
+    let cancelled = false;
+    publicClient(11155111).getBalance({ address: app.address })
+      .then((v) => { if (!cancelled) setEthWei(v); })
+      .catch(() => { if (!cancelled) setEthWei(null); });
+    return () => { cancelled = true; };
+  }, [app.demoMode, app.address, app.guest, app.balances.ETH, app.activity.length]);
+  const ethDisplay: bigint | null = ethWei !== null && ethWei > 0n
+    ? ethWei
+    : (app.balances.ETH ?? 0n) > 0n ? app.balances.ETH!
+      : ethWei; // confirmed 0, or null when still unknown
+  const ethConfirmedZero = ethWei === 0n && (app.balances.ETH ?? 0n) === 0n;
   const faucetWait = faucetReadyAt > nowTick;
   const faucetLeftMs = Math.max(0, faucetReadyAt - nowTick);
   const faucetLeftText = `${String(Math.floor(faucetLeftMs / 3600000)).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 60000) % 60).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 1000) % 60).padStart(2, '0')}`;
   const confirmFaucet = async () => {
+    // Fresh balance check at tap time: only a confirmed zero blocks here.
+    if (!app.demoMode && app.address && !app.guest) {
+      const fresh = await publicClient(11155111).getBalance({ address: app.address })
+        .catch(() => null);
+      if (fresh !== null) {
+        setEthWei(fresh);
+        if (fresh === 0n) { setErr(t.needSepoliaEth); return; }
+      }
+    }
     let feeText = `~${FAUCET_EST_FEE_ETH} Sepolia ETH`;
     if (!app.demoMode && app.address) {
       const wei = await estimateFaucetFeeWei(app.address).catch(() => null);
@@ -77,9 +107,10 @@ export default function Wallet() {
   return (
     <Screen>
       <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
-        <Title>♛ {t.wallet}</Title>
+        <Title>{t.wallet}</Title>
         <TestnetBadge compact /><DemoBanner /><MainnetBanner /><ErrorText text={err ?? app.error} />
         <Card>
+          <Title>{t.receive}</Title>
           <Row><Text style={s.label}>{t.address}</Text><Text style={s.value}>{app.guest ? t.guest : shortAddr(app.address)}</Text></Row>
           {app.address && !app.guest && (
             <View style={{ alignItems: 'center', gap: 8 }}>
@@ -95,12 +126,17 @@ export default function Wallet() {
         <Card>
           <Title>{t.balance}{app.demoMode ? ` (${t.simulated})` : ''}</Title>
           {app.tokens.map((tok) => (
-            <Row key={tok.symbol}><TokenBadge symbol={tok.symbol} /><Text style={s.value}>{fmtCompact(app.balances[tok.symbol] ?? 0n, tok.decimals)} {tok.symbol}</Text></Row>
+            <Row key={tok.symbol}>
+              <View style={{ gap: 2 }}>
+                <TokenBadge symbol={tok.symbol} />
+                <Text style={s.label}>{tok.name}</Text>
+              </View>
+              <Text style={s.value}>{fmt(app.balances[tok.symbol] ?? 0n, tok.decimals, 6)} {tok.symbol}</Text>
+            </Row>
           ))}
         </Card>
         <Card>
-          <Title>⬟ {t.badgesTitle}</Title>
-          <Sub>{t.badgeWalletNote}</Sub>
+          <OwnedNfts />
           <GoldButton label={t.badgeGoGallery} onPress={() => {
             (navigation.navigate as (n: string, p?: object) => void)(
               'Rewards', { section: 'badges', nonce: Date.now() });
@@ -139,10 +175,14 @@ export default function Wallet() {
             <Row key={f.symbol}><TokenBadge symbol={f.symbol} /><Text style={s.value}>+{f.amount} {f.symbol}</Text></Row>
           ))}
           <Sub>{t.faucetEvery24} · {t.faucetEstFee}: ~{FAUCET_EST_FEE_ETH} Sepolia ETH{app.demoMode ? ` (${t.simulated})` : ''}</Sub>
+          <Row><TokenBadge symbol="ETH" />
+            <Text style={s.value}>{t.balance}: {ethDisplay !== null
+              ? `${fmt(ethDisplay, 18, 6)} Sepolia ETH`
+              : (app.address && !app.guest ? t.loading : '0 Sepolia ETH')}</Text></Row>
           {faucetWait && <Sub>⏳ {t.faucetWait} {faucetLeftText}</Sub>}
-          {(app.balances.ETH ?? 0n) === 0n && <Sub>⚠️ {t.needSepoliaEth}</Sub>}
+          {ethConfirmedZero && <Sub>⚠️ {t.needSepoliaEth}</Sub>}
           <SepoliaFaucetButtons />
-          <GoldButton busy={busy} disabled={locked || faucetWait || (app.balances.ETH ?? 0n) === 0n}
+          <GoldButton busy={busy} disabled={locked || faucetWait || ethConfirmedZero || !app.address || app.guest}
             label={faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
             onPress={() => void confirmFaucet()} />
         </Card>

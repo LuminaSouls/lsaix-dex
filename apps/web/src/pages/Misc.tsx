@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { PROMO_IMAGE } from '../assets/images';
+import { FIRST_DAY_BADGE_IMAGE_LOCAL, PROMO_IMAGE } from '../assets/images';
 import { OfficialLinksList } from '../components/OfficialLinks';
 import {
-  ALL_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, SEPOLIA_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
+  ALL_TOKENS, BUILTIN_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, SEPOLIA_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
+  badgesDeployed,
   OWNER_ADDRESS, SUPPORT_EMAIL, ZERO, type ContractKey,
 } from '../config';
-import type { Address } from 'viem';
+import { formatUnits, type Address } from 'viem';
 import {
   boundedInt, downloadText, generatePromoCode, isAddressLike, isTxHash,
 } from '../lib/security';
@@ -21,13 +22,15 @@ import { useEffect, useRef } from 'react';
 import { LANGS } from '../i18n';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { DemoBadge, Empty, Stat, TestnetBadge, TokenIcon } from '../components/ui';
+import { DemoBadge, Empty, NavIcon, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import {
   FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH, demoAwardManual, demoCreateCode, demoDeactivateCode,
   demoFaucet, demoReviewSocial, demoValueTusdc,
 } from '../lib/demo';
-import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, shortAddr, timeAgo } from '../lib/format';
-import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, setFeeBpsOnchain } from '../lib/onchain';
+import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, parseAmount, shortAddr, timeAgo } from '../lib/format';
+import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, sendOnchain, setFeeBpsOnchain } from '../lib/onchain';
+import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
+import { qrMatrix } from '../lib/qr';
 import { ReferralAdmin } from '../components/Referral';
 import { loadSettings, saveSettings } from '../lib/settings';
 import { Hero } from './HomeTrade';
@@ -38,9 +41,16 @@ export function WalletPage() {
   const { t, demo, setDemo, deployed, address, chainId, connect, disconnect, connecting, toast, errText, addTx, lang, resetDemo, refreshOnchain, onchainBalances, go } = app;
   const tx = useTxConfirm();
   const [busy, setBusy] = useState(false);
-  const bal = (sym: string) => deployed && onchainBalances?.[sym] !== undefined
-    ? onchainBalances[sym]! : BigInt(demo.balances[sym] ?? '0');
-  const rows = ALL_TOKENS.map((tok) => {
+  const ar = lang === 'ar';
+  // Refresh real balances every time the wallet page opens (and when the
+  // account changes); until they land, balances are "loading", never demo.
+  useEffect(() => { void refreshOnchain(); }, [refreshOnchain]);
+  const balancesLoaded = !deployed || onchainBalances !== null;
+  const bal = (sym: string): bigint => deployed
+    ? (onchainBalances?.[sym] ?? 0n) : BigInt(demo.balances[sym] ?? '0');
+  // Live: only real Sepolia tokens. Demo launch tokens exist in demo only.
+  const tokenList = deployed ? BUILTIN_TOKENS : ALL_TOKENS;
+  const rows = tokenList.map((tok) => {
     const b = bal(tok.symbol);
     const val = Number(demoValueTusdc(demo, tok.symbol, b)) / 1e6;
     const price = b > 0n ? val / (Number(b) / 10 ** tok.decimals) : Number(demoValueTusdc(demo, tok.symbol, 10n ** BigInt(tok.decimals))) / 1e6;
@@ -48,6 +58,76 @@ export function WalletPage() {
   }).sort((x, y) => y.val - x.val);
   const total = rows.reduce((a, r) => a + r.val, 0);
   const cooldownLeft = FAUCET_COOLDOWN_MS - (Date.now() - demo.lastFaucetAt);
+  // Faucet gating uses ONLY the confirmed real Sepolia ETH balance: never
+  // the demo ledger, and never while balances are still loading.
+  const realEth = deployed ? onchainBalances?.ETH : undefined;
+  const ethConfirmedZero = deployed && !!address && onchainBalances !== null
+    && (onchainBalances.ETH ?? 0n) === 0n;
+  /* ---- send ---- */
+  const [sendSym, setSendSym] = useState('SOUL');
+  const [sendTo, setSendTo] = useState('');
+  const [sendAmt, setSendAmt] = useState('');
+  const sendTok = tokenList.find((x) => x.symbol === sendSym) ?? tokenList[0]!;
+  const sendBalance = bal(sendTok.symbol);
+  const sendRaw = parseAmount(sendAmt, sendTok.symbol);
+  const sendToTrim = sendTo.trim();
+  const sendSelf = !!address && sendToTrim.toLowerCase() === address.toLowerCase();
+  // Sending the full ETH balance can never cover gas on top.
+  const sendEthAll = deployed && sendTok.symbol === 'ETH' && sendRaw >= sendBalance && sendRaw > 0n;
+  const sendValid = isAddressLike(sendToTrim) && !sendSelf && sendRaw > 0n
+    && sendRaw <= sendBalance && !sendEthAll && balancesLoaded && !busy;
+  const doSend = () => {
+    if (!sendValid) return;
+    const sym = sendTok.symbol; const to = sendToTrim as Address; const amount = sendRaw;
+    tx.confirm({
+      title: ar ? `إرسال ${sym}` : `Send ${sym}`,
+      to,
+      rows: [
+        [ar ? 'العملة' : 'Token', sym],
+        [ar ? 'المبلغ' : 'Amount', `${fmtRaw(amount, sym, 6)} ${sym}`],
+        [ar ? 'إلى' : 'To', shortAddr(to)],
+      ],
+      platformFeeSoul: null,
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      total: `${fmtRaw(amount, sym, 6)} ${sym}`,
+      action: async () => {
+        setBusy(true);
+        try {
+          if (deployed) {
+            if (!address) { await connect(); return; }
+            const h = await sendOnchain(sym, to, amount);
+            addTx(`${ar ? 'إرسال' : 'Send'} ${fmtRaw(amount, sym, 6)} ${sym} → ${shortAddr(to)}`, h);
+            toast(t('txSent'), 'ok'); setSendAmt(''); void refreshOnchain();
+            return h;
+          }
+          setDemo({ ...demo, balances: { ...demo.balances,
+            [sym]: (BigInt(demo.balances[sym] ?? '0') - amount).toString() } });
+          addTx(`${ar ? 'إرسال' : 'Send'} ${fmtRaw(amount, sym, 6)} ${sym} → ${shortAddr(to)} (${t('demoBadge')})`);
+          toast(t('success'), 'ok'); setSendAmt('');
+        } finally { setBusy(false); }
+      },
+    });
+  };
+  /* ---- owned badge NFTs ---- */
+  const [ownedBadges, setOwnedBadges] = useState<BadgeView[] | null>(null);
+  const [nftErr, setNftErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (!deployed) {
+      setOwnedBadges(demo.badges.list
+        .filter((b) => demo.badges.owned.includes(b.id))
+        .map((b) => demoBadgeView(b, true, false)));
+      setNftErr(null);
+      return undefined;
+    }
+    if (!badgesDeployed || !address) { setOwnedBadges(null); return undefined; }
+    setOwnedBadges(null);
+    fetchBadges(address)
+      .then((all) => { if (live) { setOwnedBadges(all.filter((b) => b.owned)); setNftErr(null); } })
+      .catch((e) => { if (live) { setOwnedBadges([]); setNftErr(errText(e)); } });
+    return () => { live = false; };
+  }, [deployed, address, demo.badges, errText]);
+  const qr = address ? qrMatrix(address) : null;
   const claim = () => {
     tx.confirm({
       title: t('claimFaucet'),
@@ -76,7 +156,7 @@ export function WalletPage() {
       </div>
       {tx.element}
       <div className="grid cols-3 stats" style={{ marginBottom: 16 }}>
-        <Stat k={t('totalValue')} v={fmtUsdCompact(total)} />
+        <Stat k={t('totalValue')} v={balancesLoaded ? fmtUsdCompact(total) : '…'} />
         <Stat k={t('myPoints')} v={fmtNum(demo.rewards.points, 0)} />
         <Stat k={t('network')} v={chainId === 1 ? 'Mainnet 🔒' : 'Sepolia'} />
       </div>
@@ -84,15 +164,19 @@ export function WalletPage() {
         <div className="card" id="sec-portfolio">
           <h2>{t('portfolio')}</h2>
           <div className="table-wrap"><table className="tbl">
-            <thead><tr><th>{t('asset')}</th><th>{t('balance')}</th><th>{t('price')}</th><th>{t('value')}</th></tr></thead>
+            <thead><tr><th>{t('asset')}</th><th>{t('balance')}</th><th>{t('price')}</th><th>{t('value')}</th><th aria-label={ar ? 'إرسال' : 'Send'} /></tr></thead>
             <tbody>
               {rows.map(({ tok, b, val, price }) => (
                 <tr key={tok.symbol}>
                   <td><span className="row"><TokenIcon sym={tok.symbol} size={26} /><b>{tok.symbol}</b>
                     <span className="muted small hide-phone">{tok.name}</span></span></td>
-                  <td className="num">{fmtRaw(b, tok.symbol, 6)}</td>
+                  <td className="num">{balancesLoaded ? fmtRaw(b, tok.symbol, 6) : '…'}</td>
                   <td className="num">{fmtUsdCompact(price)}</td>
-                  <td className="num">{fmtUsdCompact(val)}</td>
+                  <td className="num">{balancesLoaded ? fmtUsdCompact(val) : '…'}</td>
+                  <td><button className="btn sm" disabled={!balancesLoaded || b === 0n}
+                    onClick={() => { setSendSym(tok.symbol);
+                      document.getElementById('sec-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
+                    {ar ? 'إرسال' : 'Send'}</button></td>
                 </tr>
               ))}
             </tbody></table></div>
@@ -134,8 +218,90 @@ export function WalletPage() {
               </>
             )}
           </div>
+          <div className="card" id="sec-send">
+            <h3><span className="row" style={{ gap: 8 }}>
+              <NavIcon name="send" size={20} />{ar ? 'إرسال' : 'Send'}</span></h3>
+            <label className="field"><span>{ar ? 'العملة' : 'Token'}</span>
+              <span className="row">
+                <TokenIcon sym={sendTok.symbol} size={30} />
+                <select className="input grow" value={sendTok.symbol} aria-label={ar ? 'العملة' : 'Token'}
+                  onChange={(e) => setSendSym(e.target.value)}>
+                  {tokenList.map((tok) => (
+                    <option key={tok.symbol} value={tok.symbol}>
+                      {tok.symbol} — {balancesLoaded ? fmtRaw(bal(tok.symbol), tok.symbol, 6) : '…'}
+                    </option>
+                  ))}
+                </select>
+              </span></label>
+            <label className="field"><span>{ar ? 'عنوان المستلم (Sepolia)' : 'Recipient address (Sepolia)'}</span>
+              <input className="input mono" dir="ltr" maxLength={42} placeholder="0x…"
+                value={sendTo} onChange={(e) => setSendTo(e.target.value)} /></label>
+            {sendToTrim !== '' && !isAddressLike(sendToTrim) && (
+              <p className="small danger">{ar ? 'العنوان غير صالح — لازم 0x وبعده 40 حرفًا سداسيًا.' : 'Invalid address — must be 0x followed by 40 hex characters.'}</p>)}
+            {sendSelf && <p className="small danger">{ar ? 'ده عنوان محفظتك نفسه.' : 'That is your own wallet address.'}</p>}
+            <label className="field"><span>{ar ? 'المبلغ' : 'Amount'} · {ar ? 'المتاح' : 'Available'}:{' '}
+              <b className="num">{balancesLoaded ? `${fmtRaw(sendBalance, sendTok.symbol, 6)} ${sendTok.symbol}` : '…'}</b></span>
+              <span className="row">
+                <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
+                  value={sendAmt} onChange={(e) => setSendAmt(e.target.value)} />
+                <button className="btn sm" disabled={!balancesLoaded || sendBalance === 0n} onClick={() => {
+                  const maxRaw = deployed && sendTok.symbol === 'ETH'
+                    ? (sendBalance > 500000000000000n ? sendBalance - 500000000000000n : 0n)
+                    : sendBalance;
+                  setSendAmt(formatUnits(maxRaw, sendTok.decimals));
+                }}>MAX</button>
+              </span></label>
+            {sendRaw > sendBalance && balancesLoaded && (
+              <p className="small danger">{ar ? 'المبلغ أكبر من رصيدك.' : 'Amount exceeds your balance.'}</p>)}
+            {sendEthAll && sendRaw <= sendBalance && (
+              <p className="small danger">{ar ? 'سيب شوية ETH لرسوم الشبكة — ما ينفعش تبعت الرصيد كله.' : 'Keep some ETH for the network fee — you cannot send the full balance.'}</p>)}
+            {deployed && !address ? (
+              <button className="btn primary big block" onClick={() => go('settings')}>
+                G&nbsp;{t('googleSignIn')}</button>
+            ) : (
+              <button className="btn primary big block" disabled={!sendValid} onClick={doSend}>
+                {ar ? `إرسال ${sendTok.symbol}` : `Send ${sendTok.symbol}`}</button>
+            )}
+            <p className="xs muted">{ar
+              ? 'الإرسال على Sepolia Testnet فقط، والعملات تجريبية بلا قيمة حقيقية. راجع العنوان كويس — المعاملة ما بتتلغيش.'
+              : 'Sepolia testnet only; tokens have no real value. Double-check the address — transfers cannot be undone.'}</p>
+          </div>
+          <div className="card" id="sec-receive">
+            <h3><span className="row" style={{ gap: 8 }}>
+              <NavIcon name="receive" size={20} />{ar ? 'استلام' : 'Receive'}</span></h3>
+            {address ? (
+              <>
+                {qr && (
+                  <div style={{ display: 'grid', placeItems: 'center', margin: '4px 0 10px' }}>
+                    <svg width={184} height={184} viewBox="-4 -4 37 37" role="img"
+                      aria-label={ar ? 'رمز QR لعنوان محفظتك' : 'QR code of your wallet address'}
+                      style={{ background: '#fff', borderRadius: 12, padding: 0 }}>
+                      <rect x={-4} y={-4} width={37} height={37} fill="#fff" />
+                      <path fill="#111" d={qr.flatMap((row, y) => row.map((dark, x) =>
+                        dark ? `M${x} ${y}h1v1h-1z` : '')).join('')} />
+                    </svg>
+                  </div>
+                )}
+                <p className="mono small" dir="ltr" style={{ overflowWrap: 'anywhere', textAlign: 'center' }}>{address}</p>
+                <button className="btn primary block" onClick={() => {
+                  void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok');
+                }}>{t('copyAddress')}</button>
+                <p className="xs muted">{ar
+                  ? 'شارك العنوان ده لاستلام عملات Sepolia التجريبية فقط. ما تبعتش أموالًا حقيقية على الشبكة الرئيسية لهذا العنوان من هنا.'
+                  : 'Share this address to receive Sepolia test tokens only. Do not send real mainnet funds to it from here.'}</p>
+              </>
+            ) : (
+              <>
+                <p className="small muted">{ar
+                  ? 'سجّل الدخول بجوجل عشان محفظتك التلقائية تتفتح ويظهر عنوانك ورمز QR.'
+                  : 'Sign in with Google so your automatic wallet opens and your address + QR appear.'}</p>
+                <button className="btn primary big block" onClick={() => go('settings')}>
+                  G&nbsp;{t('googleSignIn')}</button>
+              </>
+            )}
+          </div>
           <div className="card" id="sec-faucet">
-            <h3>🚰 {t('faucet')}</h3>
+            <h3><span className="row" style={{ gap: 8 }}><NavIcon name="faucet" size={20} />{t('faucet')}</span></h3>
             <p className="small muted">{t('faucetNote')} · {t('faucetEvery24')} · {t('faucetEstFee')}: ~{FAUCET_EST_FEE_ETH} Sepolia ETH</p>
             <div className="list">
               {FAUCET_AMOUNTS.map((f) => (
@@ -146,21 +312,75 @@ export function WalletPage() {
                 </div>
               ))}
             </div>
-            {bal('ETH') === 0n && <p className="small">⚠️ {t('needSepoliaEth')}</p>}
+            {deployed && (
+              <div className="kv"><span className="k">{ar ? 'رصيد Sepolia ETH الحقيقي' : 'Real Sepolia ETH balance'}</span>
+                <span className="v num">{!address ? '—'
+                  : realEth === undefined ? t('loading')
+                    : `${fmtRaw(realEth, 'ETH', 6)} ETH`}</span></div>
+            )}
+            {deployed && address && realEth === undefined && (
+              <p className="small muted">{ar ? 'بنحدّث رصيدك الحقيقي من الشبكة…' : 'Refreshing your real balance from the network…'}</p>)}
+            {ethConfirmedZero && (
+              <p className="small">⚠️ {ar
+                ? 'رصيد Sepolia ETH الحقيقي المؤكد صفر، فزر المطالبة معطّل لحد ما تشحن ETH للرسوم من صنبور رسمي:'
+                : 'Your confirmed real Sepolia ETH balance is zero, so claiming is disabled until you top up ETH for gas from an official faucet:'}</p>)}
             <p className="small muted">⛽ {t('getSepoliaEth')}:</p>
             <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
               {SEPOLIA_FAUCETS.map((f) => (
                 <a key={f.url} className="btn sm" href={f.url} target="_blank" rel="noopener noreferrer">{f.name} ↗</a>
               ))}
             </div>
-            <button className="btn violet big block" disabled={busy || bal('ETH') === 0n || (!deployed && cooldownLeft > 0)} onClick={() => void claim()}>
+            <button className="btn violet big block" disabled={busy || ethConfirmedZero || (!deployed && cooldownLeft > 0)} onClick={() => void claim()}>
               {!deployed && cooldownLeft > 0
                 ? `${t('faucetCooldown')} (${Math.floor(cooldownLeft / 3600000)}h ${Math.floor(cooldownLeft / 60000) % 60}m)` : t('claimFaucet')}
             </button>
+            {deployed && address && (
+              <button className="btn ghost block" style={{ marginTop: 8 }}
+                onClick={() => void refreshOnchain()}>
+                {ar ? 'تحديث الأرصدة' : 'Refresh balances'}</button>
+            )}
           </div>
-          <div className="card">
-            <h3>⬟ {t('badgesTitle')}</h3>
+          <div className="card" id="sec-nfts">
+            <h3><span className="row" style={{ gap: 8 }}>
+              <NavIcon name="nft" size={20} />{ar ? 'NFTs — شاراتي المسكوكة' : 'NFTs — my minted badges'}</span></h3>
             <p className="small muted">{t('badgeWalletNote')}</p>
+            {nftErr && <div className="notice danger">{nftErr}</div>}
+            {deployed && !address ? (
+              <p className="small muted">{ar
+                ? 'سجّل الدخول بجوجل عشان تشوف الشارات المسكوكة في محفظتك.'
+                : 'Sign in with Google to see the badges minted in your wallet.'}</p>
+            ) : ownedBadges === null ? (
+              <p className="small muted">{t('loading')}</p>
+            ) : ownedBadges.length === 0 ? (
+              <Empty text={ar
+                ? 'لسه ما سكّتش أي شارة NFT. كمّل إنجاز وسكّ أول شارة من معرض الشارات.'
+                : 'No badge NFTs minted yet. Complete an achievement and mint your first badge from the gallery.'} />
+            ) : (
+              <div style={{ display: 'grid', gap: 12,
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(140px, 100%), 1fr))' }}>
+                {ownedBadges.map((b) => {
+                  const local = b.id === 1 && (b.demo || b.imageURI.includes('first-day'));
+                  const uri = local ? FIRST_DAY_BADGE_IMAGE_LOCAL : safeBadgeImageUri(b.imageURI);
+                  return (
+                    <div key={b.id} className="card" style={{ padding: 10, borderColor: 'var(--gold)' }}>
+                      {uri ? (
+                        <img src={uri} alt={b.name} loading="lazy" referrerPolicy="no-referrer"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          style={{ width: '100%', aspectRatio: '1', objectFit: 'contain',
+                            borderRadius: 10, background: 'var(--bg-2)', display: 'block' }} />
+                      ) : (
+                        <div style={{ width: '100%', aspectRatio: '1', display: 'grid', placeItems: 'center',
+                          borderRadius: 10, background: 'var(--bg-2)', color: 'var(--gold)', fontSize: 40, fontWeight: 900 }}
+                          aria-hidden>⬟</div>
+                      )}
+                      <b className="small" style={{ display: 'block', marginTop: 8 }}>{b.name}</b>
+                      <span className="xs muted">#{b.id} · {t('badgeOwned')}{b.demo ? ` · ${t('demoBadge')}` : ''}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div style={{ height: 12 }} />
             <button className="btn primary block" onClick={() => go('rewards', 'badges')}>
               {t('badgeGoGallery')}
             </button>

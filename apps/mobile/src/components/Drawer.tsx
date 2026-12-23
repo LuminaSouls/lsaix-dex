@@ -5,7 +5,7 @@ import {
 import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
 import { shortAddr } from '../utils/format';
-import { LanguagePicker, TestnetBadge } from './ui';
+import { LanguagePicker, NavIcon, TestnetBadge, type NavIconName } from './ui';
 import type { InfoSection } from '../content/info';
 
 const logoImg = require('../../assets/logo.webp');
@@ -13,7 +13,7 @@ const logoImg = require('../../assets/logo.webp');
 export type DrawerNavigate = (name: string, params?: object) => void;
 
 interface DrawerItem {
-  key: string; icon: string; label: string; route: string;
+  key: string; icon: NavIconName; label: string; route: string;
   action: () => void; danger?: boolean;
 }
 
@@ -115,38 +115,38 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     go(key, 'More', { screen: 'Info', params: { section, nonce: Date.now() } });
 
   const main: DrawerItem[] = [
-    { key: 'home', icon: '⌂', label: t.home, route: 'Home', action: () => go('home', 'Home') },
-    { key: 'trade', icon: '⇅', label: t.trade, route: 'Trade', action: () => go('trade', 'Trade') },
-    { key: 'pools', icon: '◉', label: t.pools, route: 'Pools', action: () => go('pools', 'Pools') },
-    { key: 'stake', icon: '♛', label: t.stake, route: 'Stake', action: () => go('stake', 'Stake') },
-    { key: 'launch', icon: '↗', label: t.launch, route: 'Launch', action: () => go('launch', 'Launch') },
-    { key: 'rewards', icon: '★', label: t.rewards, route: 'Rewards', action: () => go('rewards', 'Rewards') },
-    { key: 'referral', icon: '🎁', label: app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', route: 'Referral', action: () => go('referral', 'More', { screen: 'Referral' }) },
-    { key: 'badges', icon: '⬟', label: t.badges, route: 'Rewards', action: () => tabSection('badges', 'Rewards', 'badges') },
-    { key: 'leaderboard', icon: '♜', label: t.leaderboard, route: 'Rewards', action: () => tabSection('leaderboard', 'Rewards', 'leaderboard') },
-    { key: 'checkin', icon: '✓', label: t.checkinTitle, route: 'Rewards', action: () => tabSection('checkin', 'Rewards', 'checkin') },
-    { key: 'promo', icon: '◆', label: t.promoTitle, route: 'Rewards', action: () => tabSection('promo', 'Rewards', 'promo') },
-    { key: 'wallet', icon: '⬢', label: t.wallet, route: 'Wallet', action: () => go('wallet', 'Wallet') },
-    { key: 'portfolio', icon: '◈', label: t.portfolio, route: 'Wallet', action: () => tabSection('portfolio', 'Wallet', 'portfolio') },
-    { key: 'history', icon: '↺', label: t.history, route: 'Wallet', action: () => tabSection('history', 'Wallet', 'history') },
-    { key: 'faucet', icon: '≋', label: t.faucet, route: 'Wallet', action: () => tabSection('faucet', 'Wallet', 'faucet') },
+    { key: 'home', icon: 'home', label: t.home, route: 'Home', action: () => go('home', 'Home') },
+    { key: 'trade', icon: 'swap', label: t.trade, route: 'Trade', action: () => go('trade', 'Trade') },
+    { key: 'pools', icon: 'pools', label: t.pools, route: 'Pools', action: () => go('pools', 'Pools') },
+    { key: 'stake', icon: 'stake', label: t.stake, route: 'Stake', action: () => go('stake', 'Stake') },
+    { key: 'launch', icon: 'launch', label: t.launch, route: 'Launch', action: () => go('launch', 'Launch') },
+    { key: 'rewards', icon: 'rewards', label: t.rewards, route: 'Rewards', action: () => go('rewards', 'Rewards') },
+    { key: 'referral', icon: 'referral', label: app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', route: 'Referral', action: () => go('referral', 'More', { screen: 'Referral' }) },
+    { key: 'badges', icon: 'badges', label: t.badges, route: 'Rewards', action: () => tabSection('badges', 'Rewards', 'badges') },
+    { key: 'leaderboard', icon: 'leaderboard', label: t.leaderboard, route: 'Rewards', action: () => tabSection('leaderboard', 'Rewards', 'leaderboard') },
+    { key: 'checkin', icon: 'checkin', label: t.checkinTitle, route: 'Rewards', action: () => tabSection('checkin', 'Rewards', 'checkin') },
+    { key: 'promo', icon: 'promo', label: t.promoTitle, route: 'Rewards', action: () => tabSection('promo', 'Rewards', 'promo') },
+    { key: 'wallet', icon: 'wallet', label: t.wallet, route: 'Wallet', action: () => go('wallet', 'Wallet') },
+    { key: 'portfolio', icon: 'portfolio', label: t.portfolio, route: 'Wallet', action: () => tabSection('portfolio', 'Wallet', 'portfolio') },
+    { key: 'history', icon: 'history', label: t.history, route: 'Wallet', action: () => tabSection('history', 'Wallet', 'history') },
+    { key: 'faucet', icon: 'faucet', label: t.faucet, route: 'Wallet', action: () => tabSection('faucet', 'Wallet', 'faucet') },
   ];
   const infoItems: DrawerItem[] = [
-    { key: 'nftmint', icon: '♛', label: app.lang === 'ar' ? 'سك الـNFT' : 'NFT Mint', route: 'NftMint', action: () => go('nftmint', 'More', { screen: 'NftMint' }) },
-    { key: 'about', icon: '✦', label: t.aboutUs, route: 'About', action: () => go('about', 'More', { screen: 'About' }) },
-    { key: 'howto', icon: '◎', label: t.howToUse, route: 'Info', action: () => info('howto', 'howto') },
-    { key: 'links', icon: '⬡', label: t.projectLinks, route: 'Info', action: () => info('links', 'links') },
-    { key: 'transparency', icon: '◐', label: t.transparencyFees, route: 'Info', action: () => info('transparency', 'transparency') },
-    { key: 'security', icon: '⛨', label: t.securityAudit, route: 'Info', action: () => info('security', 'security') },
+    { key: 'nftmint', icon: 'nftmint', label: app.lang === 'ar' ? 'سك الـNFT' : 'NFT Mint', route: 'NftMint', action: () => go('nftmint', 'More', { screen: 'NftMint' }) },
+    { key: 'about', icon: 'about', label: t.aboutUs, route: 'About', action: () => go('about', 'More', { screen: 'About' }) },
+    { key: 'howto', icon: 'howto', label: t.howToUse, route: 'Info', action: () => info('howto', 'howto') },
+    { key: 'links', icon: 'links', label: t.projectLinks, route: 'Info', action: () => info('links', 'links') },
+    { key: 'transparency', icon: 'transparency', label: t.transparencyFees, route: 'Info', action: () => info('transparency', 'transparency') },
+    { key: 'security', icon: 'security', label: t.securityAudit, route: 'Info', action: () => info('security', 'security') },
   ];
   const account: DrawerItem[] = [
-    { key: 'settings', icon: '⚙', label: t.settings, route: 'Settings', action: () => go('settings', 'More', { screen: 'Settings' }) },
+    { key: 'settings', icon: 'settings', label: t.settings, route: 'Settings', action: () => go('settings', 'More', { screen: 'Settings' }) },
     ...(app.adminUnlocked
-      ? [{ key: 'admin', icon: '⚑', label: t.adminTitle, route: 'Admin', action: () => go('admin', 'More', { screen: 'Admin' }) }]
+      ? [{ key: 'admin', icon: 'admin', label: t.adminTitle, route: 'Admin', action: () => go('admin', 'More', { screen: 'Admin' }) } as DrawerItem]
       : []),
-    { key: 'help', icon: '✉', label: t.helpSupport, route: 'Info', action: () => info('help', 'help') },
+    { key: 'help', icon: 'help', label: t.helpSupport, route: 'Info', action: () => info('help', 'help') },
     {
-      key: 'signout', icon: '⏻', label: t.signOutLock, route: '', danger: true,
+      key: 'signout', icon: 'signout', label: t.signOutLock, route: '', danger: true,
       action: () => close(() => { void app.signOut().catch(() => undefined); }),
     },
   ];
@@ -237,10 +237,10 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
                       borderColor: active ? colors.goldDark : 'transparent', borderWidth: 1,
                       opacity: pressed ? 0.75 : 1,
                     })}>
-                    <Text style={{
-                      color: item.danger ? colors.danger : colors.gold,
-                      fontSize: 19, width: 26, textAlign: 'center', fontWeight: '800',
-                    }}>{item.icon}</Text>
+                    <View style={{ width: 26, alignItems: 'center', justifyContent: 'center' }}>
+                      <NavIcon name={item.icon} size={22}
+                        color={item.danger ? colors.danger : colors.gold} />
+                    </View>
                     <Text style={{
                       flex: 1, fontSize: 15, fontWeight: active ? '800' : '600',
                       color: item.danger ? colors.danger : active ? colors.gold : colors.text,

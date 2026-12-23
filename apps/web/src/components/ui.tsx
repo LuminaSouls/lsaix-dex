@@ -63,8 +63,14 @@ export const TokenIcon = React.memo(function TokenIcon({ sym, size = 30 }: { sym
     );
   }
 });
-export type NavIconName = 'swap' | 'pools' | 'stake' | 'launch' | 'rewards';
-/** Professional bottom-nav SVG icons, one consistent stroke style. */
+export type NavIconName =
+  | 'swap' | 'pools' | 'stake' | 'launch' | 'rewards'
+  | 'home' | 'referral' | 'badges' | 'leaderboard' | 'checkin' | 'promo'
+  | 'wallet' | 'portfolio' | 'history' | 'faucet'
+  | 'nft' | 'about' | 'howto' | 'links' | 'transparency' | 'security'
+  | 'settings' | 'admin' | 'help' | 'signout' | 'send' | 'receive';
+/** Professional SVG icons (bottom nav + drawer share these exact glyphs),
+ *  one consistent stroke style. */
 export const NavIcon = ({ name, size = 23 }: { name: NavIconName; size?: number }) => {
   const p = { stroke: 'currentColor', strokeWidth: 1.9, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
   return (
@@ -94,6 +100,108 @@ export const NavIcon = ({ name, size = 23 }: { name: NavIconName; size?: number 
       {name === 'rewards' && (
         <path d="M12 3.4l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.7l-5.2 2.7 1-5.8L3.6 9.5l5.8-.8z" {...p} />
       )}
+      {name === 'home' && <>
+        <path d="M4 11.2 12 4l8 7.2" {...p} />
+        <path d="M6.2 9.6V20h11.6V9.6" {...p} />
+        <path d="M10 20v-5.2h4V20" {...p} />
+      </>}
+      {name === 'referral' && <>
+        <rect x="4" y="10" width="16" height="4" rx="1" {...p} />
+        <path d="M5.8 14v6h12.4v-6M12 10v10" {...p} />
+        <path d="M12 10c-4.8 0-5.4-5.4-2.6-5.4C11.6 4.6 12 8 12 10zm0 0c4.8 0 5.4-5.4 2.6-5.4C12.4 4.6 12 8 12 10z" {...p} />
+      </>}
+      {name === 'badges' && <>
+        <path d="M12 3.4 19.4 7.6v8.8L12 20.6l-7.4-4.2V7.6z" {...p} />
+        <path d="M12 8.2l1.2 2.4 2.6.4-1.9 1.8.5 2.6L12 13.9l-2.4 1.5.5-2.6-1.9-1.8 2.6-.4z" fill="currentColor" />
+      </>}
+      {name === 'leaderboard' && <>
+        <path d="M7.5 4h9v4.6a4.5 4.5 0 0 1-9 0z" {...p} />
+        <path d="M7.5 5.4H4.6a2.9 2.9 0 0 0 3.2 4.2M16.5 5.4h2.9a2.9 2.9 0 0 1-3.2 4.2" {...p} />
+        <path d="M12 13.1v3.4M8.4 20h7.2M10 16.5h4l.7 3.5H9.3z" {...p} />
+      </>}
+      {name === 'checkin' && <>
+        <rect x="4" y="5.6" width="16" height="14.4" rx="2.4" {...p} />
+        <path d="M4 10.2h16M8.2 3.6v4M15.8 3.6v4" {...p} />
+        <path d="m9 15.4 2.1 2.1 4-4.2" {...p} />
+      </>}
+      {name === 'promo' && <>
+        <path d="M4 8.6A2.6 2.6 0 0 1 6.6 6h10.8A2.6 2.6 0 0 1 20 8.6c0 1.7-1.2 2.4-1.2 3.4s1.2 1.7 1.2 3.4a2.6 2.6 0 0 1-2.6 2.6H6.6A2.6 2.6 0 0 1 4 15.4c0-1.7 1.2-2.4 1.2-3.4S4 10.3 4 8.6z" {...p} />
+        <path d="M13.5 7.5v1.6M13.5 11.2v1.6M13.5 14.9v1.6" {...p} />
+      </>}
+      {name === 'wallet' && <>
+        <path d="M4.6 7.2A2.6 2.6 0 0 1 7.2 4.6h9.6a2.6 2.6 0 0 1 2.6 2.6v1.6" {...p} />
+        <rect x="3.6" y="8.6" width="16.8" height="10.8" rx="2.6" {...p} />
+        <path d="M15.4 12.4h5v3.2h-5a1.6 1.6 0 0 1 0-3.2z" {...p} />
+        <circle cx="16.9" cy="14" r="0.9" fill="currentColor" />
+      </>}
+      {name === 'portfolio' && <>
+        <path d="M12 4.2a7.8 7.8 0 1 0 7.8 7.8H12z" {...p} />
+        <path d="M14.6 3.6A7.8 7.8 0 0 1 20.4 9.4h-5.8z" {...p} />
+      </>}
+      {name === 'history' && <>
+        <path d="M4.4 12a7.6 7.6 0 1 1 2.2 5.3" {...p} />
+        <path d="M4.2 20v-4.6h4.6" {...p} />
+        <path d="M12 8.2V12l2.8 1.8" {...p} />
+      </>}
+      {name === 'faucet' && <>
+        <path d="M5 20.4h14M7 20.4v-3.2" {...p} />
+        <path d="M7 17.2V9.6A2.6 2.6 0 0 1 9.6 7h5.2" {...p} />
+        <path d="M13.2 4.8h4.6M15.5 4.8V7" {...p} />
+        <path d="M13.2 7h4.6v3.4h-4.6z" {...p} />
+        <path d="M15.5 13.6c.9 1.1 1.4 1.9 1.4 2.7a1.4 1.4 0 1 1-2.8 0c0-.8.5-1.6 1.4-2.7z" {...p} />
+      </>}
+      {name === 'nft' && <>
+        <rect x="4" y="4" width="16" height="16" rx="2.6" {...p} />
+        <circle cx="9.2" cy="9.2" r="1.7" {...p} />
+        <path d="m4.8 17.4 4.7-4.7 3.4 3.4 2.8-2.8 3.5 3.5" {...p} />
+      </>}
+      {name === 'about' && <>
+        <circle cx="12" cy="12" r="8.4" {...p} />
+        <path d="M12 11v5.2" {...p} />
+        <circle cx="12" cy="7.9" r="1.1" fill="currentColor" />
+      </>}
+      {name === 'howto' && <>
+        <path d="M12 6.2C10.3 4.8 7.6 4.2 4.6 4.6v14c3-.4 5.7.2 7.4 1.6 1.7-1.4 4.4-2 7.4-1.6v-14c-3-.4-5.7.2-7.4 1.6z" {...p} />
+        <path d="M12 6.2v14" {...p} />
+      </>}
+      {name === 'links' && <>
+        <path d="M10.2 13.8a4.2 4.2 0 0 0 6 0l3-3a4.24 4.24 0 1 0-6-6l-1.5 1.5" {...p} />
+        <path d="M13.8 10.2a4.2 4.2 0 0 0-6 0l-3 3a4.24 4.24 0 1 0 6 6l1.5-1.5" {...p} />
+      </>}
+      {name === 'transparency' && <>
+        <path d="M12 4.4v15.2M7 19.6h10" {...p} />
+        <path d="M5.4 7.4h13.2" {...p} />
+        <path d="M5.4 7.4 2.9 12.8a3.4 3.4 0 0 0 5 0zM18.6 7.4l-2.5 5.4a3.4 3.4 0 0 0 5 0z" {...p} />
+        <circle cx="12" cy="4.4" r="1.1" fill="currentColor" />
+      </>}
+      {name === 'security' && <>
+        <path d="M12 3.6 19 6.2v5.6c0 4.4-2.9 7.3-7 8.8-4.1-1.5-7-4.4-7-8.8V6.2z" {...p} />
+        <path d="m9 11.8 2.1 2.1 4-4.2" {...p} />
+      </>}
+      {name === 'settings' && <>
+        <circle cx="12" cy="12" r="3.2" {...p} />
+        <path d="M12 3.4v3M12 17.6v3M3.4 12h3M17.6 12h3M5.9 5.9l2.1 2.1M16 16l2.1 2.1M18.1 5.9 16 8M8 16l-2.1 2.1" {...p} />
+      </>}
+      {name === 'admin' && <>
+        <path d="M6 21V4.2" {...p} />
+        <path d="M6 5c3.4-1.8 6.2 1.6 10.4 0v7.4c-4.2 1.6-7-1.8-10.4 0" {...p} />
+      </>}
+      {name === 'help' && <>
+        <rect x="3.8" y="6" width="16.4" height="12" rx="2.4" {...p} />
+        <path d="m4.6 7.4 7.4 5.6 7.4-5.6" {...p} />
+      </>}
+      {name === 'send' && <>
+        <path d="M12 15.5v-11M7.6 8.6 12 4.2l4.4 4.4" {...p} />
+        <path d="M4.6 15.8v2.8a1.8 1.8 0 0 0 1.8 1.8h11.2a1.8 1.8 0 0 0 1.8-1.8v-2.8" {...p} />
+      </>}
+      {name === 'receive' && <>
+        <path d="M12 4.5v11M7.6 11.4 12 15.8l4.4-4.4" {...p} />
+        <path d="M4.6 15.8v2.8a1.8 1.8 0 0 0 1.8 1.8h11.2a1.8 1.8 0 0 0 1.8-1.8v-2.8" {...p} />
+      </>}
+      {name === 'signout' && <>
+        <path d="M14.5 5.6h3.1A2.4 2.4 0 0 1 20 8v8a2.4 2.4 0 0 1-2.4 2.4h-3.1" {...p} />
+        <path d="M10.8 8.4 7.2 12l3.6 3.6M7.4 12h9.4" {...p} />
+      </>}
     </svg>
   );
 };

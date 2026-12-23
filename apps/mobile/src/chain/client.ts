@@ -26,11 +26,16 @@ export const publicClient = (chainId: ChainId) => {
 
 export async function fetchBalances(chainId: ChainId, address: Address): Promise<Record<string, bigint>> {
   const client = publicClient(chainId);
+  // Per-token resilience: one failing ERC20 read must not wipe every
+  // balance (incl. native Sepolia ETH) back to the initial zeros — that
+  // wrongly disabled the faucet for wallets that do hold ETH.
   const entries = await Promise.all(allTokens().map(async (t): Promise<[string, bigint]> => {
-    if (t.native) return [t.symbol, await client.getBalance({ address })];
-    if (t.address && t.address !== ZERO && chainId === 11155111) {
-      return [t.symbol, await client.readContract({ address: t.address, abi: erc20Abi, functionName: 'balanceOf', args: [address] })];
-    }
+    try {
+      if (t.native) return [t.symbol, await client.getBalance({ address })];
+      if (t.address && t.address !== ZERO && chainId === 11155111) {
+        return [t.symbol, await client.readContract({ address: t.address, abi: erc20Abi, functionName: 'balanceOf', args: [address] })];
+      }
+    } catch { /* keep 0 for this token only; the rest still load */ }
     return [t.symbol, 0n];
   }));
   return Object.fromEntries(entries);

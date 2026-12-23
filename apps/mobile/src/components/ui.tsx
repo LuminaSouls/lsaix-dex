@@ -162,8 +162,13 @@ export function TokenIcon({ symbol, size = 28 }: { symbol: TokenSymbol; size?: n
     );
   }
 }
-export type NavIconName = 'swap' | 'pools' | 'stake' | 'launch' | 'rewards';
-/** Professional bottom-nav SVG icons, one consistent stroke style. */
+export type NavIconName = 'swap' | 'pools' | 'stake' | 'launch' | 'rewards'
+  | 'home' | 'referral' | 'badges' | 'leaderboard' | 'checkin' | 'promo'
+  | 'wallet' | 'portfolio' | 'history' | 'faucet' | 'nftmint' | 'about'
+  | 'howto' | 'links' | 'transparency' | 'security' | 'settings' | 'admin'
+  | 'help' | 'signout';
+/** Professional SVG icons (bottom nav + drawer share these exact glyphs),
+ *  one consistent stroke style — no emoji/unicode symbols. */
 export function NavIcon({ name, color, size = 23 }: { name: NavIconName; color: string; size?: number }) {
   const p = { stroke: color, strokeWidth: 1.9, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   return (
@@ -193,6 +198,94 @@ export function NavIcon({ name, color, size = 23 }: { name: NavIconName; color: 
       {name === 'rewards' && (
         <Path d="M12 3.4l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.7l-5.2 2.7 1-5.8L3.6 9.5l5.8-.8z" {...p} />
       )}
+      {name === 'home' && <>
+        <Path d="M4 11l8-7 8 7" {...p} />
+        <Path d="M6.2 9.2V20h11.6V9.2" {...p} />
+        <Path d="M10 20v-5h4v5" {...p} />
+      </>}
+      {name === 'referral' && <>
+        <Rect x="4" y="10" width="16" height="3.6" rx="0.8" {...p} />
+        <Path d="M5.5 13.6V20h13v-6.4M12 10v10" {...p} />
+        <Path d="M12 10c-1.6-3.6-6.2-3.2-6.2-.6 0 2.1 3.4 1.7 6.2.6zM12 10c1.6-3.6 6.2-3.2 6.2-.6 0 2.1-3.4 1.7-6.2.6z" {...p} />
+      </>}
+      {name === 'badges' && <>
+        <Path d="M12 3l7.6 4.4v8.2L12 20l-7.6-4.4V7.4z" {...p} />
+        <Path d="M12 8.2l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.2-2.4 1.2.5-2.6-1.9-1.8 2.6-.4z" {...p} />
+      </>}
+      {name === 'leaderboard' && <>
+        <Path d="M7 4h10v5.2a5 5 0 0 1-10 0z" {...p} />
+        <Path d="M7 5.2H4.2a2.9 2.9 0 0 0 3 3.9M17 5.2h2.8a2.9 2.9 0 0 1-3 3.9" {...p} />
+        <Path d="M12 14.2V17M9.8 17h4.4l.6 3.2H9.2zM7.5 20.2h9" {...p} />
+      </>}
+      {name === 'checkin' && <>
+        <Rect x="4" y="5" width="16" height="15" rx="2" {...p} />
+        <Path d="M4 10h16M8 3v4M16 3v4M9 15.2l2 2 4-4.2" {...p} />
+      </>}
+      {name === 'promo' && <>
+        <Path d="M4 4h7.2L20 12.8 12.8 20 4 11.2z" {...p} />
+        <Circle cx="8.2" cy="8.2" r="1.6" {...p} />
+      </>}
+      {name === 'wallet' && <>
+        <Rect x="3.5" y="6" width="17" height="13" rx="2.5" {...p} />
+        <Path d="M14.5 12.4h6v3.8h-6a1.9 1.9 0 0 1 0-3.8z" {...p} />
+        <Circle cx="17.2" cy="14.3" r="0.9" fill={color} />
+      </>}
+      {name === 'portfolio' && <>
+        <Circle cx="12" cy="12" r="8.5" {...p} />
+        <Path d="M12 3.5V12h8.5M12 12l6 6" {...p} />
+      </>}
+      {name === 'history' && <>
+        <Path d="M4.6 8.2A8.5 8.5 0 1 1 3.6 13" {...p} />
+        <Path d="M3.4 3.8v4.4h4.4M12 8v4.2l3 2" {...p} />
+      </>}
+      {name === 'faucet' && <>
+        <Path d="M5 6.8h6M8 6.8V21M5 21h6" {...p} />
+        <Path d="M8 11h7a3 3 0 0 1 3 3v1.2" {...p} />
+        <Path d="M18 17.6c1.1 1.4 1.7 2.4 1.7 3.3a1.7 1.7 0 1 1-3.4 0c0-.9.6-1.9 1.7-3.3z" {...p} />
+      </>}
+      {name === 'nftmint' && <>
+        <Rect x="4" y="5" width="16" height="14" rx="2" {...p} />
+        <Circle cx="9" cy="10" r="1.6" {...p} />
+        <Path d="M4 17.2l5-5 3.4 3.4L15.8 12l4.2 4.2" {...p} />
+      </>}
+      {name === 'about' && <>
+        <Circle cx="12" cy="12" r="8.8" {...p} />
+        <Path d="M12 11v5" {...p} />
+        <Circle cx="12" cy="7.8" r="1" fill={color} />
+      </>}
+      {name === 'howto' && <>
+        <Path d="M12 6.2C10 4.7 7.5 4.2 4 4.2v13.6c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2V4.2c-3.5 0-6 .5-8 2z" {...p} />
+        <Path d="M12 6.2v13.6" {...p} />
+      </>}
+      {name === 'links' && <>
+        <Path d="M10 14a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" {...p} />
+        <Path d="M14 10a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" {...p} />
+      </>}
+      {name === 'transparency' && <>
+        <Path d="M2.6 12S6 5.6 12 5.6 21.4 12 21.4 12 18 18.4 12 18.4 2.6 12 2.6 12z" {...p} />
+        <Circle cx="12" cy="12" r="3" {...p} />
+      </>}
+      {name === 'security' && <>
+        <Path d="M12 3l7 2.6v5.9c0 4.5-3 7.6-7 9.5-4-1.9-7-5-7-9.5V5.6z" {...p} />
+        <Path d="M9.2 12l2 2 3.8-4" {...p} />
+      </>}
+      {name === 'settings' && <>
+        <Circle cx="12" cy="12" r="6.4" {...p} />
+        <Circle cx="12" cy="12" r="2.8" {...p} />
+        <Path d="M12 2.6v3M12 18.4v3M2.6 12h3M18.4 12h3M5.4 5.4l2.1 2.1M16.5 16.5l2.1 2.1M18.6 5.4l-2.1 2.1M7.5 16.5l-2.1 2.1" {...p} />
+      </>}
+      {name === 'admin' && <>
+        <Path d="M5.5 21V4" {...p} />
+        <Path d="M5.5 5h11L14 8.6l2.5 3.6h-11" {...p} />
+      </>}
+      {name === 'help' && <>
+        <Rect x="3.5" y="5.5" width="17" height="13" rx="2" {...p} />
+        <Path d="M4.2 7.2L12 13l7.8-5.8" {...p} />
+      </>}
+      {name === 'signout' && <>
+        <Path d="M12 3v8" {...p} />
+        <Path d="M6.4 6.4a8 8 0 1 0 11.2 0" {...p} />
+      </>}
     </Svg>
   );
 }

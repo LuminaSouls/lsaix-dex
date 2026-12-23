@@ -22,10 +22,15 @@ const addrOf = (sym: TokenSymbol): Address => {
   return a;
 };
 async function write(address: Address, abi: never, functionName: string, args: unknown[], value?: bigint): Promise<Hash> {
-  const account = await requireTradingWallet();
-  const wc = getWalletClient();
-  return wc.writeContract({
-    account, address, abi, functionName, args, value,
+  await requireTradingWallet();
+  // Do NOT pass `account` here: requireTradingWallet returns the address
+  // string, and viem treats a string account as a JSON-RPC (node-managed)
+  // account, sending eth_sendTransaction to the public RPC, which rejects
+  // it ("Invalid parameters"). The wallet client already carries the local
+  // PrivateKeyAccount, so omitting it signs locally and broadcasts
+  // eth_sendRawTransaction.
+  return getWalletClient().writeContract({
+    address, abi, functionName, args, value,
   } as never);
 }
 const read = <T>(address: Address, abi: never, functionName: string, args: unknown[] = []): Promise<T> =>
@@ -161,6 +166,19 @@ async function ensureAllowancePair(pair: Address, owner: Address, spender: Addre
   await publicClient.waitForTransactionReceipt({ hash });
 }
 export const claimFaucetOnchain = () => write(CONTRACTS.faucet, faucetAbi as never, 'claim', []);
+/** Plain wallet send (Wallet page): native Sepolia ETH via sendTransaction,
+ *  ERC-20 via transfer. Like write(), never pass `account` as an address
+ *  string — the wallet client already carries the local account, so viem
+ *  signs locally (eth_sendRawTransaction) instead of asking the public RPC
+ *  to send from a node-managed account it does not hold. */
+export async function sendOnchain(sym: TokenSymbol, to: Address, amount: bigint): Promise<Hash> {
+  await requireTradingWallet();
+  if (amount <= 0n) throw new Error('INVALID_AMOUNT');
+  if (sym === 'ETH') return getWalletClient().sendTransaction({ to, value: amount } as never);
+  return getWalletClient().writeContract({
+    address: addrOf(sym), abi: erc20Abi as never, functionName: 'transfer', args: [to, amount],
+  } as never);
+}
 export async function stakeOnchain(amount: bigint, tier: number): Promise<Hash> {
   const account = await requireTradingWallet();
   await ensureAllowance('SOUL', account, CONTRACTS.staking, amount);
