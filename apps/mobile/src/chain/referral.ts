@@ -179,3 +179,28 @@ export const badgeArtKey = (b: { name: string; description?: string; conditionTy
   }
   return null;
 };
+
+/** The setup ran more than once on-chain, so identical badges exist under
+ *  several ids. Collapse duplicates so each badge shows exactly once
+ *  everywhere (gallery, wallet, profile, referral/check-in tiers),
+ *  preferring the copy the user owns / can claim, then active, then newest. */
+export function dedupeBadges<T extends {
+  id: number; name: string; description?: string; conditionType?: number;
+  threshold?: bigint; owned?: boolean; canClaim?: boolean | null;
+  eligible?: boolean | null; whitelisted?: boolean | null; active?: boolean;
+}>(views: T[]): T[] {
+  const rank = (b: T): number =>
+    (b.owned ? 16 : 0) + (b.canClaim === true ? 8 : 0)
+    + (b.eligible === true ? 4 : 0) + (b.whitelisted === true ? 2 : 0)
+    + (b.active ? 1 : 0);
+  const best = new Map<string, T>();
+  const order: string[] = [];
+  for (const b of views) {
+    const key = badgeArtKey(b)
+      ?? `${b.conditionType ?? ''}|${(b.threshold ?? 0n).toString()}|${b.name.trim().toLowerCase()}`;
+    const cur = best.get(key);
+    if (!cur) { best.set(key, b); order.push(key); }
+    else if (rank(b) > rank(cur) || (rank(b) === rank(cur) && b.id > cur.id)) best.set(key, b);
+  }
+  return order.map((k) => best.get(k)!);
+}

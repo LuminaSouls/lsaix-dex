@@ -4,7 +4,7 @@
  * Exercises the same pure functions the app screens call, in admin mode
  * (simulated Google session with the admin email) and as a normal user.
  */
-import { legacyReferralCodeFor, normalizeShortReferralCode, referralCodeFor, referrerFromCode, resolveShortReferralCode, shortReferralCodeMatches, CHECKIN_BADGE_TIERS, REFERRAL_BADGE_TIERS, findCheckinBadge, findReferralBadge } from '../src/chain/referral';
+import { legacyReferralCodeFor, normalizeShortReferralCode, referralCodeFor, referrerFromCode, resolveShortReferralCode, shortReferralCodeMatches, CHECKIN_BADGE_TIERS, REFERRAL_BADGE_TIERS, findCheckinBadge, findReferralBadge, dedupeBadges } from '../src/chain/referral';
 import {
   seedDemo, demoQuote, demoSwap, demoAddLiquidity, demoRemoveLiquidity,
   demoFaucet, demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints,
@@ -319,6 +319,13 @@ check('short referral code LS-XXXXXX + legacy decode + registry resolve + self/d
   assert(findCheckinBadge(chain, 0)?.id === 6, 'first-day matches claimable duplicate');
   assert(findCheckinBadge(chain, 1)?.id === 7, 'week1 matches by condition+threshold');
   assert(findReferralBadge(chain, 10)?.id === 2, 'referral badge matches by marker');
+  const deduped = dedupeBadges([...chain,
+    { id: 9, name: 'Week 1 / شارة أسبوع 1', description: '[checkin:week1] dup', conditionType: 1, threshold: 7n, canClaim: false, owned: true, active: true },
+    { id: 10, name: 'Referral 10 / شارة إحالات 10', description: '[referral:10] dup', conditionType: 6, threshold: 10n, canClaim: true, owned: false, active: true }]);
+  assert(deduped.length === 3, 'duplicate badges collapse to one each');
+  assert(!!deduped.find((b) => b.id === 6), 'dedupe keeps claimable first-day');
+  assert(!!deduped.find((b) => b.id === 9), 'dedupe keeps owned week-1 copy');
+  assert(!!deduped.find((b) => b.id === 2), 'dedupe keeps owned referral copy');
   let selfThrew = false;
   try { demoClaimReferral(s, referrer, referrer); } catch { selfThrew = true; }
   assert(selfThrew);

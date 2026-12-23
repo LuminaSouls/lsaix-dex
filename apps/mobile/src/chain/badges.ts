@@ -3,6 +3,9 @@
  * Claim sends the EXACT claimPriceWei read from the contract, so a wrong
  * payment amount is impossible from this app. */
 import { keccak256, toBytes, type Address, type Hash, type Hex, type LocalAccount } from 'viem';
+import { dedupeBadges } from './referral';
+
+export { dedupeBadges };
 import { assertTradingChain } from '../config/chains';
 import { CONTRACTS, ZERO } from '../config/contracts';
 import { badgesAbi } from '../abi';
@@ -80,6 +83,8 @@ const badgeTuple = (raw: unknown): unknown[] => {
     o.claimEnd, o.active];
 };
 
+
+
 const MAX_BADGES = 200;
 export async function fetchBadges(user: Address | null): Promise<BadgeView[]> {
   if (CONTRACTS.badges === ZERO) throw new Error('BADGES_NOT_DEPLOYED');
@@ -117,7 +122,7 @@ export async function fetchBadges(user: Address | null): Promise<BadgeView[]> {
       };
     } catch { return null; }
   }));
-  return views.filter((v): v is BadgeView => v !== null);
+  return dedupeBadges(views.filter((v): v is BadgeView => v !== null));
 }
 
 export const claimBadgeOnChain = (account: LocalAccount, id: number, priceWei: bigint) =>
