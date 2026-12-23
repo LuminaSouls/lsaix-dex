@@ -16,7 +16,7 @@ import {
 import { demoBadgeEligible, demoBadgeProgress } from '../chain/demo';
 import type { Dict } from '../i18n';
 import { CheckinBadges, ReferralBadges } from './Referral';
-import { badgeDisplayName } from '../chain/referral';
+import { badgeDisplayName, hasOwnBadgeSection } from '../chain/referral';
 
 const firstDayImg = require('../../assets/badge-first-day.webp');
 
@@ -188,6 +188,9 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
       default: return null; // stake/presale/whitelist: contract isEligible decides
     }
   };
+  // Referral + daily check-in tiers render once in their own sections
+  // below; the Achievement list shows only the remaining badges.
+  const achievementBadges = badges.filter((b) => !hasOwnBadgeSection(b));
   const locked = app.chainId === 1;
   const banned = app.modRecord?.status === 2;
   const nowSec = Math.floor(Date.now() / 1000);
@@ -217,7 +220,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
       {msg && <Text style={{ color: colors.success, fontWeight: '800' }}>{msg}</Text>}
       {tx.element}
       {badges.length === 0 && !loading && <Sub>{t.badgeNoBadges}</Sub>}
-      {badges.map((b) => {
+      {achievementBadges.map((b) => {
         const soldOut = b.maxSupply > 0n && b.minted >= b.maxSupply;
         const notStarted = b.claimStart > 0n && BigInt(nowSec) < b.claimStart;
         const ended = b.claimEnd > 0n && BigInt(nowSec) > b.claimEnd;

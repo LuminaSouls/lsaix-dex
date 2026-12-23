@@ -32,11 +32,11 @@ const STR = {
     pointsIssued: 'نقاط إحالات مُنحت', approve: 'اعتماد ومنح النقاط', referrer: 'المُحيل', invitee: 'المدعو',
     refPts: 'نقاط المُحيل', invPts: 'نقاط المدعو', savePts: 'حفظ إعدادات النقاط', refresh: 'تحديث',
     loadErr: 'تعذر تحميل الإحالات من السلسلة', empty: 'لا توجد إحالات مسجلة بعد',
-    checkinBadgeTitle: 'شارات التسجيل اليومي', checkinBadgeDesc: 'شارة اليوم الأول وشارة لكل أسبوع لمدة 12 أسبوعًا: يجب التسجيل كل يوم، والسلسلة المتصلة هي الشرط (7/14/…/84 يومًا). إذا فاتك يوم، تعود السلسلة إلى البداية.', checkinStreak: 'سلسلتك الحالية', checkinDay: 'يوم', checkinFirstDay: 'أول تسجيل يومي', badgeTitle: 'شارات الإحالات', badgeDesc: 'عند 10 و50 و100 و500 إحالة معتمدة تسك شارة بصورة من المجموعة بصورة من المجموعة.',
+    checkinBadgeTitle: 'شارات التسجيل اليومي', checkinBadgeDesc: 'شارة اليوم الأول وشارة لكل أسبوع لمدة 12 أسبوعًا: يجب التسجيل كل يوم، والسلسلة المتصلة هي الشرط (7/14/…/84 يومًا). إذا فاتك يوم، تعود السلسلة إلى البداية.', checkinStreak: 'سلسلتك الحالية', checkinDay: 'يوم', checkinFirstDay: 'أول تسجيل يومي', badgeTitle: 'شارات الإحالات', badgeDesc: 'عند 10 و50 و100 و500 إحالة معتمدة تُسك شارة بصورة من المجموعة.',
     badgeProgress: 'إحالات معتمدة', badgeMint: 'سك الشارة', badgeOwned: 'مسكوكة ✓',
     badgeWaitAdmin: 'لقد بلغت العدد المطلوب، وبانتظار اعتماد الإدارة لتتمكن من السك.',
     badgeNotCreated: 'لم تُنشأ الشارة بعد من الإدارة.', badgePrice: 'سعر السك',
-    badgeFree: 'مجاني', badgeLocked: '🔒 مقفلة — أكمل الإحالات لفتحها.', badgeRemaining: 'المتبقي', badgeSoulbound: 'شارة غير قابلة للنقل: مرتبطة بمحفظتك ولا يمكن نقلها أو بيعها أبدًا.', codeActivate: 'فعّل رمزك القصير (معاملة واحدة)', codeActive: '✓ رمزك القصير مفعّل', codeActivating: 'جارٍ التفعيل…', badgeAdminTitle: 'شارات الإحالات (أدمن)',
+    badgeFree: 'مجاني', badgeRemaining: 'المتبقي', badgeSoulbound: 'شارة غير قابلة للنقل: مرتبطة بمحفظتك ولا يمكن نقلها أو بيعها أبدًا.', codeActivate: 'فعّل رمزك القصير (معاملة واحدة)', codeActive: '✓ رمزك القصير مفعّل', codeActivating: 'جارٍ التفعيل…', badgeAdminTitle: 'شارات الإحالات (أدمن)',
     badgeCreate: 'إنشاء شارة', badgeWhitelist: 'اعتماد المستحقين للسك', badgeEligible: 'مستحقون',
     badgeNote: 'عقد الشارات الحالي لا يعرف عدد الإحالات، لذلك تعتمد الشارة على القائمة البيضاء اليدوية: تنشئها الإدارة وتعتمد المستحقين، ويقوم المستخدم بسكها بنفسه عبر معاملة على Sepolia.',
     settingsNote: 'الإعدادات محفوظة على هذا الجهاز وتُستخدم عند الاعتماد من هنا؛ المنح نفسه على السلسلة.',
@@ -57,7 +57,7 @@ const STR = {
     badgeProgress: 'approved referrals', badgeMint: 'Mint NFT badge', badgeOwned: 'Minted ✓',
     badgeWaitAdmin: 'Tier reached — waiting for admin approval to mint',
     badgeNotCreated: 'Badge not created by admin yet', badgePrice: 'Mint price',
-    badgeFree: 'Free', badgeLocked: '🔒 Locked — complete the referrals to unlock', badgeRemaining: 'remaining', badgeSoulbound: 'Soulbound: tied to your wallet, can never be transferred or sold', codeActivate: 'Activate your short code (one transaction)', codeActive: '✓ Your short code is active', codeActivating: 'Activating…', badgeAdminTitle: 'Referral badges (admin)',
+    badgeFree: 'Free', badgeRemaining: 'remaining', badgeSoulbound: 'Soulbound: tied to your wallet, can never be transferred or sold', codeActivate: 'Activate your short code (one transaction)', codeActive: '✓ Your short code is active', codeActivating: 'Activating…', badgeAdminTitle: 'Referral badges (admin)',
     badgeCreate: 'Create badge', badgeWhitelist: 'Approve eligible to mint', badgeEligible: 'eligible',
     badgeNote: 'The deployed badges contract cannot count referrals, so badges are ManualWhitelist: admin creates them and approves eligible referrers; the user mints with a Sepolia transaction.',
     settingsNote: 'Settings are saved on this device and used when approving from here; the award itself is on-chain.',
@@ -80,7 +80,10 @@ function useReferrals() {
   return { records, loading, err, load };
 }
 
-export function ReferralCard() {
+/** Invite-a-friend card. `showBadges` is only for the standalone invite
+ *  page; on Rewards the referral badges live once in BadgesGallery, so
+ *  the card must not repeat them there. */
+export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
   const app = useApp(); const { t } = app;
   const L = app.lang === 'ar' ? STR.ar : STR.en;
   const tx = useTxConfirm();
@@ -183,8 +186,10 @@ export function ReferralCard() {
           ))}
         </>
       )}
-      <ReferralBadges approvedCount={mine.filter((r) => r.status === 'approved').length
+      {showBadges && (
+        <ReferralBadges approvedCount={mine.filter((r) => r.status === 'approved').length
         + (app.demoMode ? (app.demo?.rewards.referral.referrals.length ?? 0) : 0)} />
+      )}
       <Sub>{L.limit}</Sub>
       {tx.element}
     </Card>
@@ -341,7 +346,7 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
               {b?.owned ? <Text style={{ color: colors.gold, fontWeight: '900' }}>{L.badgeOwned}</Text>
                 : !reached ? (
                   <>
-                    <Text style={{ color: colors.muted, fontWeight: '900' }}>{L.badgeLocked}</Text>
+                    <Text style={{ color: colors.muted, fontWeight: '900' }}>{t.badgeLockedReferral}</Text>
                     <Sub>{L.badgeRemaining}: {tier.threshold - approvedCount} · {approvedCount} / {tier.threshold}</Sub>
                     <GoldButton label={`🔒 ${L.badgeMint}`} disabled onPress={() => undefined} />
                   </>
@@ -487,7 +492,7 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
               {b?.owned ? <Text style={{ color: colors.gold, fontWeight: '900' }}>{L.badgeOwned}</Text>
                 : !reached ? (
                   <>
-                    <Text style={{ color: colors.muted, fontWeight: '900' }}>{L.badgeLocked}</Text>
+                    <Text style={{ color: colors.muted, fontWeight: '900' }}>{t.badgeLockedCheckin}</Text>
                     <Sub>{L.badgeRemaining}: {tier.threshold - prog} {L.checkinDay}</Sub>
                     <GoldButton label={`🔒 ${L.badgeMint}`} disabled onPress={() => undefined} />
                   </>

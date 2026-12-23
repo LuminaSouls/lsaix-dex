@@ -43,23 +43,25 @@ export async function fetchBalances(chainId: ChainId, address: Address): Promise
 export interface OnChainPool { pair: Address; a: TokenSymbol; b: TokenSymbol; reserveA: bigint; reserveB: bigint; lpTotal: bigint; lpMine: bigint; }
 export async function fetchPools(address: Address | null): Promise<OnChainPool[]> {
   const client = publicClient(11155111);
-  const pairs = POOL_PAIRS;
-  const pools: OnChainPool[] = [];
-  for (const [a, b] of pairs) {
-    const ta = tokenBySymbol(a).address, tb = tokenBySymbol(b).address;
-    if (!ta || !tb || ta === ZERO || tb === ZERO) continue;
-    const pair = await client.readContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'getPair', args: [ta, tb] });
-    if (pair === ZERO) continue;
-    const [reserves, token0, lpTotal, lpMine] = await Promise.all([
-      client.readContract({ address: pair, abi: pairAbi, functionName: 'getReserves' }),
-      client.readContract({ address: pair, abi: pairAbi, functionName: 'token0' }),
-      client.readContract({ address: pair, abi: pairAbi, functionName: 'totalSupply' }),
-      address ? client.readContract({ address: pair, abi: pairAbi, functionName: 'balanceOf', args: [address] }) : Promise.resolve(0n),
-    ]);
-    const aIs0 = token0.toLowerCase() === ta.toLowerCase();
-    pools.push({ pair, a, b, reserveA: aIs0 ? reserves[0] : reserves[1], reserveB: aIs0 ? reserves[1] : reserves[0], lpTotal, lpMine });
-  }
-  return pools;
+  // Parallel + per-pool resilience: previously one failing pair read threw
+  // and refresh() discarded every pool, hiding real LP positions.
+  const rows = await Promise.all(POOL_PAIRS.map(async ([a, b]): Promise<OnChainPool | null> => {
+    try {
+      const ta = tokenBySymbol(a).address, tb = tokenBySymbol(b).address;
+      if (!ta || !tb || ta === ZERO || tb === ZERO) return null;
+      const pair = await client.readContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'getPair', args: [ta, tb] });
+      if (pair === ZERO) return null;
+      const [reserves, token0, lpTotal, lpMine] = await Promise.all([
+        client.readContract({ address: pair, abi: pairAbi, functionName: 'getReserves' }),
+        client.readContract({ address: pair, abi: pairAbi, functionName: 'token0' }),
+        client.readContract({ address: pair, abi: pairAbi, functionName: 'totalSupply' }),
+        address ? client.readContract({ address: pair, abi: pairAbi, functionName: 'balanceOf', args: [address] }) : Promise.resolve(0n),
+      ]);
+      const aIs0 = token0.toLowerCase() === ta.toLowerCase();
+      return { pair, a, b, reserveA: aIs0 ? reserves[0] : reserves[1], reserveB: aIs0 ? reserves[1] : reserves[0], lpTotal, lpMine };
+    } catch { return null; }
+  }));
+  return rows.filter((x): x is OnChainPool => x !== null);
 }
 export interface ChainQuote {
   amountOut: bigint; route: TokenSymbol[]; feeSoul: bigint;

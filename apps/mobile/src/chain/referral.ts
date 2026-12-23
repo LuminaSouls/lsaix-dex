@@ -180,6 +180,15 @@ export const badgeArtKey = (b: { name: string; description?: string; conditionTy
   return null;
 };
 
+/** Referral tiers (10/50/100/500) and daily check-in tiers (First Day +
+ *  Week 1..12) each have their own dedicated section on the rewards page,
+ *  so the Achievement Badges grid must not repeat them: every badge is
+ *  shown exactly once per page. Identification mirrors findReferralBadge /
+ *  findCheckinBadge (marker, name, or condition+threshold). */
+export const hasOwnBadgeSection = (b: {
+  name: string; description?: string; conditionType?: number; threshold?: bigint;
+}): boolean => badgeArtKey(b) !== null;
+
 /** The setup ran more than once on-chain, so identical badges exist under
  *  several ids. Collapse duplicates so each badge shows exactly once
  *  everywhere (gallery, wallet, profile, referral/check-in tiers),

@@ -4,7 +4,7 @@
  * Exercises the same pure functions the app screens call, in admin mode
  * (simulated Google session with the admin email) and as a normal user.
  */
-import { legacyReferralCodeFor, normalizeShortReferralCode, referralCodeFor, referrerFromCode, resolveShortReferralCode, shortReferralCodeMatches, CHECKIN_BADGE_TIERS, REFERRAL_BADGE_TIERS, findCheckinBadge, findReferralBadge, dedupeBadges } from '../src/chain/referral';
+import { legacyReferralCodeFor, normalizeShortReferralCode, referralCodeFor, referrerFromCode, resolveShortReferralCode, shortReferralCodeMatches, CHECKIN_BADGE_TIERS, REFERRAL_BADGE_TIERS, findCheckinBadge, findReferralBadge, dedupeBadges, hasOwnBadgeSection } from '../src/chain/referral';
 import {
   seedDemo, demoQuote, demoSwap, demoAddLiquidity, demoRemoveLiquidity,
   demoFaucet, demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints,
@@ -326,6 +326,15 @@ check('short referral code LS-XXXXXX + legacy decode + registry resolve + self/d
   assert(!!deduped.find((b) => b.id === 6), 'dedupe keeps claimable first-day');
   assert(!!deduped.find((b) => b.id === 9), 'dedupe keeps owned week-1 copy');
   assert(!!deduped.find((b) => b.id === 2), 'dedupe keeps owned referral copy');
+  // Each badge shows once per page: referral/check-in tiers have their own
+  // sections, so the Achievement grid excludes them; other badges stay.
+  assert(chain.every((b) => hasOwnBadgeSection(b)), 'tier badges have their own section');
+  assert(!hasOwnBadgeSection({ name: 'Points Pioneer', description: 'x', conditionType: 0, threshold: 500n }),
+    'points badge stays in Achievement');
+  assert(!hasOwnBadgeSection({ name: 'Manual', description: 'x', conditionType: 6, threshold: 3n }),
+    'non-referral manual badge stays in Achievement');
+  assert(!hasOwnBadgeSection({ name: 'Streak 30', description: 'x', conditionType: 1, threshold: 30n }),
+    'non-week streak badge stays in Achievement');
   let selfThrew = false;
   try { demoClaimReferral(s, referrer, referrer); } catch { selfThrew = true; }
   assert(selfThrew);

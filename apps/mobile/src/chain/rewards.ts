@@ -137,30 +137,31 @@ export async function fetchStaking(address: Address): Promise<StakeData> {
   need(CONTRACTS.staking, 'STAKING');
   const [count, totalStaked, rewardsPool] = await Promise.all([
     read(CONTRACTS.staking, SA, 'positionCount', [address]),
-    read(CONTRACTS.staking, SA, 'totalStaked'),
-    read(CONTRACTS.staking, SA, 'rewardsPoolBalance'),
+    read(CONTRACTS.staking, SA, 'totalStaked').catch(() => 0n),
+    read(CONTRACTS.staking, SA, 'rewardsPoolBalance').catch(() => 0n),
   ]);
   const tiers = await Promise.all([0, 1, 2, 3, 4].map(async (tier) => {
     const [d, a, m] = await Promise.all([
-      read(CONTRACTS.staking, SA, 'tierDuration', [tier]),
-      read(CONTRACTS.staking, SA, 'tierAprBps', [tier]),
-      read(CONTRACTS.staking, SA, 'tierMultiplierBps', [tier]),
+      read(CONTRACTS.staking, SA, 'tierDuration', [tier]).catch(() => 0n),
+      read(CONTRACTS.staking, SA, 'tierAprBps', [tier]).catch(() => 0n),
+      read(CONTRACTS.staking, SA, 'tierMultiplierBps', [tier]).catch(() => 0n),
     ]);
     return { tier, durationSec: Number(d), aprBps: Number(a), multiplierBps: Number(m) };
   }));
-  const positions: StakePositionView[] = [];
-  for (let i = 0; i < Number(count); i++) {
-    const p = await read(CONTRACTS.staking, SA, 'getPosition', [address, BigInt(i)]);
-    const [pr, pp] = await Promise.all([
-      read(CONTRACTS.staking, SA, 'pendingRewards', [address, BigInt(i)]).catch(() => 0n),
-      read(CONTRACTS.staking, SA, 'pendingStakingPoints', [address, BigInt(i)]).catch(() => 0n),
-    ]);
-    positions.push({
-      id: i, amount: p[0], startTime: Number(p[1]) * 1000, unlockTime: Number(p[2]) * 1000,
-      tier: Number(p[3]), aprBps: Number(p[4]), active: !!p[6],
-      pendingRewards: pr, pendingPoints: pp,
-    });
-  }
+  const positions = await Promise.all(
+    Array.from({ length: Math.min(Number(count), 50) }, async (_, i): Promise<StakePositionView> => {
+      const p = await read(CONTRACTS.staking, SA, 'getPosition', [address, BigInt(i)]);
+      const [pr, pp] = await Promise.all([
+        read(CONTRACTS.staking, SA, 'pendingRewards', [address, BigInt(i)]).catch(() => 0n),
+        read(CONTRACTS.staking, SA, 'pendingStakingPoints', [address, BigInt(i)]).catch(() => 0n),
+      ]);
+      return {
+        id: i, amount: p[0], startTime: Number(p[1]) * 1000, unlockTime: Number(p[2]) * 1000,
+        tier: Number(p[3]), aprBps: Number(p[4]), active: !!p[6],
+        pendingRewards: pr, pendingPoints: pp,
+      };
+    }),
+  );
   return { positions, totalStaked, rewardsPool, tiers };
 }
 

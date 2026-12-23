@@ -2,6 +2,8 @@
 // Generated core translations: nav, sign-in, swap, pools, stake, points, settings, actions.
 export const CORE_LOCALES: Record<string, Record<string, string>> = {
   es: {
+    badgeLockedReferral: "🔒 Bloqueada — completa las referencias para desbloquearla",
+    badgeLockedCheckin: "🔒 Bloqueada — completa la racha de registro diario para desbloquearla",
     home: "Inicio",
     trade: "Operar",
     swap: "Intercambiar",
@@ -165,6 +167,8 @@ export const CORE_LOCALES: Record<string, Record<string, string>> = {
     swapBalanceChanged: "Tu saldo cambió antes de ejecutar. Actualiza e intenta un monto menor.",
   },
   fr: {
+    badgeLockedReferral: "🔒 Verrouillé — complétez les parrainages pour le débloquer",
+    badgeLockedCheckin: "🔒 Verrouillé — complétez la série de pointages quotidiens pour le débloquer",
     home: "Accueil",
     trade: "Échanger",
     swap: "Échanger",
@@ -328,6 +332,8 @@ export const CORE_LOCALES: Record<string, Record<string, string>> = {
     swapBalanceChanged: "Votre solde a changé avant l’exécution. Actualisez et essayez un montant plus petit.",
   },
   de: {
+    badgeLockedReferral: "🔒 Gesperrt — schließe die Empfehlungen ab, um es freizuschalten",
+    badgeLockedCheckin: "🔒 Gesperrt — schließe die tägliche Check-in-Serie ab, um es freizuschalten",
     home: "Start",
     trade: "Handeln",
     swap: "Tauschen",
@@ -491,6 +497,8 @@ export const CORE_LOCALES: Record<string, Record<string, string>> = {
     swapBalanceChanged: "Dein Guthaben hat sich vor der Ausführung geändert. Aktualisieren und kleineren Betrag versuchen.",
   },
   pt: {
+    badgeLockedReferral: "🔒 Bloqueado — conclua as indicações para desbloquear",
+    badgeLockedCheckin: "🔒 Bloqueado — conclua a sequência de check-in diário para desbloquear",
     home: "Início",
     trade: "Negociar",
     swap: "Trocar",
@@ -654,6 +662,8 @@ export const CORE_LOCALES: Record<string, Record<string, string>> = {
     swapBalanceChanged: "Seu saldo mudou antes da execução. Atualize e tente um valor menor.",
   },
   ru: {
+    badgeLockedReferral: "🔒 Заблокировано — выполните условия по рефералам, чтобы разблокировать",
+    badgeLockedCheckin: "🔒 Заблокировано — завершите серию ежедневных входов, чтобы разблокировать",
     home: "Главная",
     trade: "Торговля",
     swap: "Обменять",
@@ -817,6 +827,8 @@ export const CORE_LOCALES: Record<string, Record<string, string>> = {
     swapBalanceChanged: "Баланс изменился перед выполнением. Обновите и попробуйте меньшую сумму.",
   },
   tr: {
+    badgeLockedReferral: "🔒 Kilitli — açmak için yönlendirmeleri tamamlayın",
+    badgeLockedCheckin: "🔒 Kilitli — açmak için günlük giriş serisini tamamlayın",
     home: "Ana Sayfa",
     trade: "Alım Satım",
     swap: "Takas Et",
@@ -980,6 +992,8 @@ export const CORE_LOCALES: Record<string, Record<string, string>> = {
     swapBalanceChanged: "Bakiyen yürütmeden önce değişti. Yenile ve daha küçük tutar dene.",
   },
   zh: {
+    badgeLockedReferral: "🔒 已锁定 — 完成推荐即可解锁",
+    badgeLockedCheckin: "🔒 已锁定 — 完成每日签到连续天数即可解锁",
     home: "首页",
     trade: "交易",
     swap: "兑换",
@@ -1143,6 +1157,8 @@ export const CORE_LOCALES: Record<string, Record<string, string>> = {
     swapBalanceChanged: "执行前余额已变化。请刷新并尝试较小金额。",
   },
   ja: {
+    badgeLockedReferral: "🔒 ロック中 — 紹介を完了すると解除されます",
+    badgeLockedCheckin: "🔒 ロック中 — デイリーチェックインの連続記録を完了すると解除されます",
     home: "ホーム",
     trade: "トレード",
     swap: "スワップ",
@@ -1306,6 +1322,8 @@ export const CORE_LOCALES: Record<string, Record<string, string>> = {
     swapBalanceChanged: "実行前に残高が変わりました。更新して少額で試してください。",
   },
   ko: {
+    badgeLockedReferral: "🔒 잠김 — 추천을 완료하면 잠금이 해제됩니다",
+    badgeLockedCheckin: "🔒 잠김 — 일일 체크인 연속 기록을 완료하면 잠금이 해제됩니다",
     home: "홈",
     trade: "거래",
     swap: "스왑",
@@ -1469,6 +1487,8 @@ export const CORE_LOCALES: Record<string, Record<string, string>> = {
     swapBalanceChanged: "실행 전에 잔액이 바뀌었습니다. 새로고침하고 더 작은 금액을 시도하세요.",
   },
   hi: {
+    badgeLockedReferral: "🔒 लॉक है — अनलॉक करने के लिए रेफ़रल पूरे करें",
+    badgeLockedCheckin: "🔒 लॉक है — अनलॉक करने के लिए दैनिक चेक-इन स्ट्रीक पूरी करें",
     home: "होम",
     trade: "ट्रेड",
     swap: "स्वैप",
