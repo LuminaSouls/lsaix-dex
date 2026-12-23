@@ -110,7 +110,9 @@ export function accountFromSecret(kind: SecretKind, secret: string): LocalAccoun
   if (kind === 'mnemonic') {
     const phrase = secret.trim().toLowerCase().replace(/\s+/g, ' ');
     if (!isValidMnemonic(phrase)) throw new Error('INVALID_MNEMONIC');
-    return mnemonicToAccount(phrase);
+    // Explicit standard Ethereum derivation path: the same phrase always
+    // restores the same address (m/44'/60'/0'/0/0), on any device.
+    return mnemonicToAccount(phrase, { path: "m/44'/60'/0'/0/0" });
   }
   const pk = (secret.trim().startsWith('0x') ? secret.trim() : `0x${secret.trim()}`) as Hex;
   if (!/^0x[0-9a-fA-F]{64}$/.test(pk) || /^0x0{64}$/.test(pk)) throw new Error('INVALID_KEY');
@@ -204,14 +206,175 @@ export async function deleteWallet(): Promise<void> {
   await SecureStore.deleteItemAsync(ATTEMPTS_KEY);
 }
 
-/* ---------------- Google-provisioned wallet (no الرمز السري) ----------------
- * Sign-in is Google-only. The canonical wallet is decided by the Drive
- * vault sync (auth/walletVault.ts) and only then stored here, encrypted
- * under a random device key in SecureStore keyed by a hash of the Google
- * `sub` id, together with its synced marker. Nothing in this module
- * creates a wallet on its own: a local wallet without a matching synced
- * marker is never opened. Sign-out only drops the session from memory —
- * the encrypted wallet stays for the next sign-in. */
+
+/* ---------------- Primary local wallet (no Google sign-in) ----------------
+ * The wallet is created/restored from its recovery phrase (or private
+ * key) on this device and stored encrypted in SecureStore: AES-256-GCM
+ * under a random 32-byte device key, both entries this-device-only and
+ * requiring an unlocked device. Opening the app reopens this saved
+ * wallet. Google is never a login; Drive backup is optional and
+ * separately encrypted with a user-chosen backup password. */
+const LOCAL_KEYS = {
+  blob: 'lsaix.wallet.local.blob.v2',
+  meta: 'lsaix.wallet.local.meta.v2',
+  key: 'lsaix.wallet.local.key.v2',
+  backups: 'lsaix.wallet.local.backups.v1',
+  backup: (address: string) => `lsaix.wallet.local.backup.${address.toLowerCase()}.v1`,
+};
+export interface WalletRecord {
+  meta: WalletMeta; account: LocalAccount; secret: string; created: boolean;
+}
+/** @deprecated alias kept for older imports. */
+export type ProvisionedWallet = WalletRecord;
+
+async function readRawKeyWallet(
+  blobKey: string, metaKey: string, keyKey: string,
+): Promise<WalletRecord | null> {
+  const [blobRaw, metaRaw, keyRaw] = await Promise.all([
+    SecureStore.getItemAsync(blobKey),
+    SecureStore.getItemAsync(metaKey),
+    SecureStore.getItemAsync(keyKey),
+  ]);
+  if (!blobRaw && !metaRaw && !keyRaw) return null;
+  // A partial/corrupt wallet must surface as an error, never be silently
+  // treated as "no wallet" and overwritten with a new address.
+  if (!blobRaw || !metaRaw || !keyRaw) throw new Error('INVALID_BLOB');
+  const meta = JSON.parse(metaRaw) as WalletMeta;
+  const { kind, secret } = parseSecretPayload(
+    decryptWithRawKey(JSON.parse(blobRaw) as RawKeyBlob, b64ToBytes(keyRaw)));
+  const account = accountFromSecret(kind, secret);
+  if (!isAddress(meta.address) || meta.kind !== kind
+    || account.address.toLowerCase() !== meta.address.toLowerCase()) {
+    throw new Error('INVALID_BLOB');
+  }
+  return { meta, account, secret, created: false };
+}
+
+export const readLocalWallet = (): Promise<WalletRecord | null> =>
+  readRawKeyWallet(LOCAL_KEYS.blob, LOCAL_KEYS.meta, LOCAL_KEYS.key);
+
+export async function loadLocalMeta(): Promise<WalletMeta | null> {
+  try {
+    const raw = await SecureStore.getItemAsync(LOCAL_KEYS.meta);
+    if (!raw) return null;
+    const m = JSON.parse(raw) as WalletMeta;
+    if (!isAddress(m.address) || (m.kind !== 'mnemonic' && m.kind !== 'privateKey')) return null;
+    return m;
+  } catch { return null; }
+}
+
+/** Preserve a divergent wallet before another replaces it, encrypted
+ *  under a fresh random device key. Never overwrites an earlier copy. */
+async function preserveLocalBackup(existing: WalletRecord): Promise<void> {
+  const address = existing.account.address.toLowerCase();
+  if (await SecureStore.getItemAsync(LOCAL_KEYS.backup(address))) return;
+  const deviceKey = await getRandomBytesAsync(32);
+  const blob = await encryptWithRawKey(
+    JSON.stringify({ kind: existing.meta.kind, secret: existing.secret }), deviceKey);
+  await setSecure(LOCAL_KEYS.backup(address), JSON.stringify({
+    key: bytesToB64(deviceKey), blob, meta: existing.meta,
+  }));
+  let index: string[] = [];
+  try {
+    const raw = await SecureStore.getItemAsync(LOCAL_KEYS.backups);
+    const parsed = raw ? JSON.parse(raw) as unknown : [];
+    if (Array.isArray(parsed)) index = parsed.filter((a): a is string => isAddress(a as string));
+  } catch { index = []; }
+  if (!index.includes(address)) {
+    await setSecure(LOCAL_KEYS.backups, JSON.stringify([...index, address]));
+  }
+}
+
+/** Save a created/restored secret as THE local wallet and return it open.
+ *  A different existing wallet is preserved encrypted first, never
+ *  silently destroyed. Invalid phrases/keys throw before anything is
+ *  written (accountFromSecret validates the BIP39 checksum). */
+export async function saveLocalWalletSecret(
+  kind: SecretKind, secret: string, opts?: { createdAt?: number },
+): Promise<WalletRecord> {
+  const account = accountFromSecret(kind, secret);
+  const normalized = kind === 'mnemonic'
+    ? secret.trim().toLowerCase().replace(/\s+/g, ' ')
+    : secret.trim();
+  const existing = await readLocalWallet().catch(() => null);
+  if (existing
+    && existing.account.address.toLowerCase() !== account.address.toLowerCase()) {
+    await preserveLocalBackup(existing);
+  }
+  const deviceKey = await getRandomBytesAsync(32);
+  const blob = await encryptWithRawKey(
+    JSON.stringify({ kind, secret: normalized }), deviceKey);
+  const meta: WalletMeta = {
+    address: account.address, kind,
+    createdAt: opts?.createdAt && Number.isFinite(opts.createdAt) ? opts.createdAt : Date.now(),
+  };
+  await setSecure(LOCAL_KEYS.key, bytesToB64(deviceKey));
+  await setSecure(LOCAL_KEYS.blob, JSON.stringify(blob));
+  await setSecure(LOCAL_KEYS.meta, JSON.stringify(meta));
+  return { meta, account, secret: normalized, created: !existing };
+}
+
+export async function deleteLocalWallet(): Promise<void> {
+  let index: string[] = [];
+  try {
+    const raw = await SecureStore.getItemAsync(LOCAL_KEYS.backups);
+    const parsed = raw ? JSON.parse(raw) as unknown : [];
+    if (Array.isArray(parsed)) index = parsed.filter((a): a is string => isAddress(a as string));
+  } catch { index = []; }
+  for (const address of index) await SecureStore.deleteItemAsync(LOCAL_KEYS.backup(address));
+  await SecureStore.deleteItemAsync(LOCAL_KEYS.backups);
+  await SecureStore.deleteItemAsync(LOCAL_KEYS.blob);
+  await SecureStore.deleteItemAsync(LOCAL_KEYS.meta);
+  await SecureStore.deleteItemAsync(LOCAL_KEYS.key);
+}
+
+/* ---- Optional encrypted backup payload (Drive / export) ----
+ * Encrypted ON-DEVICE with a user-chosen backup password (PBKDF2 +
+ * AES-256-GCM). Only ciphertext + public meta leave the device; a wrong
+ * password cannot restore. The plaintext meta address is verified
+ * against the decrypted secret before anything is saved. */
+export async function exportPasswordBackup(
+  kind: SecretKind, secret: string, password: string,
+): Promise<string> {
+  if (!password || password.length < 6) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
+  const account = accountFromSecret(kind, secret);
+  const blob = await encryptSecret(JSON.stringify({ kind, secret }), password);
+  const meta: WalletMeta = { address: account.address, kind, createdAt: Date.now() };
+  return JSON.stringify(
+    { app: 'luminasouls-dex', type: 'encrypted-wallet-backup', version: 2, meta, blob },
+    null, 2);
+}
+export async function decryptPasswordBackup(
+  json: string, password: string,
+): Promise<{ kind: SecretKind; secret: string; account: LocalAccount }> {
+  if (typeof json !== 'string' || json.length > 16_384) throw new Error('INVALID_BACKUP');
+  await assertNotLocked(BACKUP_ATTEMPTS_KEY);
+  let parsed: { blob: EncryptedBlob; meta: WalletMeta };
+  try { parsed = JSON.parse(json) as { blob: EncryptedBlob; meta: WalletMeta }; }
+  catch { throw new Error('INVALID_BACKUP'); }
+  if (!parsed.blob || !parsed.meta || !isAddress(parsed.meta.address)) {
+    throw new Error('INVALID_BACKUP');
+  }
+  try {
+    const { kind, secret } = parseSecretPayload(decryptSecret(parsed.blob, password));
+    const account = accountFromSecret(kind, secret);
+    if (account.address.toLowerCase() !== parsed.meta.address.toLowerCase()) {
+      throw new Error('INVALID_BACKUP');
+    }
+    await recordSuccess(BACKUP_ATTEMPTS_KEY);
+    return { kind, secret, account };
+  } catch (e) {
+    if (e instanceof Error && ['INVALID_BLOB', 'UNSUPPORTED_BLOB', 'INVALID_BACKUP'].includes(e.message)) throw e;
+    return recordFailure(BACKUP_ATTEMPTS_KEY, false);
+  }
+}
+
+/* ---------------- Legacy Google-provisioned wallet (migration only) ----------------
+ * Older builds signed in with Google and stored the wallet keyed by the
+ * Google `sub`. That login is REMOVED. These readers exist only so an
+ * already-stored, previously Drive-synced wallet can be migrated once
+ * into the primary local wallet above (same address, no Google auth),
+ * and so explicit wallet deletion can also remove the legacy copy. */
 const googleKeys = (sub: string) => {
   const h = Array.from(sha256(new TextEncoder().encode(sub)))
     .map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
@@ -224,9 +387,6 @@ const googleKeys = (sub: string) => {
     backup: (address: string) => `lsaix.wallet.google.${h}.backup.${address.toLowerCase()}.v1`,
   };
 };
-export interface ProvisionedWallet {
-  meta: WalletMeta; account: LocalAccount; secret: string; created: boolean;
-}
 export async function readGoogleWallet(sub: string): Promise<ProvisionedWallet | null> {
   if (!sub) throw new Error('GOOGLE_NO_SUB');
   const keys = googleKeys(sub);
@@ -250,13 +410,10 @@ export async function readGoogleWallet(sub: string): Promise<ProvisionedWallet |
   return { meta, account, secret, created: false };
 }
 
-/* ---- Synced marker + divergent-wallet preservation ----
- * The marker is written ONLY after the Drive vault sync confirms this
- * exact address is the account's canonical wallet (see
- * auth/walletVault.ts). A restored session may open the local wallet
- * only when the marker matches it; an unmarked local wallet is never
- * opened on its own, so a Drive failure can no longer fork the account
- * into a second address. The marker holds no secret. */
+/* ---- Legacy synced marker (migration gate) ----
+ * Older builds wrote this marker only after Drive confirmed the exact
+ * address as canonical. Migration requires a matching marker so a
+ * divergent unsynced legacy wallet is never adopted by mistake. */
 export interface SyncedMarker { address: string; syncedAt: number; }
 export async function readSyncedMarker(sub: string): Promise<SyncedMarker | null> {
   try {
@@ -270,9 +427,8 @@ export async function markGoogleWalletSynced(sub: string, address: string): Prom
   await setSecure(googleKeys(sub).synced, JSON.stringify({ address, syncedAt: Date.now() }));
 }
 
-/** Preserve a divergent local wallet before the canonical vault wallet
- *  replaces it, encrypted under a fresh random device key in
- *  SecureStore. Never overwrites an earlier preserved wallet. */
+/** Preserve a divergent legacy wallet, encrypted under a fresh random
+ *  device key in SecureStore. Never overwrites an earlier copy. */
 async function preserveGoogleWalletBackup(
   sub: string, existing: ProvisionedWallet,
 ): Promise<void> {
@@ -350,4 +506,26 @@ export async function deleteGoogleWallet(sub: string): Promise<void> {
   await SecureStore.deleteItemAsync(keys.blob);
   await SecureStore.deleteItemAsync(keys.meta);
   await SecureStore.deleteItemAsync(keys.key);
+}
+
+/** One-time migration: if a legacy Google-keyed wallet exists AND its
+ *  synced marker matches it (it was the confirmed canonical wallet),
+ *  copy it into the primary local wallet. No Google authentication is
+ *  involved — this only reads what is already encrypted on the device.
+ *  Returns null when there is nothing safe to migrate. */
+export async function migrateLegacyGoogleWallet(
+  sub: string,
+): Promise<WalletRecord | null> {
+  if (!sub) return null;
+  const [legacy, marker] = await Promise.all([
+    readGoogleWallet(sub).catch(() => null),
+    readSyncedMarker(sub),
+  ]);
+  if (!legacy || !marker
+    || marker.address.toLowerCase() !== legacy.account.address.toLowerCase()) {
+    return null;
+  }
+  return saveLocalWalletSecret(legacy.meta.kind, legacy.secret, {
+    createdAt: legacy.meta.createdAt,
+  });
 }

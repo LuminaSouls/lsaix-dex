@@ -20,6 +20,8 @@ import { rewardsDeployed, OFFICIAL_LINKS } from '../config/contracts';
 import { BadgesGallery } from '../components/Badges';
 import { ReferralCard } from '../components/Referral';
 import { useGridLayout } from '../components/useGridLayout';
+import { futuresVolumeProgress, type FuturesVolumeProgress } from '../futures/engine';
+import { loadFuturesState } from '../futures/store';
 
 
 export default function Rewards() {
@@ -53,11 +55,23 @@ export default function Rewards() {
   }, []);
   const [justCheckedDay, setJustCheckedDay] = useState<number | null>(null);
   const [chain, setChain] = useState<RewardsData | null>(null);
+  // Futures volume points are per wallet (local testnet simulation):
+  // clear on wallet switch, then load only this wallet's progress.
+  const [futVol, setFutVol] = useState<FuturesVolumeProgress | null>(null);
+  useEffect(() => {
+    setFutVol(null);
+    if (!app.address) return undefined;
+    let live = true;
+    void loadFuturesState(app.address).then((st) => {
+      if (live) setFutVol(futuresVolumeProgress(st));
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [app.address]);
   const [loadingChain, setLoadingChain] = useState(false);
   const [, setTick] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(iv); }, []);
   const locked = app.chainId === 1;
-  const guestLive = !app.demoMode && (app.guest || !app.unlocked || !app.address);
+  const guestLive = !app.demoMode && (!app.unlocked || !app.address);
   const ethConfirmedZero = !app.demoMode && !guestLive && !app.loading
     && (app.balances.ETH ?? 0n) === 0n;
   const onChain = !app.demoMode && rewardsDeployed;
@@ -147,6 +161,19 @@ export default function Rewards() {
             <View style={{ width: `${Math.min(100, progress)}%`, height: '100%', backgroundColor: colors.gold }} />
           </View>
           <Sub>{t.volumeRule}</Sub>
+          {!!futVol && (<>
+            <Row><Text style={s.label}>{t.futuresPointsTitle}</Text>
+              <Text style={s.value}>{futVol.futuresPoints} {t.pts}</Text></Row>
+            <Text style={s.label}>
+              {t.futuresVolume}: {futVol.cumulativeVolume.toLocaleString('en-US', { maximumFractionDigits: 2 })} USDT
+              {' · '}{t.volumeProgress}: {futVol.intoThreshold.toLocaleString('en-US', { maximumFractionDigits: 2 })} / 50,000 USDT
+              {' '}→ +10 {t.pts} ({t.futuresNextPoints}: {futVol.remaining.toLocaleString('en-US', { maximumFractionDigits: 2 })} USDT)
+            </Text>
+            <View style={{ height: 12, borderRadius: 999, backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1, overflow: 'hidden' }}>
+              <View style={{ width: `${Math.min(100, futVol.progress01 * 100)}%`, height: '100%', backgroundColor: colors.gold }} />
+            </View>
+            <Sub>{t.futuresVolumeRule}</Sub>
+          </>)}
         </Card>
 
         <View onLayout={(e) => { offsets.current.checkin = e.nativeEvent.layout.y; }}>
@@ -180,7 +207,7 @@ export default function Rewards() {
           <Row><Text style={s.label}>{t.nextReward}</Text><Text style={s.value}>+{nextReward} {t.pts} ({t.day} {nextCycleDay})</Text></Row>
           <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || guestLive || ethConfirmedZero || checkedToday}
-            label={locked ? t.mainnetLocked : guestLive ? t.googleSignIn : ethConfirmedZero ? t.getSepoliaEth : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
+            label={locked ? t.mainnetLocked : guestLive ? t.createWallet : ethConfirmedZero ? t.getSepoliaEth : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
             onPress={() => tx.confirm({ title: t.checkinTitle, rows: [[t.nextReward, `+${nextReward} ${t.pts}`]], platformFeeSoul: null, networkFee: netFee, action: app.doCheckIn, closeOnSuccess: true, after: () => { setJustCheckedDay(today); void load(); } })} />
           <Sub>{app.demoMode ? t.checkinSimNote : t.checkinGasNote}</Sub>
         </Card>

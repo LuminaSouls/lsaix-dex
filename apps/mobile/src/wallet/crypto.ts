@@ -66,13 +66,13 @@ export function decryptSecret(blob: EncryptedBlob, pin: string): string {
   return fromUtf8(gcm(key, nonce).decrypt(ct)); // throws on wrong الرمز السري (GCM tag)
 }
 
-/* ---- Raw-key encryption for the Google-provisioned wallet ----
+/* ---- Raw-key encryption for the local wallet ----
  * The wallet secret is AES-256-GCM encrypted under a random 32-byte device
  * key; both the key and the ciphertext live in SecureStore (Keychain /
- * Keystore, this-device-only). No الرمز السري gate: signing in with Google opens
- * the wallet. This protects the secret at rest outside SecureStore; anyone
- * with the unlocked device + signed-in Google account can open the app, so
- * the seed export in Settings remains the user's own backup responsibility. */
+ * Keystore, this-device-only, unlocked-device required). Opening the app
+ * opens the saved wallet; anyone with the unlocked device can open the
+ * app, so the recovery phrase remains the user's own backup
+ * responsibility and lock/exit + device lock matter. */
 export interface RawKeyBlob { v: 2; nonce: string; ciphertext: string; }
 export async function encryptWithRawKey(plaintext: string, key: Uint8Array): Promise<RawKeyBlob> {
   if (key.length !== 32) throw new Error('INVALID_KEY');

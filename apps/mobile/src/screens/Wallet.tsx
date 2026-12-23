@@ -41,13 +41,13 @@ export default function Wallet() {
   // the stale local-simulation number.
   const [chainPoints, setChainPoints] = useState<bigint | null>(null);
   useEffect(() => {
-    if (app.demoMode || !app.address || app.guest) { setChainPoints(null); return undefined; }
+    if (app.demoMode || !app.address) { setChainPoints(null); return undefined; }
     let live = true;
     fetchRewards(app.address)
       .then((r) => { if (live) setChainPoints(r.points); })
       .catch(() => { if (live) setChainPoints(null); });
     return () => { live = false; };
-  }, [app.demoMode, app.address, app.guest, app.activity.length]);
+  }, [app.demoMode, app.address, app.activity.length]);
   const [walletPanel, setWalletPanel] = useState<'send' | 'receive' | null>(null);
   const [sendSym, setSendSym] = useState<TokenSymbol>('SOUL');
   const [to, setTo] = useState(''); const [amount, setAmount] = useState('');
@@ -95,13 +95,13 @@ export default function Wallet() {
   const [ethWei, setEthWei] = useState<bigint | null>(null);
   useEffect(() => {
     if (app.demoMode) { setEthWei(app.balances.ETH ?? 0n); return undefined; }
-    if (!app.address || app.guest) { setEthWei(null); return undefined; }
+    if (!app.address) { setEthWei(null); return undefined; }
     let cancelled = false;
     publicClient(11155111).getBalance({ address: app.address })
       .then((v) => { if (!cancelled) setEthWei(v); })
       .catch(() => { if (!cancelled) setEthWei(null); });
     return () => { cancelled = true; };
-  }, [app.demoMode, app.address, app.guest, app.balances.ETH, app.activity.length]);
+  }, [app.demoMode, app.address, app.balances.ETH, app.activity.length]);
   const ethDisplay: bigint | null = ethWei !== null && ethWei > 0n
     ? ethWei
     : (app.balances.ETH ?? 0n) > 0n ? app.balances.ETH!
@@ -111,12 +111,12 @@ export default function Wallet() {
   const faucetLeftMs = Math.max(0, faucetReadyAt - nowTick);
   const faucetLeftText = `${String(Math.floor(faucetLeftMs / 3600000)).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 60000) % 60).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 1000) % 60).padStart(2, '0')}`;
   const confirmFaucet = async () => {
-    if (!app.demoMode && (app.guest || !app.unlocked || !app.address)) {
-      setErr(t.googleSignInSettings);
+    if (!app.demoMode && (!app.unlocked || !app.address)) {
+      setErr(t.walletRequired);
       return;
     }
     // Fresh balance check at tap time: only a confirmed zero blocks here.
-    if (!app.demoMode && app.address && !app.guest) {
+    if (!app.demoMode && app.address) {
       const fresh = await publicClient(11155111).getBalance({ address: app.address })
         .catch(() => null);
       if (fresh !== null) {
@@ -262,7 +262,7 @@ export default function Wallet() {
               <NavIcon name="receive" size={20} color={colors.gold} />
               <Title>{t.receive}</Title>
             </View>
-            {app.address && !app.guest ? (
+            {app.address ? (
               <>
                 {/* Web QR: 184 white, radius 12, quiet zone inside the square. */}
                 <View style={{
@@ -288,10 +288,8 @@ export default function Wallet() {
               </>
             ) : (
               <>
-                <Sub>{ar
-                  ? 'سجّل الدخول باستخدام جوجل لفتح محفظتك التلقائية وعرض عنوانك ورمز الاستجابة السريعة.'
-                  : 'Sign in with Google so your automatic wallet opens and your address + QR appear.'}</Sub>
-                <GoldButton fill label={t.googleSignIn}
+                <Sub>{t.walletRequired}</Sub>
+                <GoldButton fill label={t.createWallet}
                   onPress={() => (navigation.navigate as (n: string, p?: object) => void)('More', { screen: 'Settings' })} />
               </>
             )}
@@ -449,12 +447,12 @@ export default function Wallet() {
           <Row><TokenBadge symbol="ETH" />
             <Text style={s.value}>{t.balance}: {ethDisplay !== null
               ? `${fmt(ethDisplay, 18, 6)} Sepolia ETH`
-              : (app.address && !app.guest ? t.loading : '0 Sepolia ETH')}</Text></Row>
+              : (app.address ? t.loading : '0 Sepolia ETH')}</Text></Row>
           {faucetWait && <Sub>⏳ {t.faucetWait} {faucetLeftText}</Sub>}
           {ethConfirmedZero && <Sub>⚠️ {t.needSepoliaEth}</Sub>}
           <SepoliaFaucetButtons />
-          <GoldButton busy={busy} disabled={locked || faucetWait || ethConfirmedZero || !app.address || app.guest || (!app.demoMode && !app.unlocked)}
-            label={app.guest || (!app.demoMode && !app.unlocked) ? t.googleSignIn : faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
+          <GoldButton busy={busy} disabled={locked || faucetWait || ethConfirmedZero || !app.address || (!app.demoMode && !app.unlocked)}
+            label={(!app.demoMode && !app.unlocked) ? t.createWallet : faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
             onPress={() => void confirmFaucet()} />
         </Card>
         </View>

@@ -1,23 +1,31 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Image, Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
-import { isAddress, type Address } from 'viem';
+import { Alert, ScrollView, Switch, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import {
-  Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, GoogleButton, MainnetBanner,
+  Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner,
   Row, Screen, Sub, TestnetBadge, Title, localizeError, s, LanguagePicker } from '../components/ui';
 import { copySensitive } from '../utils/security';
 import { CHAINS } from '../config/chains';
 import { biometricGate } from '../wallet/biometric';
 import { colors } from '../theme';
 import { ProfileEditor } from '../components/ProfileEditor';
+import { accountFromSecret } from '../wallet/storage';
 
 export default function Settings() {
   const app = useApp(); const { t } = app;
   const [seed, setSeed] = useState<string | null>(null);
   const [privKey, setPrivKey] = useState<string | null>(null);
-  const [extAddr, setExtAddr] = useState('');
+  const [backupPassword, setBackupPassword] = useState('');
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restoreMode, setRestoreMode] = useState<'mnemonic' | 'privateKey' | null>(null);
+  const [restoreText, setRestoreText] = useState('');
+  const restorePreview = (() => {
+    if (!restoreMode || !restoreText.trim()) return null;
+    try { return accountFromSecret(restoreMode, restoreText.trim()).address; }
+    catch { return 'invalid' as const; }
+  })();
   useEffect(() => {
     if (!seed && !privKey) return undefined;
     const id = setTimeout(() => { setSeed(null); setPrivKey(null); }, 30_000);
@@ -28,10 +36,6 @@ export default function Settings() {
     fn().catch((e) => setErr(localizeError(t, e instanceof Error ? e.message : String(e))))
       .finally(() => setBusy(false));
   };
-  const prof = app.googleProfile;
-  const myLinks = prof ? app.walletLinks.filter((l) => l.sub === prof.sub) : [];
-  const autoLink = myLinks.find(
-    (l) => app.address && l.address.toLowerCase() === app.address.toLowerCase());
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28 }}>
@@ -39,48 +43,128 @@ export default function Settings() {
         <TestnetBadge compact /><DemoBanner /><MainnetBanner /><ErrorText text={err} />
         <ProfileEditor />
 
-        {/* ---- Google account + Linking the wallet ---- */}
+        {/* ---- Local wallet (no Google sign-in) ---- */}
         <Card>
-          <Title>{t.googleSignIn}</Title>
-          {prof ? (
-            <>
-              <Row>
-                {!!prof.picture && (
-                  <Image source={{ uri: prof.picture }}
-                    style={{ width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: colors.gold }} />
-                )}
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.value} numberOfLines={1}>{prof.name}</Text>
-                  <Text style={{ color: colors.muted, fontSize: 12 }} numberOfLines={1}>{prof.email}</Text>
-                </View>
-                {app.isAdminEmail && (
-                  <Text style={{ color: colors.gold, fontWeight: '900' }}>⚑ {t.adminTitle}</Text>
-                )}
-              </Row>
-              <Title>⬡ {t.linkWalletTitle}</Title>
-              <View style={{
-                backgroundColor: colors.bg2, borderColor: colors.goldDark, borderWidth: 1,
-                borderRadius: 14, padding: 14, gap: 6,
-              }}>
-                <Row>
-                  <Text style={[s.value, { flex: 1 }]}>{t.autoWallet}</Text>
-                  <Text style={{ color: colors.success, fontWeight: '900' }}>
-                    {autoLink ? t.linkStatusLinked : '…'}
-                  </Text>
-                </Row>
-                <Text selectable style={{ color: colors.text, fontSize: 12 }}>{app.address}</Text>
-                <GhostButton label={t.copyAddress} disabled={!app.address}
-                  onPress={() => run(async () => { await copySensitive(app.address ?? ''); })} />
-              </View>
-              <Sub>{t.googleProfileOnly}</Sub>
-              <GhostButton label={t.signOut} disabled={busy} onPress={() => run(app.signOut)} />
-            </>
-          ) : (
-            <GoogleButton busy={busy} label={t.googleSignIn} onPress={() => run(async () => {
-              if (!app.googleConfigured) throw new Error(t.googleSetupNeeded);
-              await app.googleSignIn();
-            })} />
+          <Title>⬡ {t.wallet}</Title>
+          <View style={{
+            backgroundColor: colors.bg2, borderColor: colors.goldDark, borderWidth: 1,
+            borderRadius: 14, padding: 14, gap: 6,
+          }}>
+            <Row>
+              <Text style={[s.value, { flex: 1 }]}>{t.wallet}</Text>
+              {app.isOwner && (
+                <Text style={{ color: colors.gold, fontWeight: '900' }}>⚑ {t.adminTitle}</Text>
+              )}
+            </Row>
+            <Text selectable style={{ color: colors.text, fontSize: 12 }}>{app.address}</Text>
+            <GhostButton label={t.copyAddress} disabled={!app.address}
+              onPress={() => run(async () => { await copySensitive(app.address ?? ''); })} />
+          </View>
+          <Sub>{t.walletLocalNote}</Sub>
+          <GhostButton label={t.signOut} disabled={busy} onPress={() => {
+            Alert.alert(t.signOut, t.exitWalletWarn, [
+              { text: t.cancel, style: 'cancel' },
+              { text: t.confirm, onPress: () => run(app.signOut) },
+            ]);
+          }} />
+        </Card>
+
+        {/* ---- Owner / admin wallet + recover another wallet ---- */}
+        <Card>
+          <Title>⚑ {t.ownerAdminTitle}</Title>
+          <Sub>{t.contractOwnerWallet}:</Sub>
+          <Text selectable style={{ color: colors.text, fontSize: 12 }}>{app.ownerAddress}</Text>
+          <Sub>{t.okxOwnerNote}</Sub>
+          <Sub>{t.connectOwnerUnavailable}</Sub>
+          {!!app.designatedOwner && (<>
+            <Sub>{t.designatedOwnerWallet}:</Sub>
+            <Text selectable style={{ color: colors.text, fontSize: 12 }}>{app.designatedOwner}</Text>
+          </>)}
+          {app.isOwner && <Sub>{t.ownerAdminActive}</Sub>}
+          <GoldButton label={t.designateOwner} busy={busy} disabled={!app.address}
+            onPress={() => Alert.alert(t.ownerAdminTitle, t.designateOwnerWarn, [
+              { text: t.cancel, style: 'cancel' },
+              { text: t.confirm, onPress: () => run(async () => {
+                if (app.biometricEnabled
+                  && !(await biometricGate(t.ownerAdminTitle))) {
+                  throw new Error(t.authRequired);
+                }
+                await app.designateOwnerWallet();
+              }) },
+            ])} />
+          {!!app.designatedOwner && (
+            <GhostButton label={t.clearDesignatedOwner} disabled={busy}
+              onPress={() => run(app.clearDesignatedOwner)} />
           )}
+          <Title>{t.restoreOtherWallet}</Title>
+          <Sub>{t.restoreOtherNote}</Sub>
+          <GhostButton label={t.restorePhrase} disabled={busy}
+            onPress={() => { setRestoreMode('mnemonic'); setRestoreText(''); }} />
+          <GhostButton label={t.restoreKey} disabled={busy}
+            onPress={() => { setRestoreMode('privateKey'); setRestoreText(''); }} />
+          {!!restoreMode && (<>
+            <Sub>{restoreMode === 'mnemonic' ? t.seedWarn : t.keyWarn}</Sub>
+            <Field value={restoreText} onChangeText={setRestoreText} multiline
+              autoCapitalize="none" autoCorrect={false}
+              placeholder={restoreMode === 'mnemonic' ? t.pasteSeed : t.pasteKey} />
+            {restorePreview === 'invalid' && (
+              <ErrorText text={restoreMode === 'mnemonic' ? t.invalidSeed : t.invalidKey} />
+            )}
+            {!!restorePreview && restorePreview !== 'invalid' && (
+              <Sub>{t.derivedAddress}: {restorePreview}</Sub>
+            )}
+            <GoldButton
+              label={restoreMode === 'mnemonic' ? t.restorePhrase : t.restoreKey}
+              busy={busy}
+              disabled={!restorePreview || restorePreview === 'invalid'}
+              onPress={() => Alert.alert(t.restoreOtherWallet, t.overwriteWalletWarn, [
+                { text: t.cancel, style: 'cancel' },
+                { text: t.confirm, style: 'destructive', onPress: () => run(async () => {
+                  if (app.biometricEnabled
+                    && !(await biometricGate(t.restoreOtherWallet))) {
+                    throw new Error(t.authRequired);
+                  }
+                  await app.saveAndOpenWallet(restoreMode, restoreText.trim());
+                  setRestoreText(''); setRestoreMode(null);
+                }) },
+              ])} />
+          </>)}
+        </Card>
+
+        {/* ---- Optional encrypted Google Drive backup ---- */}
+        <Card>
+          <Title>{t.cloudBackup}</Title>
+          <Sub>{t.driveOptionalNote}</Sub>
+          <Sub>{t.cloudBackupNote}</Sub>
+          <Field value={backupPassword} onChangeText={setBackupPassword}
+            secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+            placeholder={t.backupPassword} />
+          <Sub>{t.backupPasswordNote}</Sub>
+          {!!backupMsg && <Sub>{backupMsg}</Sub>}
+          <GoldButton label={t.cloudBackupUpload} busy={busy}
+            disabled={backupPassword.length < 6 || !app.meta}
+            onPress={() => run(async () => {
+              await app.cloudBackupUpload(backupPassword);
+              setBackupMsg(t.cloudBackupDone);
+            })} />
+          <GhostButton label={t.cloudBackupRestore} disabled={busy || backupPassword.length < 6}
+            onPress={() => {
+              Alert.alert(t.cloudBackupRestore, t.overwriteWalletWarn, [
+                { text: t.cancel, style: 'cancel' },
+                {
+                  text: t.confirm, style: 'destructive',
+                  onPress: () => run(async () => {
+                    await app.cloudBackupRestore(backupPassword);
+                    setBackupMsg(t.success);
+                  }),
+                },
+              ]);
+            }} />
+          <GhostButton label={t.cloudBackupDelete} disabled={busy}
+            onPress={() => run(async () => {
+              const deleted = await app.cloudBackupDelete();
+              setBackupMsg(deleted ? t.cloudBackupDeleted : t.cloudBackupNone);
+            })} />
         </Card>
 
         {/* ---- Language ---- */}
@@ -148,7 +232,7 @@ export default function Settings() {
             })} />
           </>}
           <GoldButton danger label={t.deleteWallet} disabled={!app.meta}
-            onPress={() => Alert.alert(t.deleteWallet, t.deleteWarn, [
+            onPress={() => Alert.alert(t.deleteWallet, t.deleteWalletWarn2, [
               { text: t.cancel, style: 'cancel' },
               { text: t.confirm, style: 'destructive', onPress: () => run(async () => {
                 if (app.biometricEnabled && !(await biometricGate(t.deleteWallet))) {
