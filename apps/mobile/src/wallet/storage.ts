@@ -223,7 +223,7 @@ const googleKeys = (sub: string) => {
 export interface ProvisionedWallet {
   meta: WalletMeta; account: LocalAccount; secret: string; created: boolean;
 }
-export async function provisionGoogleWallet(sub: string): Promise<ProvisionedWallet> {
+export async function readGoogleWallet(sub: string): Promise<ProvisionedWallet | null> {
   if (!sub) throw new Error('GOOGLE_NO_SUB');
   const keys = googleKeys(sub);
   const [blobRaw, metaRaw, keyRaw] = await Promise.all([
@@ -242,19 +242,33 @@ export async function provisionGoogleWallet(sub: string): Promise<ProvisionedWal
     }
     return { meta, account, secret, created: false };
   }
-  const secret = newMnemonic();
-  const account = accountFromSecret('mnemonic', secret);
+  return null;
+}
+
+/** Store a secret (e.g. adopted from the unified Drive vault) as this
+ *  account's local wallet, replacing any divergent local-only wallet. */
+export async function saveGoogleWalletSecret(
+  sub: string, kind: SecretKind, secret: string,
+): Promise<ProvisionedWallet> {
+  if (!sub) throw new Error('GOOGLE_NO_SUB');
+  const keys = googleKeys(sub);
+  const account = accountFromSecret(kind, secret);
   const deviceKey = await getRandomBytesAsync(32);
-  const blob = await encryptWithRawKey(JSON.stringify({ kind: 'mnemonic', secret }), deviceKey);
-  const meta: WalletMeta = { address: account.address, kind: 'mnemonic', createdAt: Date.now() };
-  // Parallel writes: sign-in must land in seconds, not after 3 serial
-  // Keystore round-trips.
+  const blob = await encryptWithRawKey(JSON.stringify({ kind, secret }), deviceKey);
+  const meta: WalletMeta = { address: account.address, kind, createdAt: Date.now() };
   await Promise.all([
     setSecure(keys.key, bytesToB64(deviceKey)),
     setSecure(keys.blob, JSON.stringify(blob)),
     setSecure(keys.meta, JSON.stringify(meta)),
   ]);
-  return { meta, account, secret, created: true };
+  return { meta, account, secret, created: false };
+}
+
+export async function provisionGoogleWallet(sub: string): Promise<ProvisionedWallet> {
+  const existing = await readGoogleWallet(sub);
+  if (existing) return existing;
+  const created = await saveGoogleWalletSecret(sub, 'mnemonic', newMnemonic());
+  return { ...created, created: true };
 }
 export async function deleteGoogleWallet(sub: string): Promise<void> {
   const keys = googleKeys(sub);

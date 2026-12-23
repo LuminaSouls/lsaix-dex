@@ -17,9 +17,10 @@ import {
 } from '../lib/onchain';
 import { setAutoAccount, personalSignAuto } from '../lib/wallet';
 import { openAutoWallet, exportAutoWalletPrivateKey } from '../lib/autowallet';
+import { openUnifiedWallet } from '../lib/walletVault';
 import {
   googleConfigured, loadGoogleProfile, loadWalletLinks, saveWalletLinks,
-  linkMessage, unlinkMessage, googleSignOut as gisSignOut, ensureDriveAccess,
+  linkMessage, unlinkMessage, googleSignOut as gisSignOut, ensureDriveAccess, getDriveToken, resetDriveAttempt,
   encryptLinksBackup, decryptLinksBackup, uploadLinksBackup, downloadLinksBackup,
   deleteLinksBackup, type GoogleProfile, type WalletLink,
 } from '../lib/google';
@@ -216,15 +217,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // no Connect Wallet. `connect` (kept for page call-sites) just ensures
   // the automatic wallet is open, prompting Google sign-in via Settings.
   const [googleProfile, setGoogleProfileState] = useState<GoogleProfile | null>(() => loadGoogleProfile());
-  const openWalletFor = useCallback(async (prof: GoogleProfile | null) => {
+  const openWalletFor = useCallback(async (prof: GoogleProfile | null, freshSignIn = false) => {
     if (!prof) { setAutoAccount(null); setAddress(null); setChainId(null); return; }
-    const account = await openAutoWallet(prof.sub);
+    // Unified wallet: same Google account = same wallet web + app, via
+    // the Drive appData vault. Falls back to this browser's wallet only
+    // when Drive consent/token is unavailable (offline/blocked popup).
+    let account;
+    try {
+      const token = getDriveToken() ?? await ensureDriveAccess(!freshSignIn);
+      account = await openUnifiedWallet(prof.sub, token);
+    } catch {
+      account = await openAutoWallet(prof.sub);
+    }
     setAutoAccount(account);
     setAddress(account.address);
     setChainId(11155111);
   }, []);
   useEffect(() => { void openWalletFor(googleProfile).catch(() => undefined); }, [googleProfile, openWalletFor]);
-  const setGoogleProfile = useCallback((prof: GoogleProfile | null) => { setGoogleProfileState(prof); }, []);
+  const setGoogleProfile = useCallback((prof: GoogleProfile | null) => {
+    if (prof) { resetDriveAttempt(); void openWalletFor(prof, true).catch(() => undefined); }
+    setGoogleProfileState(prof);
+  }, [openWalletFor]);
   const connect = useCallback(async () => {
     if (address) return;
     if (!googleProfile) { toast(t('googleSignInSettings'), 'info'); go('settings'); return; }

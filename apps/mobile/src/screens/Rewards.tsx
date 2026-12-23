@@ -19,12 +19,15 @@ import {
 import { rewardsDeployed, OFFICIAL_LINKS } from '../config/contracts';
 import { BadgesGallery } from '../components/Badges';
 import { ReferralCard } from '../components/Referral';
+import { useGridLayout } from '../components/useGridLayout';
 
 
 export default function Rewards() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
   const netFee = app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth;
+  // Website check-in grid: 6 columns on phone, 10 on wider screens, gap 8.
+  const checkinGrid = useGridLayout({ gap: 8, colsForWidth: (w) => (w >= 560 ? 10 : 6) });
   // Drawer deep-link: { section: 'checkin'|'promo'|'leaderboard', nonce }
   const route = useRoute<{ key: string; name: string; params?: { section?: string; nonce?: number } }>();
   const scrollRef = useRef<{ scrollTo: (o: { y: number; animated?: boolean }) => void } | null>(null);
@@ -146,21 +149,25 @@ export default function Rewards() {
         <View onLayout={(e) => { offsets.current.checkin = e.nativeEvent.layout.y; }}>
         <Card>
           <Row><Title>{t.checkinTitle}</Title><Text style={{ color: colors.gold, fontWeight: '900' }}>🔥 {effectiveStreak} {t.day}</Text></Row>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          <View onLayout={checkinGrid.onLayout} style={{
+            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
+          }}>
             {Array.from({ length: 30 }, (_, i) => i + 1).map((d) => {
               const claimed = d <= cycleDay && effectiveStreak > 0;
               const isToday = checkedToday ? d === cycleDay : d === nextCycleDay;
               const milestone = d === 7 || d === 15 || d === 30;
               return (
                 <View key={d} style={{
-                  width: 44, paddingVertical: 6, borderRadius: 10, alignItems: 'center',
+                  width: checkinGrid.itemWidth, aspectRatio: 1, padding: 2,
+                  borderRadius: 10, alignItems: 'center', justifyContent: 'center',
                   backgroundColor: claimed ? colors.gold : colors.bg2,
-                  borderColor: isToday ? colors.gold : milestone ? colors.violet : colors.border,
-                  borderWidth: isToday || milestone ? 2 : 1,
+                  borderColor: claimed && !isToday ? 'transparent'
+                    : isToday || milestone ? colors.gold : colors.borderSoft,
+                  borderWidth: isToday ? 2 : 1,
                 }}>
-                  <Text style={{ color: claimed ? colors.goldText : colors.text, fontWeight: '800', fontSize: 12 }}>{claimed ? '✓' : d}</Text>
-                  <Text style={{ color: claimed ? colors.goldText : colors.muted, fontSize: 10 }}>
-                    +{pointsForCycleDay(d, schedule)}{milestone ? ' ★' : ''}
+                  <Text style={{ color: claimed ? colors.goldText : colors.muted, fontSize: 12, lineHeight: 15 }}>{d}</Text>
+                  <Text style={{ color: claimed ? colors.goldText : colors.text, fontWeight: '700', fontSize: 13, lineHeight: 16 }}>
+                    +{pointsForCycleDay(d, schedule)}
                   </Text>
                 </View>
               );

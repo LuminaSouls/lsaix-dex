@@ -29,6 +29,9 @@ const LINKS_KEY = 'lsaix.googleLinks.v1';
 
 let accessToken: string | null = null;
 let accessTokenExpiresAt = 0;
+let driveAttempted = false;
+/** Allow a fresh interactive Drive consent after a new sign-in. */
+export const resetDriveAttempt = (): void => { driveAttempted = false; };
 export const getDriveToken = (): string | null =>
   accessToken && Date.now() < accessTokenExpiresAt ? accessToken : null;
 
@@ -122,9 +125,12 @@ export function googleSignOut(): void {
 }
 
 /** Incremental Drive consent — only when enabling cloud backup/restore. */
-export async function ensureDriveAccess(): Promise<string> {
+export async function ensureDriveAccess(silent = false): Promise<string> {
   const existing = getDriveToken();
   if (existing) return existing;
+  // Restored sessions try once silently; never nag with popups on load.
+  if (silent && driveAttempted) throw new Error('GOOGLE_DRIVE_SCOPE_DENIED');
+  driveAttempted = true;
   if (!googleConfigured()) throw new Error('GOOGLE_SETUP_NEEDED');
   await loadGis();
   return new Promise<string>((resolve, reject) => {
@@ -139,7 +145,7 @@ export async function ensureDriveAccess(): Promise<string> {
       },
       error_callback: () => reject(new Error('GOOGLE_CANCELLED')),
     });
-    client.requestAccessToken();
+    client.requestAccessToken(silent ? { prompt: '' } : undefined);
   });
 }
 

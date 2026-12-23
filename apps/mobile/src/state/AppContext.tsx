@@ -33,8 +33,9 @@ import * as E from '../chain/escrow';
 import * as B from '../chain/badges';
 import {
   useGoogleAuth, loadWalletLinks, saveWalletLinks, linkMessage, unlinkMessage,
-  type GoogleProfile, type WalletLink,
+  getAccessToken, DRIVE_SCOPE, type GoogleProfile, type WalletLink,
 } from '../auth/google';
+import { openUnifiedWallet } from '../auth/walletVault';
 import {
   uploadCloudBackup, restoreCloudBackup, deleteCloudBackup, findCloudBackup,
 } from '../auth/driveBackup';
@@ -240,13 +241,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     walletSubRef.current = prof.sub;
     (async () => {
       try {
-        const w = await provisionGoogleWallet(prof.sub);
+        // Unified wallet: same Google account = same wallet as the
+        // website (Drive appData vault). Local-only fallback only when
+        // no Drive token (restored session) or Drive is unreachable.
+        const driveToken = getAccessToken(DRIVE_SCOPE);
+        const w = driveToken
+          ? await openUnifiedWallet(prof.sub, driveToken).catch(() => provisionGoogleWallet(prof.sub))
+          : await provisionGoogleWallet(prof.sub);
         if (cancelled) return;
         secretRef.current = w.secret;
         // Enter immediately: account set = app opens. Everything else
         // (link record, balances, moderation) runs in the background
         // after the first frame, never blocking sign-in.
-        setMeta(w.meta); setAccount(w.account); setSecretKind('mnemonic');
+        setMeta(w.meta); setAccount(w.account); setSecretKind(w.meta.kind);
         setGuest(false);
         deferAfterPaint(() => {
           void (async () => {

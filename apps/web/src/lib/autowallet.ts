@@ -54,23 +54,42 @@ const unb64 = (s: string): Uint8Array =>
 
 const storageKey = (sub: string) => `lsaix.autowallet.${sub}`;
 
-/** Open (or create) the automatic wallet bound to a Google account. */
-export async function openAutoWallet(sub: string): Promise<PrivateKeyAccount> {
-  const key = await deviceKey();
+export interface AutoWallet { account: PrivateKeyAccount; privateKey: string; }
+
+/** Read this browser's stored wallet for the account, or null. */
+export async function readAutoWallet(sub: string): Promise<AutoWallet | null> {
   const raw = localStorage.getItem(storageKey(sub));
-  if (raw) {
-    const { iv, ct } = JSON.parse(raw) as { iv: string; ct: string };
-    const plain = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: unb64(iv) as BufferSource }, key, unb64(ct) as BufferSource);
-    const pk = new TextDecoder().decode(plain) as `0x${string}`;
-    return privateKeyToAccount(pk);
-  }
-  const pk = generatePrivateKey();
+  if (!raw) return null;
+  const key = await deviceKey();
+  const { iv, ct } = JSON.parse(raw) as { iv: string; ct: string };
+  const plain = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: unb64(iv) as BufferSource }, key, unb64(ct) as BufferSource);
+  const pk = new TextDecoder().decode(plain) as `0x${string}`;
+  return { account: privateKeyToAccount(pk), privateKey: pk };
+}
+
+/** Store an account (e.g. adopted from the unified Drive vault) locally. */
+export async function saveAutoWalletPk(sub: string, pk: string): Promise<void> {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(pk)) throw new Error('NO_WALLET');
+  const key = await deviceKey();
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv: iv as BufferSource }, key, new TextEncoder().encode(pk));
   localStorage.setItem(storageKey(sub), JSON.stringify({ iv: b64(iv), ct: b64(ct) }));
-  return privateKeyToAccount(pk);
+}
+
+export async function createAutoWallet(sub: string): Promise<AutoWallet> {
+  const pk = generatePrivateKey();
+  const account = privateKeyToAccount(pk);
+  await saveAutoWalletPk(sub, pk);
+  return { account, privateKey: pk };
+}
+
+/** Open (or create) the automatic wallet bound to a Google account. */
+export async function openAutoWallet(sub: string): Promise<PrivateKeyAccount> {
+  const existing = await readAutoWallet(sub);
+  if (existing) return existing.account;
+  return (await createAutoWallet(sub)).account;
 }
 
 /**
