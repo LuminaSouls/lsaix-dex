@@ -546,7 +546,7 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
           const reached = prog >= tier.threshold;
           const pct = Math.min(100, (prog / tier.threshold) * 100);
           const mintable = !!b && !b.owned && reached && b.active
-            && (b.canClaim === true || b.eligible === true);
+            && b.canClaim !== false;
           return (
             <div key={tier.week} className="list-item" style={{ alignItems: 'flex-start' }}>
               <span style={{ position: 'relative', display: 'inline-block' }}>

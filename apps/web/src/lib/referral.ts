@@ -102,11 +102,25 @@ export const referralBadgeMarker = (threshold: number): string => `[referral:${t
 export const referralBadgeDescription = (threshold: number): string =>
   `${referralBadgeMarker(threshold)} Minted for ${threshold} approved referrals on LuminaSouls DEX (Sepolia testnet). / تُسك عند ${threshold} إحالة معتمدة في LuminaSouls DEX.`;
 /** Find the on-chain badge for a tier by its marker/name. */
-export function findReferralBadge<T extends { name: string; description: string }>(
+type BadgeMatch = {
+  id?: number; owned?: boolean; canClaim?: boolean | null;
+  eligible?: boolean | null; whitelisted?: boolean | null; active?: boolean;
+};
+/** Duplicate badges exist on-chain (setup ran more than once): prefer the
+ *  copy the user already owns / can claim, then exact-marker, then newest. */
+const pickBadge = <T extends BadgeMatch>(cands: T[], exact: (b: T) => boolean): T | undefined =>
+  [...cands].sort((a, b) =>
+    Number(b.owned ?? false) - Number(a.owned ?? false)
+    || Number(b.canClaim === true) - Number(a.canClaim === true)
+    || Number(exact(b)) - Number(exact(a))
+    || Number(b.active ?? true) - Number(a.active ?? true)
+    || (b.id ?? 0) - (a.id ?? 0))[0];
+export function findReferralBadge<T extends { name: string; description: string } & BadgeMatch>(
   badges: T[], threshold: number,
 ): T | undefined {
-  return badges.find((b) => b.description.includes(referralBadgeMarker(threshold))
-    || b.name.startsWith(`Referral ${threshold} `) || b.name === `Referral ${threshold}`);
+  return pickBadge(badges.filter((b) => b.description.includes(referralBadgeMarker(threshold))
+    || b.name.startsWith(`Referral ${threshold} `) || b.name === `Referral ${threshold}`),
+  (b) => b.description.includes(referralBadgeMarker(threshold)));
 }
 
 /** Daily check-in NFT badges: First Day (condition 7 FirstCheckIn) +
@@ -133,11 +147,11 @@ export const checkinBadgeMarker = (week: number): string =>
 export const checkinBadgeDescription = (week: number): string => week === 0
   ? '[checkin:first-day] Minted for your first daily check-in on LuminaSouls DEX (Sepolia testnet). / تُسك عند أول تسجيل يومي في LuminaSouls DEX.'
   : `${checkinBadgeMarker(week)} Minted for a ${week * 7}-day daily check-in streak (Week ${week}) on LuminaSouls DEX (Sepolia testnet). / تُسك عند سلسلة تسجيل يومي ${week * 7} يومًا متصلة (أسبوع ${week}).`;
-export function findCheckinBadge<T extends { name: string; description: string; conditionType?: number; threshold?: bigint }>(
+export function findCheckinBadge<T extends { name: string; description: string; conditionType?: number; threshold?: bigint } & BadgeMatch>(
   badges: T[], week: number,
 ): T | undefined {
-  return badges.find((b) => b.description.includes(checkinBadgeMarker(week))
-    || (week === 0 && (b.conditionType === 7 || b.name.startsWith('First Day')))
-    || (week > 0 && b.conditionType === 1 && b.threshold === BigInt(week * 7)
-      && (b.name.startsWith(`Week ${week} `) || b.name === `Week ${week}`)));
+  return pickBadge(badges.filter((b) => b.description.includes(checkinBadgeMarker(week))
+    || (week === 0 && b.conditionType === 7)
+    || (week > 0 && b.conditionType === 1 && b.threshold === BigInt(week * 7))),
+  (b) => b.description.includes(checkinBadgeMarker(week)));
 }

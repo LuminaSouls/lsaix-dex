@@ -69,6 +69,17 @@ async function write(functionName: string, args: unknown[], value?: bigint): Pro
   } as never);
 }
 
+
+/** getBadge returns a Badge struct: viem decodes it as a named object.
+ *  Normalize to the positional tuple (tolerating an array shape too). */
+const badgeTuple = (raw: unknown): unknown[] => {
+  if (Array.isArray(raw)) return raw;
+  const o = (raw ?? {}) as Record<string, unknown>;
+  return [o.name, o.description, o.imageURI, o.metadataHash, o.conditionType,
+    o.threshold, o.claimPriceWei, o.maxSupply, o.minted, o.claimStart,
+    o.claimEnd, o.active];
+};
+
 const MAX_BADGES = 200;
 export async function fetchBadges(user: Address | null): Promise<BadgeView[]> {
   if (CONTRACTS.badges === ZERO) throw new Error('BADGES_NOT_DEPLOYED');
@@ -77,7 +88,7 @@ export async function fetchBadges(user: Address | null): Promise<BadgeView[]> {
   const ids = Array.from({ length: n }, (_, i) => i + 1);
   const views = await Promise.all(ids.map(async (id): Promise<BadgeView | null> => {
     try {
-      const b = await read<unknown[]>('getBadge', [BigInt(id)]);
+      const b = badgeTuple(await read<unknown>('getBadge', [BigInt(id)]));
       const [owned, eligible, canClaim, whitelisted] = user
         ? await Promise.all([
           read<boolean>('hasClaimed', [user, BigInt(id)]).catch(() => false),

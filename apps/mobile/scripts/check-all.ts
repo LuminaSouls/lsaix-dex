@@ -4,7 +4,7 @@
  * Exercises the same pure functions the app screens call, in admin mode
  * (simulated Google session with the admin email) and as a normal user.
  */
-import { legacyReferralCodeFor, normalizeShortReferralCode, referralCodeFor, referrerFromCode, resolveShortReferralCode, shortReferralCodeMatches, CHECKIN_BADGE_TIERS, REFERRAL_BADGE_TIERS } from '../src/chain/referral';
+import { legacyReferralCodeFor, normalizeShortReferralCode, referralCodeFor, referrerFromCode, resolveShortReferralCode, shortReferralCodeMatches, CHECKIN_BADGE_TIERS, REFERRAL_BADGE_TIERS, findCheckinBadge, findReferralBadge } from '../src/chain/referral';
 import {
   seedDemo, demoQuote, demoSwap, demoAddLiquidity, demoRemoveLiquidity,
   demoFaucet, demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints,
@@ -308,6 +308,17 @@ check('short referral code LS-XXXXXX + legacy decode + registry resolve + self/d
   assert(JSON.stringify(REFERRAL_BADGE_TIERS.map((t) => t.threshold)) === '[10,50,100,500]');
   assert(CHECKIN_BADGE_TIERS.length === 13);
   assert(JSON.stringify(CHECKIN_BADGE_TIERS.map((t) => t.threshold)) === '[1,7,14,21,28,35,42,49,56,63,70,77,84]');
+  // On-chain duplicates (seed + setup re-runs): match by condition/marker,
+  // preferring the copy the user can claim / already owns.
+  const chain = [
+    { id: 1, name: 'First Day / اليوم الأول', description: 'seed', conditionType: 7, threshold: 1n, canClaim: false, owned: false, active: true },
+    { id: 6, name: 'First Day / اليوم الأول', description: '[checkin:first-day] x', conditionType: 7, threshold: 1n, canClaim: true, owned: false, active: true },
+    { id: 7, name: 'Week 1 / شارة أسبوع 1', description: '[checkin:week1] x', conditionType: 1, threshold: 7n, canClaim: false, owned: false, active: true },
+    { id: 2, name: 'Referral 10 / شارة إحالات 10', description: '[referral:10] x', conditionType: 6, threshold: 10n, canClaim: false, owned: true, active: true },
+  ];
+  assert(findCheckinBadge(chain, 0)?.id === 6, 'first-day matches claimable duplicate');
+  assert(findCheckinBadge(chain, 1)?.id === 7, 'week1 matches by condition+threshold');
+  assert(findReferralBadge(chain, 10)?.id === 2, 'referral badge matches by marker');
   let selfThrew = false;
   try { demoClaimReferral(s, referrer, referrer); } catch { selfThrew = true; }
   assert(selfThrew);

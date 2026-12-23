@@ -263,13 +263,16 @@ export const badgesAbi = [
   fn('claim', 'payable', [u256('badgeId')]),
   fn('withdrawFees', 'nonpayable'),
   fn('badgeCount', 'view', [], [u256('')]),
-  fn('getBadge', 'view', [u256('badgeId')], [
+  // getBadge returns ONE Badge struct (tuple) on-chain — declaring the
+  // fields as flat outputs makes viem mis-decode (huge uint8) and every
+  // fetchBadges() entry was dropped, so created badges looked missing.
+  fn('getBadge', 'view', [u256('badgeId')], [{ name: '', type: 'tuple', components: [
     { name: 'name', type: 'string' }, { name: 'description', type: 'string' },
     { name: 'imageURI', type: 'string' }, { name: 'metadataHash', type: 'bytes32' },
     { name: 'conditionType', type: 'uint8' }, u256('threshold'), u256('claimPriceWei'),
     u256('maxSupply'), u256('minted'), u256('claimStart'), u256('claimEnd'),
     { name: 'active', type: 'bool' },
-  ]),
+  ] }]),
   fn('uri', 'view', [u256('badgeId')], [{ name: '', type: 'string' }]),
   fn('mintedCount', 'view', [u256('badgeId')], [u256('')]),
   fn('hasClaimed', 'view', [addr('user'), u256('badgeId')], [{ name: '', type: 'bool' }]),
