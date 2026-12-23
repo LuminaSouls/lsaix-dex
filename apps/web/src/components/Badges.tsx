@@ -19,7 +19,7 @@ import {
 import { publicClient } from '../lib/wallet';
 import type { MsgKey } from '../i18n';
 import { CheckinBadges, ReferralBadges } from './Referral';
-import { badgeArtKey, badgeDisplayName } from '../lib/referral';
+import { badgeArtKey, badgeDisplayName, hasOwnBadgeSection } from '../lib/referral';
 import { BadgeArtImg } from './BadgeArtImg';
 
 export interface BadgeStats {
@@ -131,6 +131,9 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
       default: return null;
     }
   };
+  // Referral + daily check-in tiers render once in their own sections
+  // below; the Achievement grid shows only the remaining badges.
+  const achievementBadges = badges.filter((b) => !hasOwnBadgeSection(b));
   const banned = modRecord?.status === 2;
   const wrongChain = deployed && !!address && chainId !== null && chainId !== 11155111;
   const nowSec = Math.floor(Date.now() / 1000);
@@ -169,12 +172,12 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
       {deployed && !badgesDeployed && <div className="notice">{t('badgeNotDeployed')}</div>}
       {err && <div className="notice danger">{err}</div>}
       {loading && <p className="small muted">{t('loading')}</p>}
-      {badges.length === 0 && !loading ? <Empty text={t('badgeNoBadges')} /> : (
+      {badges.length === 0 && !loading ? <Empty text={t('badgeNoBadges')} /> : achievementBadges.length === 0 ? null : (
         <div style={{
           display: 'grid', gap: 16,
           gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))',
         }}>
-          {badges.map((b) => {
+          {achievementBadges.map((b) => {
             const soldOut = b.maxSupply > 0n && b.minted >= b.maxSupply;
             const notStarted = b.claimStart > 0n && BigInt(nowSec) < b.claimStart;
             const ended = b.claimEnd > 0n && BigInt(nowSec) > b.claimEnd;

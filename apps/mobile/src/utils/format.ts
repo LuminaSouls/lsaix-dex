@@ -2,7 +2,14 @@ import { formatUnits, parseUnits } from 'viem';
 export const fmt = (v: bigint, decimals: number, max = 6): string => {
   const s = formatUnits(v, decimals);
   const [a, b = ''] = s.split('.');
-  const frac = b.slice(0, max).replace(/0+$/, '');
+  // Tiny positions (e.g. 0.0000005 LP) must not render as 0: extend the
+  // fraction until the first significant digits are visible.
+  let width = max;
+  if (v !== 0n && (a === '0' || a === '-0') && !/[1-9]/.test(b.slice(0, width))) {
+    const first = b.search(/[1-9]/);
+    if (first >= 0) width = Math.min(decimals, first + 3);
+  }
+  const frac = b.slice(0, width).replace(/0+$/, '');
   const grouped = (a ?? '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return frac ? `${grouped}.${frac}` : grouped;
 };
@@ -29,6 +36,10 @@ export const fmtCompactNum = (n: number): string => {
   if (abs >= 1e9) return `${trim(n / 1e9)}B`;
   if (abs >= 1e6) return `${trim(n / 1e6)}M`;
   if (abs >= 1e3) return `${trim(n / 1e3)}K`;
+  if (abs > 0 && abs < 0.01) {
+    // 0.001 SOUL staking positions rendered as "0" with 2dp trimming.
+    return n.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+  }
   return trim(n);
 };
 /** Compact token amount from bigint base units (reserves, balances in cards). */

@@ -74,7 +74,7 @@ interface Ctx {
   meta: WalletMeta | null; address: Address | null; guest: boolean;
   unlocked: boolean; account: LocalAccount | null; secretKind: SecretKind | null;
   biometricEnabled: boolean; setBiometricEnabled: (v: boolean) => void;
-  balances: Record<string, bigint>; poolsOnChain: OnChainPool[]; loading: boolean; error: string | null;
+  balances: Record<string, bigint>; poolsOnChain: OnChainPool[]; stakingOnChain: R.StakeData | null; loading: boolean; error: string | null;
   activity: Activity[];
   tokens: Token[]; customTokens: Token[];
   importCustomToken: (address: Address) => Promise<Token>;
@@ -185,6 +185,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [demo, setDemo] = useState<DemoState | null>(null);
   const [balances, setBalances] = useState<Record<string, bigint>>(zeroBalances());
   const [poolsOnChain, setPoolsOnChain] = useState<OnChainPool[]>([]);
+  const [stakingOnChain, setStakingOnChain] = useState<R.StakeData | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [customTokens, setCustomTokens] = useState<Token[]>([]);
   const [feeBps, setFeeBps] = useState(250);
@@ -312,12 +313,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       if (demoMode) { const d = stateRef.current.demo ?? await loadDemo(); await applyDemo(d); }
       else if (stateRef.current.address) {
-        const [b, p, fee] = await Promise.all([
+        const [b, p, fee, staking] = await Promise.all([
           fetchBalances(stateRef.current.chainId, stateRef.current.address),
           stateRef.current.chainId === 11155111 ? fetchPools(stateRef.current.address) : Promise.resolve([]),
           fetchFeeBps().catch(() => 250),
+          stateRef.current.chainId === 11155111
+            ? R.fetchStaking(stateRef.current.address).catch(() => null)
+            : Promise.resolve(null),
         ]);
         setBalances(b); setPoolsOnChain(p); setFeeBps(fee);
+        if (staking) setStakingOnChain(staking);
         L.fetchLaunchedTokens().then((list) => {
           setLaunchedTokens(list);
           registerCustomTokens([...stateRef.current.customTokens, ...list]);
@@ -428,7 +433,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setChainId: (c: ChainId) => { if (c === 11155111 || c === 1) setChainId(c); }, demoMode, demo,
     resetSimulation: async () => { await applyDemo(await resetDemo()); },
     meta, address, guest, unlocked: !!account, account, secretKind,
-    biometricEnabled, setBiometricEnabled, balances, poolsOnChain, loading, error, activity, refresh,
+    biometricEnabled, setBiometricEnabled, balances, poolsOnChain, stakingOnChain, loading, error, activity, refresh,
     tokens: [...BUILTIN_TOKENS, ...customTokens,
       ...(demoMode && demo ? demo.launch.tokens
         .filter((x) => !BUILTIN_TOKENS.some((b) => b.symbol === x.symbol) && !customTokens.some((c) => c.symbol === x.symbol))
@@ -939,7 +944,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       else { requireTrading(); await runTx('setBadgeWhitelist', `#${id}`, async () => B.setBadgeWhitelistOnChain(requireAccount(), id, users, allowed)); }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [lang, t, setLang, chainId, demoMode, demo, meta, address, guest, account, secretKind, biometricEnabled, setBiometricEnabled, balances, poolsOnChain, loading, error, activity, refresh, applyDemo, logActivity, customTokens, feeBps, isOwner, adminUnlocked, adminByEmail, launchedTokens, modRecord, warnDismissed, chainInvalidAttempts, refreshModeration, chainEscrowCase, google, walletLinks, platformSettings, userProfile, saveProfile]);
+  }), [lang, t, setLang, chainId, demoMode, demo, meta, address, guest, account, secretKind, biometricEnabled, setBiometricEnabled, balances, poolsOnChain, stakingOnChain, loading, error, activity, refresh, applyDemo, logActivity, customTokens, feeBps, isOwner, adminUnlocked, adminByEmail, launchedTokens, modRecord, warnDismissed, chainInvalidAttempts, refreshModeration, chainEscrowCase, google, walletLinks, platformSettings, userProfile, saveProfile]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

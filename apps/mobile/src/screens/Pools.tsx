@@ -34,6 +34,15 @@ export default function Pools() {
     fetchSyncPrices(pool.pair, true, tokenBySymbol(selected.a).decimals, tokenBySymbol(selected.b).decimals)
       .then(setSyncSeries).catch(() => undefined);
   }, [app.demoMode, selected, app.poolsOnChain]);
+  // Keep the open pool detail in sync with refreshed LP/reserves.
+  useEffect(() => {
+    if (!selected || app.demoMode) return;
+    const fresh = app.poolsOnChain.find((x) => x.a === selected.a && x.b === selected.b);
+    if (fresh && (fresh.lpMine !== selected.lpMine || fresh.reserveA !== selected.reserveA || fresh.reserveB !== selected.reserveB)) {
+      setSelected({ ...fresh, feesUsd: 0 });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.poolsOnChain]);
   const pools: PoolView[] = useMemo(() => app.demoMode
     ? (app.demo?.pools ?? []).map((p) => ({ a: p.a, b: p.b, reserveA: BigInt(p.reserveA), reserveB: BigInt(p.reserveB), lpMine: BigInt(p.lpMine), lpTotal: BigInt(p.lpTotal), feesUsd: p.feesUsd }))
     : app.poolsOnChain.map((p) => ({ ...p, feesUsd: 0 })), [app.demoMode, app.demo, app.poolsOnChain]);
@@ -121,7 +130,7 @@ export default function Pools() {
                 <Row><Text style={s.label}>{t.reserves}</Text>
                   <Text style={[s.value, { writingDirection: 'ltr', textAlign: 'right' }]}>{fmtCompact(p.reserveA, tokenBySymbol(p.a).decimals)} {p.a} · {fmtCompact(p.reserveB, tokenBySymbol(p.b).decimals)} {p.b}</Text></Row>
                 <Row><Text style={s.label}>{t.yourLp}</Text>
-                  <Text style={s.value}>{p.lpTotal > 0n ? `${(Number(p.lpMine * 10000n / p.lpTotal) / 100).toFixed(2)}%` : '0%'}</Text></Row>
+                  <Text style={[s.value, { writingDirection: 'ltr' }]}>{p.lpMine > 0n ? `${fmt(p.lpMine, 18, 8)} LP · ${p.lpTotal > 0n ? (Number(p.lpMine * 1000000n / p.lpTotal) / 10000).toFixed(4) : '0'}%` : '—'}</Text></Row>
                 <GoldButton label={t.addLiquidity} disabled={locked} onPress={() => { setSelected(p); setMode('add'); }} />
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <GhostButton grow label={t.poolDetail} onPress={() => { setSelected(p); setMode('add'); }} />

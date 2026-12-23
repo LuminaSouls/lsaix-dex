@@ -245,13 +245,17 @@ export default function Wallet() {
             ? app.demo.pools.filter((x) => BigInt(x.lpMine) > 0n).length === 0
               ? <Sub>{t.noActivity}</Sub>
               : app.demo.pools.filter((x) => BigInt(x.lpMine) > 0n).map((x) => (
-                <Row key={`${x.a}/${x.b}`}><Text style={s.value}>{x.a}/{x.b}</Text><Text style={s.label}>{fmt(BigInt(x.lpMine), 18, 4)} LP</Text></Row>))
+                <Row key={`${x.a}/${x.b}`}><Text style={s.value}>{x.a}/{x.b}</Text><Text style={s.label}>{fmt(BigInt(x.lpMine), 18, 8)} LP</Text></Row>))
             : app.poolsOnChain.filter((x) => x.lpMine > 0n).length === 0
               ? <Sub>{t.noActivity}</Sub>
               : app.poolsOnChain.filter((x) => x.lpMine > 0n).map((x) => (
-                <Row key={x.pair}><Text style={s.value}>{x.a}/{x.b}</Text><Text style={s.label}>{fmt(x.lpMine, 18, 4)} LP</Text></Row>))}
+                <Row key={x.pair}><Text style={s.value}>{x.a}/{x.b}</Text><Text style={s.label}>{fmt(x.lpMine, 18, 8)} LP</Text></Row>))}
           <Row><Text style={s.label}>{t.stakingSummary}</Text>
-            <Text style={s.value}>{app.demoMode && app.demo ? `${fmt(demoTotalStaked(app.demo), 18, 2)} SOUL · ${app.demo.rewards.positions.filter((x) => x.active).length} ${t.position}` : '—'}</Text></Row>
+            <Text style={s.value}>{app.demoMode && app.demo
+              ? `${fmt(demoTotalStaked(app.demo), 18, 6)} SOUL · ${app.demo.rewards.positions.filter((x) => x.active).length} ${t.position}`
+              : app.stakingOnChain
+                ? `${fmt(app.stakingOnChain.positions.filter((x) => x.active).reduce((a, x) => a + x.amount, 0n), 18, 6)} SOUL · ${app.stakingOnChain.positions.filter((x) => x.active).length} ${t.position}`
+                : '—'}</Text></Row>
           <Row><Text style={s.label}>{t.pointsSummary}</Text>
             <Text style={s.value}>{app.demoMode && app.demo ? `${app.demo.rewards.points} ${t.pts}` : '—'}</Text></Row>
         </Card>

@@ -37,6 +37,9 @@ export default function Stake() {
     finally { setLoadingChain(false); }
   }, [onChain, app.address]);
   useEffect(() => { void load(); }, [load, app.activity.length]);
+  // Central refresh (TxConfirm/runTx) also reloads staking; mirror it so a
+  // position appears immediately even if this screen's own read lagged.
+  useEffect(() => { if (app.stakingOnChain) setChain(app.stakingOnChain); }, [app.stakingOnChain]);
 
   const tiers = onChain && chain
     ? chain.tiers.map((x) => ({ tier: x.tier, days: Math.round(x.durationSec / 86400), aprBps: x.aprBps, multiplierBps: x.multiplierBps }))
