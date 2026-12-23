@@ -678,3 +678,68 @@ pre { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
 @media (max-width: 639px) { .login-card { padding: 22px 16px; } .tx-modal { padding: 16px; } }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .btn.block { display: flex; width: 100%; }
+
+/* ---------- Live-site audit fixes: contrast, spacing, tables, tab bar ---------- */
+.grid, .pool-grid, .stake-plans, .trade-layout { align-items: start; }
+.grid > .card, .trade-layout > .card { height: auto; align-self: start; }
+.pool-card { align-self: start; }
+.drawer-group { color: #e6dbff; font-size: 12px; letter-spacing: .02em; }
+.drawer-item:disabled, .btn:disabled, .chip:disabled { opacity: .72; }
+.fav-btn { color: var(--muted); }
+.input::placeholder, textarea.input::placeholder, .amount-input::placeholder {
+  color: var(--muted); opacity: 1;
+}
+.table-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+table.tbl { min-width: 560px; }
+.tbl th, .tbl td { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+.tbl th { color: #e6dbff; }
+@media (max-width: 639px) {
+  .tabbar { padding-inline: 2px; }
+  .tabbar a {
+    flex: 1 1 0; min-width: 0; height: 100%; padding: 5px 2px 6px;
+    gap: 3px; color: #e6dbff; font-size: 11px; line-height: 1.15;
+    overflow: visible; white-space: normal; text-overflow: clip;
+  }
+  .tabbar a .ic { display: grid; place-items: center; width: 24px; height: 24px; flex: 0 0 24px; }
+  .tabbar .tab-label {
+    display: block; max-width: 100%; min-height: 25px; text-align: center;
+    overflow-wrap: anywhere; hyphens: auto;
+  }
+  .tabbar a.active { color: var(--gold); }
+}
+/* Accept/reject: one exact geometry for every confirmation pair. */
+.tx-actions, .confirm-actions {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px; margin-top: 16px; align-items: stretch;
+}
+.tx-actions .btn, .confirm-actions .btn {
+  width: 100%; min-width: 0; max-width: 100%;
+  height: 54px; min-height: 54px; max-height: 54px;
+  padding: 0 12px; margin: 0; border-width: 1px; border-radius: 14px;
+  font-size: 15px; line-height: 19px; font-weight: 800;
+  align-self: stretch; justify-self: stretch;
+  white-space: normal; overflow-wrap: anywhere; text-align: center;
+}
+.tx-actions .btn.primary, .confirm-actions .btn.primary { border-color: transparent; }
+.confirm-actions { margin-top: 12px; }
+/* Visible, tappable consent checkbox on web login. */
+.consent-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  min-height: 48px; padding: 10px 12px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: 14px;
+  background: var(--bg-3); color: var(--text); text-align: start; cursor: pointer;
+}
+.consent-row input[type="checkbox"] {
+  width: 22px; height: 22px; flex: 0 0 22px; margin: 0;
+  accent-color: var(--gold); cursor: pointer;
+}
+.consent-row span { flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); line-height: 1.45; }
+.login-google { width: 100%; min-height: 54px; align-items: center; }
+.login-google > div { width: 100%; display: flex; justify-content: center; }
+.google-disabled {
+  width: 100%; min-height: 54px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  padding: 0 20px; border: 1px solid #dadce0; background: #fff; color: #1f1f1f;
+  font: inherit; font-size: 16px; font-weight: 700;
+}
+.google-disabled:disabled { opacity: .72; cursor: not-allowed; }

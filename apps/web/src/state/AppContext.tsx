@@ -196,20 +196,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return t('error');
   }, [t]);
   const refreshOnchain = useCallback(async () => {
-    if (!isDeployed || !address) return;
-    // Independent reads: a staking/pool RPC hiccup must not wipe balances,
-    // and TxConfirm awaits this after the receipt so LP + staking positions
-    // appear immediately after add-liquidity / stake transactions.
+    if (!isDeployed) return;
+    // Guests still see live pools/staking totals (zero-address reads);
+    // only balances/points need a wallet. Independent reads: a staking/
+    // pool RPC hiccup must not wipe balances, and TxConfirm awaits this
+    // after the receipt so positions appear right after a transaction.
+    // A failed first read settles to empty instead of loading forever.
+    const zero = '0x0000000000000000000000000000000000000000' as Address;
     const [bals, pts, pools, staking] = await Promise.all([
-      readBalances(address).catch(() => null),
-      readPoints(address).catch(() => null),
+      address ? readBalances(address).catch(() => null) : Promise.resolve(null),
+      address ? readPoints(address).catch(() => null) : Promise.resolve(null),
       readPools(address).catch(() => null),
-      readStaking(address).catch(() => null),
+      readStaking(address ?? zero).catch(() => null),
     ]);
     if (bals) setOnchainBalances(bals);
     if (pts) setOnchainPoints(pts.points);
     if (pools) setOnchainPools(pools);
+    else setOnchainPools((prev) => prev ?? []);
     if (staking) setOnchainStaking(staking);
+    else setOnchainStaking((prev) => prev ?? {
+      count: 0n, totalStaked: 0n, rewardsPool: 0n, positions: [], tiers: [],
+    });
   }, [address]);
   useEffect(() => { void refreshOnchain(); }, [refreshOnchain]);
 

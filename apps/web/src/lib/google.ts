@@ -115,10 +115,15 @@ export async function renderGoogleButton(
       } catch (e) { onError(e instanceof Error ? e : new Error('GOOGLE_FAILED')); }
     },
   });
+  // Clear any previously rendered button first: re-rendering on a language
+  // change otherwise stacks the old-language (e.g. Arabic) button next to
+  // the new one. Outline theme keeps the official multicolor G logo.
+  el.replaceChildren();
+  const gisLocale = locale === 'zh' ? 'zh-CN' : locale === 'pt' ? 'pt-BR' : locale;
   window.google!.accounts.id.renderButton(el, {
-    theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with',
+    theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with',
     logo_alignment: 'left', width: Math.max(240, Math.min(400, el.clientWidth || 360)),
-    ...(locale ? { locale } : {}),
+    ...(gisLocale ? { locale: gisLocale } : {}),
   });
 }
 

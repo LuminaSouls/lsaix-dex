@@ -86,7 +86,7 @@ function PresaleCard({ p }: { p: DemoPresale }) {
       {st === 'live' && (
         <div className="row wrap">
           <input className="input grow" dir="ltr" inputMode="decimal" value={amt} style={{ maxWidth: 160 }}
-            onChange={(e) => setAmt(e.target.value.replace(/[^0-9.]/g, ''))} aria-label={t('contributeEth')} />
+            onChange={(e) => setAmt(e.target.value.replace(/[^0-9.]/g, ''))} aria-label={t('contributeEth')} placeholder="0.0" />
           <button className="btn primary" disabled={busy} onClick={contribute}>{t('contributeEth')}</button>
         </div>
       )}
@@ -202,7 +202,7 @@ export function LaunchPage() {
   const field = (label: string, value: string, onChange: (v: string) => void, type = 'text') => (
     <label className="field"><span>{label}</span>
       <input className="input" type={type} dir={type === 'text' ? undefined : 'ltr'} value={value}
-        onChange={(e) => onChange(e.target.value)} /></label>
+        onChange={(e) => onChange(e.target.value)} placeholder={label} /></label>
   );
   return (
     <>
@@ -505,7 +505,7 @@ export function RewardsPage() {
               void refreshOnchain();
             }}>{t('retry')}</button>
           </div>
-          <div className="table-wrap"><table className="tbl" style={{ minWidth: 320 }}>
+          <div className="table-wrap"><table className="tbl" style={{ minWidth: 520 }}>
             <thead><tr><th>{t('rank')}</th><th>{t('user')}</th><th>{t('points')}</th><th /></tr></thead>
             <tbody>
               {lbVisible.map((row) => (

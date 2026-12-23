@@ -119,7 +119,9 @@ export function PoolsPage() {
       </div>
       <div className="trade-layout">
         <div className="card">
-          <h2>{t('pools')}</h2>
+          {deployed && sorted.length === 0 && (
+            <Empty text={onchainPools === null ? t('loading') : t('noPositions')} />
+          )}
           <div className="grid cols-2 pool-grid">
             {sorted.map((p) => {
               const tvl = Number(demoValueTusdc(demo, p.a, BigInt(p.reserveA)) + demoValueTusdc(demo, p.b, BigInt(p.reserveB))) / 1e6;
@@ -180,13 +182,13 @@ export function PoolsPage() {
           <h2>{pool ? `${t('addLiquidity')}: ${a}/${b}` : t('createPool')}</h2>
           <label className="field"><span>{t('amountA')} · {t('balance')}: <span className="num">{fmtRaw(balA, a, 6)}</span></span>
             <div className="row">
-              <input ref={amtARef} className="input grow" dir="ltr" inputMode="decimal" value={amtA}
+              <input ref={amtARef} className="input grow" dir="ltr" inputMode="decimal" value={amtA} placeholder="0.0" aria-label={t('amountA')}
                 onChange={(e) => onAmtA(e.target.value.replace(/[^0-9.]/g, ''))} />
               <button className="token-btn" onClick={() => setPicker('a')}><TokenIcon sym={a} size={26} />{a} ▾</button>
             </div></label>
           <label className="field"><span>{t('amountB')} · {t('balance')}: <span className="num">{fmtRaw(balB, b, 6)}</span></span>
             <div className="row">
-              <input className="input grow" dir="ltr" inputMode="decimal" value={amtB}
+              <input className="input grow" dir="ltr" inputMode="decimal" value={amtB} placeholder="0.0" aria-label={t('amountB')}
                 onChange={(e) => onAmtB(e.target.value.replace(/[^0-9.]/g, ''))} />
               <button className="token-btn" onClick={() => setPicker('b')}><TokenIcon sym={b} size={26} />{b} ▾</button>
             </div></label>
@@ -307,7 +309,7 @@ export function StakePage() {
       </div>
       <div className="card glow" style={{ marginBottom: 16 }}>
         <label className="field"><span>{t('stakeAmount')} (SOUL) · {t('availableBalance')}: <span className="num">{fmtRaw(soulBal, 'SOUL', 4)} SOUL</span></span>
-          <input className="input" dir="ltr" inputMode="decimal" value={amount}
+          <input className="input" dir="ltr" inputMode="decimal" value={amount} placeholder="0.0" aria-label={t('stakeAmount')}
             onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} /></label>
         <div className="row wrap" style={{ marginBottom: 12 }}>
           {[25, 50, 75].map((pct) => <button key={pct} className="chip" onClick={() => setPct(pct)}>{pct}%</button>)}

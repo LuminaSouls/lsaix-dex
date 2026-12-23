@@ -599,13 +599,13 @@ export function BannedPage() {
               <h2>{t('appealTitle')}</h2>
               <label className="field"><span>{t('appealExplain')}</span>
                 <textarea className="input" rows={4} maxLength={2000} value={text}
-                  onChange={(e) => setText(e.target.value)} /></label>
+                  onChange={(e) => setText(e.target.value)} placeholder={t('appealExplain')} /></label>
               <label className="field"><span>{t('appealEvidence')}</span>
                 <input className="input" dir="ltr" maxLength={512} value={evidence}
-                  onChange={(e) => setEvidence(e.target.value)} /></label>
+                  onChange={(e) => setEvidence(e.target.value)} placeholder={t('appealEvidence')} /></label>
               <label className="field"><span>{t('appealContact')}</span>
                 <input className="input" maxLength={120} value={contact}
-                  onChange={(e) => setContact(e.target.value)} /></label>
+                  onChange={(e) => setContact(e.target.value)} placeholder={t('appealContact')} /></label>
               <button className="btn primary big block" disabled={busy || !text.trim()} onClick={() => {
                 tx.confirm({ title: t('appealTitle'), rows: [[t('caseId'), `#${c.id}`]],
                   platformFeeSoul: null,
@@ -735,10 +735,10 @@ function FaucetAdminMonitor() {
       <div className="grid cols-2">
         <label className="field"><span>{t('faucetThresholdClaims')}</span>
           <input className="input" dir="ltr" inputMode="numeric" value={settings.thresholdClaims}
-            onChange={(e) => save({ ...settings, thresholdClaims: Math.min(1000000, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)) })} /></label>
+            onChange={(e) => save({ ...settings, thresholdClaims: Math.min(1000000, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)) })} placeholder="0" /></label>
         <label className="field"><span>{t('faucetTargetClaims')}</span>
           <input className="input" dir="ltr" inputMode="numeric" value={settings.targetClaims}
-            onChange={(e) => save({ ...settings, targetClaims: Math.min(10000000, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)) })} /></label>
+            onChange={(e) => save({ ...settings, targetClaims: Math.min(10000000, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)) })} placeholder="0" /></label>
       </div>
       <button className="btn primary big block" disabled={busy || !isOwner || refillItems.length === 0} onClick={openRefill}>
         {t('faucetRefill')}
@@ -815,11 +815,11 @@ export function AdminPage() {
             </div></label>
           <div className="grid cols-3">
             <label className="field"><span>{t('codePoints')}</span>
-              <input className="input" dir="ltr" inputMode="numeric" value={pts} onChange={(e) => setPts(e.target.value.replace(/\D/g, ''))} /></label>
+              <input className="input" dir="ltr" inputMode="numeric" value={pts} onChange={(e) => setPts(e.target.value.replace(/\D/g, ''))} placeholder="0" /></label>
             <label className="field"><span>{t('codeMaxUsers')}</span>
-              <input className="input" dir="ltr" inputMode="numeric" value={maxUsers} onChange={(e) => setMaxUsers(e.target.value.replace(/\D/g, ''))} /></label>
+              <input className="input" dir="ltr" inputMode="numeric" value={maxUsers} onChange={(e) => setMaxUsers(e.target.value.replace(/\D/g, ''))} placeholder="0" /></label>
             <label className="field"><span>{t('codeExpiryDays')}</span>
-              <input className="input" dir="ltr" inputMode="numeric" value={expiry} onChange={(e) => setExpiry(e.target.value.replace(/\D/g, ''))} /></label>
+              <input className="input" dir="ltr" inputMode="numeric" value={expiry} onChange={(e) => setExpiry(e.target.value.replace(/\D/g, ''))} placeholder="0" /></label>
           </div>
           <button className="btn primary big block" disabled={busy || !code.trim()} onClick={() => run(async () => {
             const p = boundedInt(pts, 1, 1000000);
@@ -876,7 +876,7 @@ export function AdminPage() {
             <h2>{t('feeSettings')}</h2>
             <label className="field"><span>{t('feeBpsLabel')}</span>
               <input className="input" dir="ltr" inputMode="numeric" value={fee}
-                onChange={(e) => setFee(e.target.value.replace(/\D/g, ''))} /></label>
+                onChange={(e) => setFee(e.target.value.replace(/\D/g, ''))} placeholder="0" /></label>
             <p className="small muted"><span className="num">{(Math.min(MAX_FEE_BPS, Number(fee) || 0) / 100).toFixed(2)}%</span> · {t('feeToProject')}</p>
             <button className="btn primary block" disabled={busy} onClick={() => run(async () => {
               const bps = Math.min(MAX_FEE_BPS, Math.max(0, Number(fee) || 0));
@@ -907,7 +907,7 @@ export function AdminPage() {
               <input className="input grow mono" dir="ltr" placeholder="0x…" value={awardAddr}
                 onChange={(e) => setAwardAddr(e.target.value.trim())} aria-label={lang === 'ar' ? 'عنوان المستلم' : 'Recipient address'} />
               <input className="input" dir="ltr" inputMode="numeric" value={awardAmt} style={{ maxWidth: 140 }}
-                onChange={(e) => setAwardAmt(e.target.value.replace(/\D/g, ''))} aria-label={t('awardAmount')} />
+                onChange={(e) => setAwardAmt(e.target.value.replace(/\D/g, ''))} aria-label={t('awardAmount')} placeholder="0" />
               <button className="btn violet" disabled={busy || (deployed && !isAddressLike(awardAddr)) || !(Number(awardAmt) > 0)}
                 onClick={() => run(async () => {
                   const amt = Math.min(1000000, Number(awardAmt) || 0);
@@ -942,7 +942,7 @@ function NftLaunchAdmin() {
     <label className="field"><span>{label}</span>
       <input className="input" dir={numeric || String(key).includes('Url') ? 'ltr' : undefined}
         inputMode={numeric ? 'numeric' : undefined} value={String(st[key])}
-        onChange={(e) => setSt({ ...st, [key]: numeric ? Number(e.target.value.replace(/\D/g, '')) || 0 : e.target.value })} /></label>
+        onChange={(e) => setSt({ ...st, [key]: numeric ? Number(e.target.value.replace(/\D/g, '')) || 0 : e.target.value })} placeholder={label} /></label>
   );
   return (
     <div className="card glow">
@@ -1047,7 +1047,7 @@ function ModerationAdmin() {
         </div>
       )}
       <label className="field" style={{ marginTop: 12 }}><span>{t('modReason')}</span>
-        <input className="input" maxLength={280} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+        <input className="input" maxLength={280} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('modReason')} /></label>
       <div className="row wrap">
         {(['warn', 'ban', 'unban', 'clearWarnings'] as const).map((a) => (
           <button key={a} className="btn" disabled={busy || !target}
@@ -1067,7 +1067,7 @@ function ModerationAdmin() {
             () => app.doConfiscate('staking', target, reason))}>{t('modConfiscateStaking')}</button>
         <input className="input" dir="ltr" inputMode="numeric" style={{ maxWidth: 90 }}
           value={presaleId} onChange={(e) => setPresaleId(e.target.value.replace(/\D/g, ''))}
-          aria-label={t('modPresaleId')} />
+          aria-label={t('modPresaleId')} placeholder="0" />
         <button className="btn danger" disabled={busy || !target}
           onClick={() => target && confirm(t('modConfiscatePresale'), `${t('modConfiscateWarn')}\n${reason}`,
             () => app.doConfiscate('presale', target, reason, boundedInt(presaleId, 0, 100000)))}>
@@ -1148,13 +1148,13 @@ function LeaderboardAdmin() {
       <div className="grid cols-3">
         <label className="field"><span>{t('lbMinPoints')}</span>
           <input className="input" dir="ltr" inputMode="numeric" value={cfg.minPoints}
-            onChange={(e) => setCfg({ ...cfg, minPoints: boundedInt(e.target.value, 0, 1000000) || 0 })} /></label>
+            onChange={(e) => setCfg({ ...cfg, minPoints: boundedInt(e.target.value, 0, 1000000) || 0 })} placeholder="0" /></label>
         <label className="field"><span>{t('lbMinCheckins')}</span>
           <input className="input" dir="ltr" inputMode="numeric" value={cfg.minCheckIns}
-            onChange={(e) => setCfg({ ...cfg, minCheckIns: boundedInt(e.target.value, 0, 10000) || 0 })} /></label>
+            onChange={(e) => setCfg({ ...cfg, minCheckIns: boundedInt(e.target.value, 0, 10000) || 0 })} placeholder="0" /></label>
         <label className="field"><span>{t('lbSnapshotDate')}</span>
           <input className="input" dir="ltr" type="date" value={cfg.snapshotDate}
-            onChange={(e) => setCfg({ ...cfg, snapshotDate: e.target.value })} /></label>
+            onChange={(e) => setCfg({ ...cfg, snapshotDate: e.target.value })} placeholder="YYYY-MM-DD" /></label>
       </div>
       <div className="row wrap">
         <button className="btn" onClick={() => {
@@ -1179,7 +1179,7 @@ function LeaderboardAdmin() {
       </div>
       <label className="field" style={{ marginTop: 12 }}><span>{t('lbSeed')}</span>
         <input className="input" dir="ltr" maxLength={128} value={seed}
-          onChange={(e) => setSeed(e.target.value)} /></label>
+          onChange={(e) => setSeed(e.target.value)} placeholder={t('lbSeed')} /></label>
       <div className="row wrap">
         <button className="btn" disabled={!seed} onClick={() => {
           const pool = eligibleBelowTop500(ranked(), cfg);
@@ -1226,17 +1226,18 @@ export function GoogleCard() {
   const btnRef = useRef<HTMLDivElement>(null);
   const [password, setPassword] = useState(''); const [busy, setBusy] = useState(false);
   const [refCode, setRefCode] = useState(() => { try { return localStorage.getItem('lsaix.pendingReferral.v1') ?? ''; } catch { return ''; } });
+  const [agreed, setAgreed] = useState(false);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     try { await fn(); toast(t('success'), 'ok'); }
     catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
   };
   useEffect(() => {
-    if (!app.googleProfile && app.googleConfigured && btnRef.current) {
+    if (agreed && !app.googleProfile && app.googleConfigured && btnRef.current) {
       renderGoogleButton(btnRef.current, app.setGoogleProfile,
         (e) => toast(errText(e), 'err'), app.lang).catch((e) => toast(errText(e), 'err'));
     }
-  }, [app.googleProfile, app.googleConfigured, app.lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [agreed, app.googleProfile, app.googleConfigured, app.lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const prof = app.googleProfile;
   return (
     <div className="card login-card">
@@ -1245,14 +1246,17 @@ export function GoogleCard() {
       <p className="small muted login-sub">{t('loginNote')}</p>
       <div><TestnetBadge /></div>
       {!prof && (
-        <label className="field"><span>{app.lang === 'ar' ? 'رمز دعوة صديق (اختياري)' : 'Friend invite code (optional)'}</span>
-          <input className="input mono" dir="ltr" maxLength={80} value={refCode}
+        <label className="field"><span>{t('inviteCodeOptional')}</span>
+          <input className="input mono" dir="ltr" maxLength={80} value={refCode} placeholder="LS-XXXXXX"
             onChange={(e) => { const v = e.target.value.toUpperCase(); setRefCode(v);
               try { localStorage.setItem('lsaix.pendingReferral.v1', v); } catch { /* ignore */ } }} /></label>
       )}
       {!prof && (
         <div className="login-legal">
-          <p className="small muted">{t('agreeTerms')}</p>
+          <label className="consent-row">
+            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+            <span>{t('agreeTerms')}</span>
+          </label>
           <LegalLinks />
         </div>
       )}
@@ -1297,13 +1301,14 @@ export function GoogleCard() {
           </div>
           <button className="btn" style={{ marginTop: 12 }} onClick={app.googleSignOut}>{t('googleSignOut')}</button>
         </>
-      ) : app.googleConfigured ? (
+      ) : app.googleConfigured && agreed ? (
         <div className="login-google" ref={btnRef} />
       ) : (
         <>
-          <button className="btn primary" onClick={() => toast(t('googleSetupNeeded'), 'info')}>
-            <GoogleG /> {t('googleSignIn')}</button>
-          <p className="small muted">{t('googleSetupNeeded')}</p>
+          <button type="button" className="google-disabled" disabled={!agreed}
+            onClick={() => toast(t('googleSetupNeeded'), 'info')}>
+            <GoogleG size={22} /> {t('googleSignIn')}</button>
+          {!app.googleConfigured && <p className="small muted">{t('googleSetupNeeded')}</p>}
         </>
       )}
       {!prof && <p className="xs muted login-trust">🔒 {t('googleProfileOnly')}</p>}
@@ -1344,7 +1349,7 @@ export function SettingsPage() {
               <button key={v} className={`chip${slippage === v ? ' active' : ''}`} onClick={() => setSlippage(v)}>{v}%</button>
             ))}
             <input className="input" style={{ maxWidth: 110 }} dir="ltr" inputMode="decimal" value={slippage}
-              onChange={(e) => setSlippage(Number(e.target.value))} aria-label={t('slippageSetting')} />
+              onChange={(e) => setSlippage(Number(e.target.value))} aria-label={t('slippageSetting')} placeholder="0.0" />
           </div>
           <div style={{ height: 16 }} />
           <h2>{t('mode')}</h2>
@@ -1363,12 +1368,12 @@ export function SettingsPage() {
             <input className="input" dir="ltr" value={exportType}
               onChange={(e) => setExportType(e.target.value)}
               placeholder={t('privateKeyTypeConfirm')} aria-label={t('privateKeyTypeConfirm')} />
-            <div className="row wrap" style={{ marginTop: 8 }}>
+            <div className="confirm-actions">
+              <button className="btn ghost" onClick={() => { setExportWarn(false); setExportType(''); }}>{t('cancel')}</button>
               <button className="btn danger" disabled={exportType !== 'EXPORT'}
                 onClick={() => void app.revealPrivateKey()
                   .then((k) => { setPrivKey(k); setExportWarn(false); setExportType(''); })
                   .catch((e) => app.toast(app.errText(e), 'err'))}>{t('exportPrivateKey')}</button>
-              <button className="btn ghost" onClick={() => { setExportWarn(false); setExportType(''); }}>{t('cancel')}</button>
             </div>
           </>)}
           {privKey && (<>

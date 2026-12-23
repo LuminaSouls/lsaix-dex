@@ -115,7 +115,7 @@ export function HomePage() {
       <div style={{ height: 16 }} />
       <button className="card glow" style={{ textAlign: 'start', color: 'inherit', width: '100%' }} onClick={() => go('nft')}>
         <div style={{ fontSize: 26 }} aria-hidden>♛</div>
-        <b>{lang === 'ar' ? 'سك مجموعة Lumina Souls — 5,555' : 'Lumina Souls NFT Mint — 5,555'}</b>
+        <b>{t('homeNftMint')}</b>
         <p className="small muted" style={{ lineHeight: 1.7 }}>
           {lang === 'ar'
             ? 'OG أول 100 والسك مجاني، WL وFCFS و200 عشوائي. التاريخ والسعر غير مؤكدين بعد.'
@@ -125,7 +125,7 @@ export function HomePage() {
       <div style={{ height: 16 }} />
       <button className="card glow" style={{ textAlign: 'start', color: 'inherit', width: '100%' }} onClick={() => go('referral')}>
         <div style={{ fontSize: 26 }} aria-hidden>🎁</div>
-        <b>{lang === 'ar' ? 'دعوة صديق — رابطك ورمزك وإحالاتك' : 'Invite a friend — your link, code and referrals'}</b>
+        <b>{t('homeInvite')}</b>
         <p className="small muted" style={{ lineHeight: 1.7 }}>
           {lang === 'ar'
             ? 'ادعُ أصدقاءك إلى المنصة واحصل على نقاط، وسيحصلون أيضًا على نقاط بعد اعتماد الإدارة.'
@@ -357,7 +357,7 @@ export function TradePage() {
                   <button key={v} className={`chip${slippage === v ? ' active' : ''}`} onClick={() => setSlippage(v)}>{v}%</button>
                 ))}
                 <input className="input" style={{ maxWidth: 110 }} inputMode="decimal" dir="ltr" value={slippage}
-                  onChange={(e) => setSlippage(Number(e.target.value))} aria-label={t('slippage')} />
+                  onChange={(e) => setSlippage(Number(e.target.value))} aria-label={t('slippage')} placeholder="0.0" />
               </div>
             </label>
             <button className="btn primary block" onClick={() => setSettingsOpen(false)}>{t('close')}</button>
