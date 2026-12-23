@@ -255,6 +255,17 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); min
 }
 .toast.ok { border-color: rgba(123, 227, 168, 0.6); }
 .toast.err { border-color: rgba(255, 122, 122, 0.6); }
+.tx-toast { display: flex; align-items: center; gap: var(--sp-3); min-width: min(320px, 92vw); }
+.tx-toast .tx-ic { flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; font-size: 18px; font-weight: 900; }
+.tx-toast .tx-ic.ok { color: var(--success); }
+.tx-toast .tx-ic.err { color: var(--danger); }
+.tx-spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--border-soft); border-top-color: var(--gold); animation: tx-spin 0.8s linear infinite; }
+@keyframes tx-spin { to { transform: rotate(360deg); } }
+.tx-toast .tx-body { flex: 1; min-width: 0; }
+.tx-toast .tx-title { font-weight: 800; overflow-wrap: anywhere; }
+.tx-toast .tx-sub { color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.tx-toast a { color: var(--gold); font-size: var(--fs-xs); font-weight: 700; }
+.tx-toast .tx-x { background: none; border: 0; color: var(--muted); font-size: 16px; width: 32px; height: 32px; flex: 0 0 32px; }
 
 /* ---------- Chart ---------- */
 .chart-wrap { width: 100%; min-width: 0; }

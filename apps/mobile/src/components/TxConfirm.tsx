@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
-import { ErrorText, GhostButton, GoldButton, Row, Sub, Title, localizeError, s } from './ui';
+import { GhostButton, GoldButton, Row, Sub, Title, localizeError, s } from './ui';
 import { colors } from '../theme';
-import { shortAddr } from '../utils/format';
 import { waitTx } from '../chain/client';
 
 /**
@@ -29,44 +28,44 @@ export interface TxRequest {
   closeOnSuccess?: boolean;
 }
 
-type Status = 'confirm' | 'pending' | 'success' | 'failed';
+interface TxToast { id: number; title: string; state: 'pending' | 'success' | 'failed'; hash?: string; err?: string }
 
 export function useTxConfirm() {
   const app = useApp();
   const { t } = app;
   const [req, setReq] = useState<TxRequest | null>(null);
-  const [status, setStatus] = useState<Status>('confirm');
-  const [err, setErr] = useState<string | null>(null);
-  const [hash, setHash] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<TxToast[]>([]);
+  const toastId = useRef(0);
 
-  const confirm = (r: TxRequest) => { setReq(r); setStatus('confirm'); setErr(null); setHash(null); };
-  const close = () => { if (status !== 'pending') setReq(null); };
+  const confirm = (r: TxRequest) => setReq(r);
+  const close = () => setReq(null);
+  const dismiss = (id: number) => setToasts((ts) => ts.filter((x) => x.id !== id));
+  const patch = (id: number, patchToast: Partial<TxToast>) =>
+    setToasts((ts) => ts.map((x) => (x.id === id ? { ...x, ...patchToast } : x)));
+
   const execute = async () => {
     if (!req) return;
-    setStatus('pending'); setErr(null);
+    const r = req;
+    // MetaMask-style: the sheet closes immediately on approval and a
+    // small floating toast spins while the tx runs, then shows ✓/✕.
+    setReq(null);
+    const id = ++toastId.current;
+    setToasts((ts) => [...ts, { id, title: r.title, state: 'pending' }]);
     try {
-      const h = await req.action();
+      const h = await r.action();
       if (typeof h === 'string' && h.startsWith('0x')) {
-        setHash(h);
+        patch(id, { hash: h });
         if (!app.demoMode && (await waitTx(h as `0x${string}`)) !== 'success') {
           throw new Error('TX_REVERTED');
         }
       }
-      // Wallet balances/pools refresh immediately after every successful
-      // tx, before the sheet closes or success is shown. (runTx already
-      // refreshes; this also covers direct actions like approvals/badges.)
       await app.refresh();
-      req.after?.();
-      if (req.closeOnSuccess) {
-        setReq(null);
-        setStatus('confirm');
-        setHash(null);
-        return;
-      }
-      setStatus('success');
+      r.after?.();
+      patch(id, { state: 'success' });
+      setTimeout(() => dismiss(id), 6000);
     } catch (e) {
-      setStatus('failed');
-      setErr(localizeError(t, e instanceof Error ? e.message : String(e)));
+      patch(id, { state: 'failed', err: localizeError(t, e instanceof Error ? e.message : String(e)) });
+      setTimeout(() => dismiss(id), 10000);
     }
   };
 
@@ -77,7 +76,7 @@ export function useTxConfirm() {
     </Row>
   );
 
-  const element = (
+  const element = (<>
     <Modal visible={!!req} transparent animationType="slide" onRequestClose={close}>
       <Pressable style={s.overlay} onPress={close}>
         <Pressable style={[s.sheet, { maxHeight: '92%' }]} onPress={() => undefined}>
@@ -101,32 +100,40 @@ export function useTxConfirm() {
               </View>
             )}
           </View>
-          {status === 'pending' && (
-            <View style={{ alignItems: 'center', gap: 8 }}>
-              <ActivityIndicator color={colors.gold} />
-              <Sub>{t.txPending}</Sub>
-            </View>
-          )}
-          {status === 'success' && <Text style={{ color: colors.success, fontWeight: '900', textAlign: 'center' }}>✓ {app.demoMode ? t.simulated : t.txSuccess}</Text>}
-          {status === 'failed' && <Text style={{ color: colors.danger, fontWeight: '900', textAlign: 'center' }}>✕ {t.txFailed}</Text>}
-          <ErrorText text={err} />
-          {hash && (
-            <GhostButton label={t.viewOnEtherscan}
-              onPress={() => void Linking.openURL(`https://sepolia.etherscan.io/tx/${hash}`)} />
-          )}
           </ScrollView>
-          {status === 'confirm' && (
-            <>
-              <GoldButton label={t.confirm} onPress={() => void execute()} />
-              <GhostButton label={t.reject} onPress={close} />
-            </>
-          )}
-          {(status === 'success' || status === 'failed') && (
-            <GoldButton label={t.done} onPress={close} />
-          )}
+          <GoldButton label={t.confirm} onPress={() => void execute()} />
+          <GhostButton label={t.reject} onPress={close} />
         </Pressable>
       </Pressable>
     </Modal>
-  );
+    {toasts.length > 0 && (
+      <View pointerEvents="box-none" style={{ position: 'absolute', bottom: 92, start: 16, end: 16, gap: 8, zIndex: 999, elevation: 12 }}>
+        {toasts.map((x) => (
+          <Pressable key={x.id}
+            onPress={() => { if (x.hash) void Linking.openURL(`https://sepolia.etherscan.io/tx/${x.hash}`); }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface2, borderWidth: 1,
+              borderColor: x.state === 'success' ? colors.success : x.state === 'failed' ? colors.danger : colors.borderSoft,
+              borderRadius: 16, paddingVertical: 12, paddingHorizontal: 16 }}>
+            {x.state === 'pending'
+              ? <ActivityIndicator color={colors.gold} />
+              : <Text style={{ fontSize: 20, fontWeight: '900', color: x.state === 'success' ? colors.success : colors.danger }}>
+                  {x.state === 'success' ? '✓' : '✕'}</Text>}
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontWeight: '800' }}>{x.title}</Text>
+              <Text style={{ color: colors.muted, fontSize: 12 }}>
+                {x.state === 'pending' ? t.txPending : x.state === 'success' ? (app.demoMode ? t.simulated : t.txSuccess) : (x.err ?? t.txFailed)}
+                {x.hash ? ` · ${t.viewOnEtherscan}` : ''}
+              </Text>
+            </View>
+            {x.state !== 'pending' && (
+              <Pressable onPress={() => dismiss(x.id)} hitSlop={10}>
+                <Text style={{ color: colors.muted, fontSize: 16 }}>✕</Text>
+              </Pressable>
+            )}
+          </Pressable>
+        ))}
+      </View>
+    )}
+  </>);
   return { confirm, element };
 }

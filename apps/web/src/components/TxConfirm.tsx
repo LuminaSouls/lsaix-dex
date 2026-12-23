@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { shortAddr } from '../lib/format';
 import { waitForTx } from '../lib/onchain';
@@ -25,46 +25,47 @@ export interface TxRequest {
   closeOnSuccess?: boolean;
 }
 
-type Status = 'confirm' | 'pending' | 'success' | 'failed';
+interface TxToast { id: number; title: string; state: 'pending' | 'success' | 'failed'; hash?: string; err?: string }
 
 export function useTxConfirm() {
   const app = useApp();
   const { t, address, deployed, errText, refreshOnchain } = app;
   const [req, setReq] = useState<TxRequest | null>(null);
-  const [status, setStatus] = useState<Status>('confirm');
-  const [err, setErr] = useState<string | null>(null);
-  const [hash, setHash] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<TxToast[]>([]);
+  const toastId = useRef(0);
 
-  const confirm = (r: TxRequest) => { setReq(r); setStatus('confirm'); setErr(null); setHash(null); };
-  const close = () => { if (status !== 'pending') setReq(null); };
+  const confirm = (r: TxRequest) => setReq(r);
+  const close = () => setReq(null);
+  const dismiss = (id: number) => setToasts((ts) => ts.filter((x) => x.id !== id));
+  const patch = (id: number, patchToast: Partial<TxToast>) =>
+    setToasts((ts) => ts.map((x) => (x.id === id ? { ...x, ...patchToast } : x)));
+
   const execute = async () => {
     if (!req) return;
-    setStatus('pending'); setErr(null);
+    const r = req;
+    // MetaMask-style: the form closes immediately on approval and a
+    // small floating toast spins while the tx runs, then shows ✓/✕.
+    setReq(null);
+    const id = ++toastId.current;
+    setToasts((ts) => [...ts, { id, title: r.title, state: 'pending' }]);
     try {
-      const h = await req.action();
+      const h = await r.action();
       if (typeof h === 'string' && h.startsWith('0x')) {
-        setHash(h);
-        // Balances must reflect the tx the moment success is shown:
-        // wait for the receipt, then refresh wallet balances/points
-        // before closing (faucet/check-in) or showing success.
+        patch(id, { hash: h });
         if (deployed) await waitForTx(h as `0x${string}`);
       }
       if (deployed) await refreshOnchain();
-      req.after?.();
-      if (req.closeOnSuccess) {
-        setReq(null);
-        setStatus('confirm');
-        setHash(null);
-        return;
-      }
-      setStatus('success');
+      r.after?.();
+      patch(id, { state: 'success' });
+      setTimeout(() => dismiss(id), 6000);
     } catch (e) {
-      setStatus('failed');
-      setErr(errText(e));
+      patch(id, { state: 'failed', err: errText(e) });
+      setTimeout(() => dismiss(id), 10000);
     }
   };
 
-  const element = req ? (
+  const element = (<>
+    {req ? (
     <div className="modal-back" onClick={close}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={req.title} onClick={(e) => e.stopPropagation()}>
         <div style={{ textAlign: 'center' }}>
@@ -91,30 +92,36 @@ export function useTxConfirm() {
             <span className="k"><b>{t('txTotal')} ({t('exclNetworkFee')})</b></span>
             <span className="v num" style={{ color: 'var(--gold)' }}><b>{req.total}</b></span></div>
         )}
-        {status === 'pending' && <p className="small" style={{ textAlign: 'center' }}>⏳ {t('txPending')}</p>}
-        {status === 'success' && (
-          <p className="small" style={{ textAlign: 'center', color: 'var(--success)', fontWeight: 800 }}>
-            ✓ {deployed ? t('txSuccess') : t('demoBadge')}</p>
-        )}
-        {status === 'failed' && (
-          <p className="small danger" style={{ textAlign: 'center', fontWeight: 800 }}>✕ {t('txFailed')}</p>
-        )}
-        {err && <div className="notice danger">{err}</div>}
-        {hash && (
-          <a className="btn ghost block" target="_blank" rel="noopener noreferrer"
-            href={`https://sepolia.etherscan.io/tx/${hash}`}>{t('viewTx')} ↗</a>
-        )}
         <div style={{ height: 12 }} />
-        {status === 'confirm' && (<>
-          <button className="btn primary big block" onClick={() => void execute()}>{t('confirm')}</button>
-          <div style={{ height: 8 }} />
-          <button className="btn ghost block" onClick={close}>{t('reject')}</button>
-        </>)}
-        {(status === 'success' || status === 'failed') && (
-          <button className="btn primary big block" onClick={close}>{t('done')}</button>
-        )}
+        <button className="btn primary big block" onClick={() => void execute()}>{t('confirm')}</button>
+        <div style={{ height: 8 }} />
+        <button className="btn ghost block" onClick={close}>{t('reject')}</button>
       </div>
     </div>
-  ) : null;
+    ) : null}
+    {toasts.length > 0 && (
+      <div className="toasts" aria-live="polite">
+        {toasts.map((x) => (
+          <div key={x.id} className={`toast tx-toast ${x.state === 'success' ? 'ok' : x.state === 'failed' ? 'err' : ''}`}>
+            <span className={`tx-ic ${x.state === 'success' ? 'ok' : x.state === 'failed' ? 'err' : ''}`}>
+              {x.state === 'pending' ? <span className="tx-spinner" /> : x.state === 'success' ? '✓' : '✕'}
+            </span>
+            <span className="tx-body">
+              <span className="tx-title">{x.title}</span>
+              <span className="tx-sub" style={{ display: 'block' }}>
+                {x.state === 'pending' ? t('txPending') : x.state === 'success' ? (deployed ? t('txSuccess') : t('demoBadge')) : (x.err ?? t('txFailed'))}
+              </span>
+              {x.hash && (
+                <a target="_blank" rel="noopener noreferrer" href={`https://sepolia.etherscan.io/tx/${x.hash}`}>{t('viewTx')} ↗</a>
+              )}
+            </span>
+            {x.state !== 'pending' && (
+              <button className="tx-x" aria-label={t('done')} onClick={() => dismiss(x.id)}>✕</button>
+            )}
+          </div>
+        ))}
+      </div>
+    )}
+  </>);
   return { confirm, element };
 }
