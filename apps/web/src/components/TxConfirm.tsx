@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { shortAddr } from '../lib/format';
+import { waitForTx } from '../lib/onchain';
 
 /**
  * Wallet-style (MetaMask-like) transaction confirmation modal. Every
@@ -28,7 +29,7 @@ type Status = 'confirm' | 'pending' | 'success' | 'failed';
 
 export function useTxConfirm() {
   const app = useApp();
-  const { t, address, deployed, errText } = app;
+  const { t, address, deployed, errText, refreshOnchain } = app;
   const [req, setReq] = useState<TxRequest | null>(null);
   const [status, setStatus] = useState<Status>('confirm');
   const [err, setErr] = useState<string | null>(null);
@@ -41,7 +42,14 @@ export function useTxConfirm() {
     setStatus('pending'); setErr(null);
     try {
       const h = await req.action();
-      if (typeof h === 'string' && h.startsWith('0x')) setHash(h);
+      if (typeof h === 'string' && h.startsWith('0x')) {
+        setHash(h);
+        // Balances must reflect the tx the moment success is shown:
+        // wait for the receipt, then refresh wallet balances/points
+        // before closing (faucet/check-in) or showing success.
+        if (deployed) await waitForTx(h as `0x${string}`);
+      }
+      if (deployed) await refreshOnchain();
       req.after?.();
       if (req.closeOnSuccess) {
         setReq(null);

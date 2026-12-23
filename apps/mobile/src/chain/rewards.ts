@@ -302,10 +302,10 @@ export const faucetPauseOnChain = (a: LocalAccount, pause: boolean) =>
   write(a, ACTIVE_FAUCET, faucetIsV2 ? faucetV2Abi : faucetAbi, pause ? 'pause' : 'unpause');
 export async function faucetSetAmountsOnChain(a: LocalAccount, soulWei: bigint, usdcRaw: bigint): Promise<Hash> {
   if (!faucetIsV2) return write(a, ACTIVE_FAUCET, faucetAbi, 'setAmounts', [soulWei, usdcRaw]);
-  // FaucetV2: SOUL stays funded mode; tUSDC is mint-on-claim.
-  const h1 = await write(a, ACTIVE_FAUCET, faucetV2Abi, 'setToken', [CONTRACTS.soul, soulWei, false]);
-  if ((await waitTx(h1)) !== 'success') throw new Error('TX_REVERTED');
-  return write(a, ACTIVE_FAUCET, faucetV2Abi, 'setToken', [CONTRACTS.tusdc, usdcRaw, true]);
+  // FaucetV2 is SOUL-only by owner decision: configure SOUL (funded mode)
+  // and never add another token, whatever legacy amount was passed in.
+  void usdcRaw;
+  return write(a, ACTIVE_FAUCET, faucetV2Abi, 'setToken', [CONTRACTS.soul, soulWei, false]);
 }
 export const faucetSetCooldownOnChain = (a: LocalAccount, cooldownSec: number) =>
   write(a, ACTIVE_FAUCET, faucetIsV2 ? faucetV2Abi : faucetAbi, 'setCooldown', [BigInt(cooldownSec)]);

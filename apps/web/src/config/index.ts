@@ -44,6 +44,7 @@ const DEPLOYED = {
   "factory": "0xcd1b0c2149b666ac0f3fe7d6d8691d567cd61f8a",
   "router": "0xa929cfec0bc4a4d99644c5b6d08536aecb2aebf5",
   "faucet": "0xae33da00b188cd4809558caf52566d4278b61bc7",
+  "faucetV2": "0x436189ba208212e5f11c459737f90b6e72405983",
   "points": "0x7dd620131e02c56b3d46a5c318d5df9f890d2d09",
   "staking": "0xc566db31f9a89c91f5b7da4a52ec69c0f7617f47",
   "dailyCheckIn": "0xb6586f11f522551c483c18d1b7c51fd5c3df9d86",
@@ -71,10 +72,10 @@ export const CONTRACTS = {
   factory: envAddr(env.VITE_FACTORY_ADDRESS || DEPLOYED.factory),
   router: envAddr(env.VITE_ROUTER_ADDRESS || DEPLOYED.router),
   faucet: envAddr(env.VITE_FAUCET_ADDRESS || DEPLOYED.faucet),
-  // FaucetV2 (mint-on-claim). Zero until the owner deploys it from
-  // deploy/faucet-v2.html; set VITE_FAUCET_V2_ADDRESS (and the new mintable
-  // token addresses) after deployment, or bake the address in here.
-  faucetV2: envAddr(env.VITE_FAUCET_V2_ADDRESS),
+  // FaucetV2 deployed by the owner (2026-12-23): 0.01 SOUL only, funded
+  // balance, 24h cooldown. Baked in as the default active faucet;
+  // VITE_FAUCET_V2_ADDRESS can still override it.
+  faucetV2: envAddr(env.VITE_FAUCET_V2_ADDRESS || DEPLOYED.faucetV2),
   soul: envAddr(env.VITE_SOUL_ADDRESS || DEPLOYED.soul),
   weth: envAddr(env.VITE_WETH_ADDRESS || DEPLOYED.weth),
   tusdc: envAddr(env.VITE_TUSDC_ADDRESS || DEPLOYED.tusdc),

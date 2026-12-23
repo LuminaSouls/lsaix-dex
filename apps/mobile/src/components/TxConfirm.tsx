@@ -4,6 +4,7 @@ import { useApp } from '../state/AppContext';
 import { ErrorText, GhostButton, GoldButton, Row, Sub, Title, localizeError, s } from './ui';
 import { colors } from '../theme';
 import { shortAddr } from '../utils/format';
+import { waitTx } from '../chain/client';
 
 /**
  * Wallet-style (MetaMask-like) transaction confirmation sheet. Every
@@ -45,7 +46,16 @@ export function useTxConfirm() {
     setStatus('pending'); setErr(null);
     try {
       const h = await req.action();
-      if (typeof h === 'string' && h.startsWith('0x')) setHash(h);
+      if (typeof h === 'string' && h.startsWith('0x')) {
+        setHash(h);
+        if (!app.demoMode && (await waitTx(h as `0x${string}`)) !== 'success') {
+          throw new Error('TX_REVERTED');
+        }
+      }
+      // Wallet balances/pools refresh immediately after every successful
+      // tx, before the sheet closes or success is shown. (runTx already
+      // refreshes; this also covers direct actions like approvals/badges.)
+      await app.refresh();
       req.after?.();
       if (req.closeOnSuccess) {
         setReq(null);
