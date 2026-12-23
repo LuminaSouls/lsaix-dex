@@ -47,7 +47,7 @@ export default function Pools() {
     ? (app.demo?.pools ?? []).map((p) => ({ a: p.a, b: p.b, reserveA: BigInt(p.reserveA), reserveB: BigInt(p.reserveB), lpMine: BigInt(p.lpMine), lpTotal: BigInt(p.lpTotal), feesUsd: p.feesUsd }))
     : app.poolsOnChain.map((p) => ({ ...p, feesUsd: 0 })), [app.demoMode, app.demo, app.poolsOnChain]);
   const locked = app.chainId === 1;
-  const guestLive = !app.demoMode && (app.guest || !app.unlocked || !app.address);
+  const guestLive = !app.demoMode && (!app.unlocked || !app.address);
   const liquidityState = (a: TokenSymbol, b: TokenSymbol) => {
     const x = parseAmount(amtA, tokenBySymbol(a).decimals);
     const y = parseAmount(amtB, tokenBySymbol(b).decimals);
@@ -192,7 +192,7 @@ export default function Pools() {
             <Sub>{t.reserves}: {fmtCompact(selected.reserveA, tokenBySymbol(selected.a).decimals)} {selected.a} · {fmtCompact(selected.reserveB, tokenBySymbol(selected.b).decimals)} {selected.b}</Sub>
             <Sub>{t.tvl}: {tvl(selected)} · {t.apy}: {apy(selected)} · {t.yourLp}: {fmt(selected.lpMine, 18)}</Sub>
             {amountForm(selected.a, selected.b)}
-            <GoldButton busy={busy} disabled={locked || guestLive || liquidityState(selected.a, selected.b).empty || liquidityState(selected.a, selected.b).insufficient} label={guestLive ? t.googleSignIn : liquidityState(selected.a, selected.b).empty ? t.enterAmount : liquidityState(selected.a, selected.b).insufficient ? t.insufficient : t.addLiquidity} onPress={() => tx.confirm({ title: `${t.addLiquidity}: ${selected.a}/${selected.b}`, rows: [[selected.a, amtA || '0'], [selected.b, amtB || '0']], platformFeeSoul: null, networkFee: netFee, total: `${amtA || '0'} ${selected.a} + ${amtB || '0'} ${selected.b}`, action: () => app.doAdd(selected.a, selected.b, parseAmount(amtA, tokenBySymbol(selected.a).decimals), parseAmount(amtB, tokenBySymbol(selected.b).decimals)), after: () => setMode('list') })} />
+            <GoldButton busy={busy} disabled={locked || guestLive || liquidityState(selected.a, selected.b).empty || liquidityState(selected.a, selected.b).insufficient} label={guestLive ? t.createWallet : liquidityState(selected.a, selected.b).empty ? t.enterAmount : liquidityState(selected.a, selected.b).insufficient ? t.insufficient : t.addLiquidity} onPress={() => tx.confirm({ title: `${t.addLiquidity}: ${selected.a}/${selected.b}`, rows: [[selected.a, amtA || '0'], [selected.b, amtB || '0']], platformFeeSoul: null, networkFee: netFee, total: `${amtA || '0'} ${selected.a} + ${amtB || '0'} ${selected.b}`, action: () => app.doAdd(selected.a, selected.b, parseAmount(amtA, tokenBySymbol(selected.a).decimals), parseAmount(amtB, tokenBySymbol(selected.b).decimals)), after: () => setMode('list') })} />
             <GhostButton label={t.removeLiquidity} disabled={selected.lpMine === 0n} onPress={() => setMode('remove')} />
             <GhostButton label={t.back} onPress={() => setMode('list')} />
           </Card>
@@ -204,7 +204,7 @@ export default function Pools() {
             <View style={{ flexDirection: 'row', gap: 8 }}>{[25, 50, 75, 100].map((v) => <GhostButton grow key={v} label={pct === v ? `✓ ${v}%` : `${v}%`} onPress={() => setPct(v)} />)}</View>
             <Field value={String(pct)} onChangeText={(v) => setPct(Math.max(0, Math.min(100, Number(v) || 0)))} keyboardType="number-pad" placeholder={t.percent} />
             {selected.lpTotal > 0n && <Sub>≈ {fmt(selected.lpMine * BigInt(pct) / 100n * selected.reserveA / selected.lpTotal, tokenBySymbol(selected.a).decimals)} {selected.a} + {fmt(selected.lpMine * BigInt(pct) / 100n * selected.reserveB / selected.lpTotal, tokenBySymbol(selected.b).decimals)} {selected.b}</Sub>}
-            <GoldButton busy={busy} disabled={locked || guestLive || pct === 0 || selected.lpMine === 0n || (!app.demoMode && (app.balances.ETH ?? 0n) === 0n)} label={guestLive ? t.googleSignIn : t.removeLiquidity} onPress={() => tx.confirm({ title: `${t.removeLiquidity}: ${selected.a}/${selected.b}`, rows: [[t.percent, `${pct}%`], [t.yourLp, `${fmt(selected.lpMine, 18)} LP`]], platformFeeSoul: null, networkFee: netFee, action: () => app.doRemove(selected.a, selected.b, pct), after: () => setMode('list') })} />
+            <GoldButton busy={busy} disabled={locked || guestLive || pct === 0 || selected.lpMine === 0n || (!app.demoMode && (app.balances.ETH ?? 0n) === 0n)} label={guestLive ? t.createWallet : t.removeLiquidity} onPress={() => tx.confirm({ title: `${t.removeLiquidity}: ${selected.a}/${selected.b}`, rows: [[t.percent, `${pct}%`], [t.yourLp, `${fmt(selected.lpMine, 18)} LP`]], platformFeeSoul: null, networkFee: netFee, action: () => app.doRemove(selected.a, selected.b, pct), after: () => setMode('list') })} />
             <GhostButton label={t.back} onPress={() => setMode('list')} />
           </Card>
         )}
@@ -215,7 +215,7 @@ export default function Pools() {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}><TokenPicker value={newA} exclude={newB} onChange={setNewA} /><TokenPicker value={newB} exclude={newA} onChange={setNewB} /></View>
             {pools.some((p) => (p.a === newA && p.b === newB) || (p.a === newB && p.b === newA)) && <Sub>{t.exists}</Sub>}
             {amountForm(newA, newB)}
-            <GoldButton busy={busy} disabled={locked || guestLive || liquidityState(newA, newB).empty || liquidityState(newA, newB).insufficient} label={guestLive ? t.googleSignIn : liquidityState(newA, newB).empty ? t.enterAmount : liquidityState(newA, newB).insufficient ? t.insufficient : t.createPool} onPress={() => tx.confirm({ title: `${t.createPool}: ${newA}/${newB}`, rows: [[newA, amtA || '0'], [newB, amtB || '0']], platformFeeSoul: null, networkFee: netFee, total: `${amtA || '0'} ${newA} + ${amtB || '0'} ${newB}`, action: () => app.doCreatePool(newA, newB, parseAmount(amtA, tokenBySymbol(newA).decimals), parseAmount(amtB, tokenBySymbol(newB).decimals)), after: () => setMode('list') })} />
+            <GoldButton busy={busy} disabled={locked || guestLive || liquidityState(newA, newB).empty || liquidityState(newA, newB).insufficient} label={guestLive ? t.createWallet : liquidityState(newA, newB).empty ? t.enterAmount : liquidityState(newA, newB).insufficient ? t.insufficient : t.createPool} onPress={() => tx.confirm({ title: `${t.createPool}: ${newA}/${newB}`, rows: [[newA, amtA || '0'], [newB, amtB || '0']], platformFeeSoul: null, networkFee: netFee, total: `${amtA || '0'} ${newA} + ${amtB || '0'} ${newB}`, action: () => app.doCreatePool(newA, newB, parseAmount(amtA, tokenBySymbol(newA).decimals), parseAmount(amtB, tokenBySymbol(newB).decimals)), after: () => setMode('list') })} />
             <GhostButton label={t.back} onPress={() => setMode('list')} />
           </Card>
         )}

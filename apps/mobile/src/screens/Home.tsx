@@ -48,7 +48,7 @@ export default function Home() {
         <Sub>{t.homeNote}</Sub>
         <Card>
           <Row><Text style={s.label}>{t.address}</Text>
-            <Text style={s.value}>{app.guest ? t.guest : shortAddr(app.address)}</Text></Row>
+            <Text style={s.value}>{shortAddr(app.address)}</Text></Row>
           <Row><Text style={s.label}>SOUL</Text>
             <Text style={{ color: colors.gold, fontWeight: '900' }}>
               {fmtCompact(app.balances.SOUL ?? 0n, 18)} SOUL{app.demoMode ? ` (${t.simulated})` : ''}

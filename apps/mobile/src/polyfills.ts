@@ -2,8 +2,8 @@
  * Crypto polyfill — MUST be the very first import in index.ts, before Expo,
  * App, viem or @noble/* evaluate. React Native (Hermes) has no
  * crypto.getRandomValues, so viem's generateMnemonic() (via @noble/hashes
- * randomBytes) threw "crypto.getRandomValues must be defined" right after
- * Google sign-in and the automatic wallet was never created.
+ * randomBytes) threw "crypto.getRandomValues must be defined" during
+ * local wallet creation and the wallet was never created.
  *
  * Primary: react-native-get-random-values (native CSPRNG, autolinked by
  * expo prebuild). Fallback: expo-crypto's synchronous native getRandomBytes,

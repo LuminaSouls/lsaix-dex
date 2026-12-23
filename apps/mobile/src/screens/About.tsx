@@ -40,7 +40,7 @@ export default function About() {
         <Card>
           <Title>🔎 {t.transparency}</Title>
           <Sub>{t.transparencyBody}</Sub>
-          <Sub>{t.googlePrivacy}</Sub>
+          <Sub>{t.walletPrivacy}</Sub>
           <Pressable onPress={() => open(`mailto:${SUPPORT_EMAIL}`)}>
             <Text style={{ color: colors.gold, fontWeight: '700' }}>{SUPPORT_EMAIL}</Text>
           </Pressable>
