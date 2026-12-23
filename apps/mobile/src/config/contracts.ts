@@ -52,12 +52,15 @@ export const CONTRACTS = {
   moderation: envAddr(process.env.EXPO_PUBLIC_MODERATION_ADDRESS || DEPLOYED.moderation),
   escrow: envAddr(process.env.EXPO_PUBLIC_ESCROW_ADDRESS || DEPLOYED.escrow),
   badges: envAddr(process.env.EXPO_PUBLIC_BADGES_ADDRESS || DEPLOYED.badges),
+  futures: envAddr(process.env.EXPO_PUBLIC_FUTURES_ADDRESS),
+  fusdt: envAddr(process.env.EXPO_PUBLIC_FUSDT_ADDRESS),
 };
 export const isDeployed = CONTRACTS.factory !== ZERO && CONTRACTS.router !== ZERO;
 /** Rewards/staking/check-in are on-chain only when their own addresses are set. */
 export const rewardsDeployed = CONTRACTS.points !== ZERO;
 export const stakingDeployed = CONTRACTS.staking !== ZERO;
 export const checkinDeployed = CONTRACTS.checkin !== ZERO;
+export const futuresDeployed = CONTRACTS.futures !== ZERO;
 export const launchpadDeployed = CONTRACTS.launchpad !== ZERO && CONTRACTS.tokenFactory !== ZERO;
 export const moderationDeployed = CONTRACTS.moderation !== ZERO;
 export const escrowDeployed = CONTRACTS.escrow !== ZERO;

@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+
+interface IMintable {
+    function mint(address to, uint256 amount) external;
+}
+interface IFuturesPoints {
+    function awardPoints(address user, uint256 amount, string calldata reason) external;
+}
+
+/// @title LuminaFutures — perpetual futures on Sepolia testnet.
+/// @notice 20 markets (gold XAU, BTC, ETH, ...), margin in a mintable
+///         test USDT (6 decimals). The vault is practically unlimited:
+///         it starts with a virtual reserve above one trillion USDT and
+///         profits are minted at payout time, so a winner always gets
+///         paid; losses and fees flow into the vault reserve.
+///         Faucet: 1,000 USDT per wallet per 24h, minted on claim.
+///         Open/close are real transactions with a 0.05% notional fee
+///         each way. Stop-loss / take-profit / liquidation can be
+///         triggered by anyone once the oracle price crosses them.
+///         Volume points: every cumulative 50,000 USDT of open+close
+///         notional earns 10 points (internal ledger, and forwarded to
+///         LuminaPoints when this contract is an authorized minter).
+/// @dev Prices are set by an oracle role (owner by default). This is a
+///      testnet design: never use a mint-on-profit vault or a single
+///      price setter with real assets.
+contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    uint256 public constant PRICE_DECIMALS = 1e8;
+    uint256 public constant FAUCET_AMOUNT = 1_000e6; // 1,000 USDT
+    uint256 public constant FAUCET_COOLDOWN = 24 hours;
+    uint256 public constant FEE_BPS = 5; // 0.05% of notional, open + close
+    uint256 public constant MAX_LEVERAGE = 50;
+    uint256 public constant MAINTENANCE_BPS = 50; // 0.5% of notional
+    uint256 public constant VOLUME_THRESHOLD = 50_000e6; // 50,000 USDT
+    uint256 public constant POINTS_PER_THRESHOLD = 10;
+    /// Virtual vault reserve: above one trillion USDT.
+    int256 public vaultReserve = int256(1_000_000_000_000e6);
+
+    IERC20 public immutable usdt;
+    address public pointsContract;
+    mapping(address => bool) public isOracle;
+
+    struct Market {
+        string symbol;
+        uint256 price; // PRICE_DECIMALS
+        bool active;
+    }
+    Market[] public markets;
+
+    struct Position {
+        address owner;
+        uint256 marketId;
+        bool isLong;
+        uint256 margin; // USDT 6dec locked
+        uint256 leverage;
+        uint256 entryPrice; // PRICE_DECIMALS
+        uint256 qty; // 1e18 coin units
+        uint256 stopLoss; // PRICE_DECIMALS, 0 = none
+        uint256 takeProfit; // PRICE_DECIMALS, 0 = none
+        uint256 openedAt;
+        bool open;
+    }
+    Position[] public positions;
+
+    mapping(address => uint256) public balance; // available USDT 6dec
+    mapping(address => uint256) public lastFaucetAt;
+    mapping(address => uint256) public cumulativeVolume;
+    mapping(address => uint256) public volumePoints;
+    mapping(address => uint256) private _thresholdsAwarded;
+    mapping(address => uint256[]) private _userPositions;
+
+    event FaucetClaimed(address indexed user, uint256 amount);
+    event Deposited(address indexed user, uint256 amount);
+    event Withdrawn(address indexed user, uint256 amount);
+    event PriceUpdated(uint256 indexed marketId, string symbol, uint256 price);
+    event PositionOpened(uint256 indexed id, address indexed user, uint256 marketId, bool isLong, uint256 margin, uint256 leverage, uint256 entryPrice, uint256 fee);
+    event PositionClosed(uint256 indexed id, address indexed user, uint256 exitPrice, int256 pnl, uint256 fee, uint256 payout, string reason);
+    event VolumePointsAwarded(address indexed user, uint256 points, uint256 cumulativeVolume);
+    event OracleUpdated(address indexed oracle, bool allowed);
+    event PointsContractUpdated(address pointsContract);
+
+    error ZeroAmount();
+    error InsufficientBalance();
+    error FaucetCooldown(uint256 readyAt);
+    error BadMarket();
+    error BadLeverage();
+    error BadSlTp();
+    error NotPositionOwner();
+    error PositionNotOpen();
+    error TriggerNotCrossed();
+    error NotLiquidatable();
+    error NotOracle();
+
+    constructor(address usdt_, address owner_) Ownable(owner_) {
+        require(usdt_ != address(0) && owner_ != address(0), "zero");
+        usdt = IERC20(usdt_);
+        isOracle[owner_] = true;
+        // 20 markets, reference prices (USDT, 1e8).
+        _addMarket("BTC", 97400e8); _addMarket("ETH", 3420e8);
+        _addMarket("XAU", 2645e8); _addMarket("SOL", 214e8);
+        _addMarket("XRP", 235000000); _addMarket("DOGE", 32000000);
+        _addMarket("ADA", 98000000); _addMarket("LINK", 2240000000);
+        _addMarket("AVAX", 3850000000); _addMarket("DOT", 710000000);
+        _addMarket("POL", 46000000); _addMarket("LTC", 104e8);
+        _addMarket("BCH", 452e8); _addMarket("NEAR", 505000000);
+        _addMarket("UNI", 1360000000); _addMarket("ATOM", 680000000);
+        _addMarket("XLM", 44000000); _addMarket("FIL", 520000000);
+        _addMarket("ARB", 78000000); _addMarket("OP", 172000000);
+    }
+
+    function _addMarket(string memory symbol, uint256 price) internal {
+        markets.push(Market(symbol, price, true));
+    }
+    function marketCount() external view returns (uint256) { return markets.length; }
+    function positionCount() external view returns (uint256) { return positions.length; }
+    function userPositionIds(address user) external view returns (uint256[] memory) {
+        return _userPositions[user];
+    }
+
+    function setOracle(address oracle, bool allowed) external onlyOwner {
+        isOracle[oracle] = allowed;
+        emit OracleUpdated(oracle, allowed);
+    }
+    function setPointsContract(address points_) external onlyOwner {
+        pointsContract = points_;
+        emit PointsContractUpdated(points_);
+    }
+    function setPrice(uint256 marketId, uint256 price) external {
+        if (!isOracle[msg.sender]) revert NotOracle();
+        if (marketId >= markets.length || price == 0) revert BadMarket();
+        markets[marketId].price = price;
+        emit PriceUpdated(marketId, markets[marketId].symbol, price);
+    }
+    function setPrices(uint256[] calldata ids, uint256[] calldata prices) external {
+        if (!isOracle[msg.sender]) revert NotOracle();
+        require(ids.length == prices.length, "len");
+        for (uint256 i = 0; i < ids.length; i++) {
+            if (ids[i] >= markets.length || prices[i] == 0) revert BadMarket();
+            markets[ids[i]].price = prices[i];
+            emit PriceUpdated(ids[i], markets[ids[i]].symbol, prices[i]);
+        }
+    }
+    function pause() external onlyOwner { _pause(); }
+    function unpause() external onlyOwner { _unpause(); }
+
+    /// 1,000 USDT every 24h, minted on claim into the internal balance.
+    function claimFaucet() external whenNotPaused nonReentrant {
+        uint256 readyAt = lastFaucetAt[msg.sender] + FAUCET_COOLDOWN;
+        if (lastFaucetAt[msg.sender] != 0 && block.timestamp < readyAt) {
+            revert FaucetCooldown(readyAt);
+        }
+        lastFaucetAt[msg.sender] = block.timestamp;
+        IMintable(address(usdt)).mint(address(this), FAUCET_AMOUNT);
+        balance[msg.sender] += FAUCET_AMOUNT;
+        emit FaucetClaimed(msg.sender, FAUCET_AMOUNT);
+    }
+
+    function deposit(uint256 amount) external whenNotPaused nonReentrant {
+        if (amount == 0) revert ZeroAmount();
+        usdt.safeTransferFrom(msg.sender, address(this), amount);
+        balance[msg.sender] += amount;
+        emit Deposited(msg.sender, amount);
+    }
+
+    function withdraw(uint256 amount) external nonReentrant {
+        if (amount == 0) revert ZeroAmount();
+        if (balance[msg.sender] < amount) revert InsufficientBalance();
+        balance[msg.sender] -= amount;
+        // Mint-on-withdraw keeps payouts unlimited even after big wins.
+        uint256 held = usdt.balanceOf(address(this));
+        if (held < amount) IMintable(address(usdt)).mint(address(this), amount - held);
+        usdt.safeTransfer(msg.sender, amount);
+        emit Withdrawn(msg.sender, amount);
+    }
+
+    function openPosition(
+        uint256 marketId, bool isLong, uint256 margin, uint256 leverage,
+        uint256 stopLoss, uint256 takeProfit
+    ) external whenNotPaused nonReentrant returns (uint256 id) {
+        if (marketId >= markets.length || !markets[marketId].active) revert BadMarket();
+        if (margin == 0) revert ZeroAmount();
+        if (leverage < 1 || leverage > MAX_LEVERAGE) revert BadLeverage();
+        uint256 price = markets[marketId].price;
+        if (stopLoss != 0 && (isLong ? stopLoss >= price : stopLoss <= price)) revert BadSlTp();
+        if (takeProfit != 0 && (isLong ? takeProfit <= price : takeProfit >= price)) revert BadSlTp();
+        uint256 notional = margin * leverage;
+        uint256 fee = (notional * FEE_BPS) / 10_000;
+        if (balance[msg.sender] < margin + fee) revert InsufficientBalance();
+        balance[msg.sender] -= margin + fee;
+        vaultReserve += int256(fee);
+        uint256 qty = (notional * 1e18 * PRICE_DECIMALS) / (price * 1e6);
+        id = positions.length;
+        positions.push(Position(msg.sender, marketId, isLong, margin, leverage,
+            price, qty, stopLoss, takeProfit, block.timestamp, true));
+        _userPositions[msg.sender].push(id);
+        _recordVolume(msg.sender, notional);
+        emit PositionOpened(id, msg.sender, marketId, isLong, margin, leverage, price, fee);
+    }
+
+    function closePosition(uint256 id) external nonReentrant {
+        Position storage p = _openPosition(id);
+        if (p.owner != msg.sender) revert NotPositionOwner();
+        _close(id, "manual");
+    }
+
+    /// Anyone can execute a crossed stop-loss / take-profit.
+    function triggerClose(uint256 id) external nonReentrant {
+        Position storage p = _openPosition(id);
+        uint256 price = markets[p.marketId].price;
+        bool sl = p.stopLoss != 0 && (p.isLong ? price <= p.stopLoss : price >= p.stopLoss);
+        bool tp = p.takeProfit != 0 && (p.isLong ? price >= p.takeProfit : price <= p.takeProfit);
+        if (!sl && !tp) revert TriggerNotCrossed();
+        _close(id, sl ? "stopLoss" : "takeProfit");
+    }
+
+    /// Anyone can liquidate when losses eat the margin to maintenance.
+    function liquidate(uint256 id) external nonReentrant {
+        Position storage p = _openPosition(id);
+        if (!_isLiquidatable(id)) revert NotLiquidatable();
+        _close(id, "liquidation");
+    }
+
+    function pnlOf(uint256 id) public view returns (int256) {
+        Position storage p = positions[id];
+        uint256 price = markets[p.marketId].price;
+        int256 diff = p.isLong
+            ? int256(price) - int256(p.entryPrice)
+            : int256(p.entryPrice) - int256(price);
+        // qty(1e18) * diff(1e8) / 1e18 / 1e8 * 1e6 = USDT 6dec
+        return (int256(p.qty) * diff) / int256(1e20);
+    }
+
+    function liquidationPrice(uint256 id) public view returns (uint256) {
+        Position storage p = positions[id];
+        uint256 notional = p.margin * p.leverage;
+        uint256 maintenance = (notional * MAINTENANCE_BPS) / 10_000;
+        if (p.margin <= maintenance) return p.entryPrice;
+        uint256 bufferUsdt = p.margin - maintenance; // 6dec
+        uint256 bufferPrice = (bufferUsdt * 1e20) / p.qty; // 1e8
+        if (p.isLong) {
+            return p.entryPrice > bufferPrice ? p.entryPrice - bufferPrice : 0;
+        }
+        return p.entryPrice + bufferPrice;
+    }
+
+    function _isLiquidatable(uint256 id) internal view returns (bool) {
+        Position storage p = positions[id];
+        uint256 price = markets[p.marketId].price;
+        uint256 liq = liquidationPrice(id);
+        return p.isLong ? price <= liq : price >= liq;
+    }
+
+    function _openPosition(uint256 id) internal view returns (Position storage p) {
+        require(id < positions.length, "bad id");
+        p = positions[id];
+        if (!p.open) revert PositionNotOpen();
+    }
+
+    function _close(uint256 id, string memory reason) internal {
+        Position storage p = positions[id];
+        uint256 price = markets[p.marketId].price;
+        int256 pnl = pnlOf(id);
+        uint256 notional = (p.qty * price * 1e6) / (1e18 * PRICE_DECIMALS);
+        bool liquidated = keccak256(bytes(reason)) == keccak256("liquidation");
+        uint256 fee = liquidated ? 0 : (notional * FEE_BPS) / 10_000;
+        int256 payoutSigned = int256(p.margin) + pnl - int256(fee);
+        uint256 payout = payoutSigned > 0 ? uint256(payoutSigned) : 0;
+        // Vault accounting: losses + fees in, profits out (minted).
+        vaultReserve += int256(p.margin) + int256(fee) - int256(payout);
+        p.open = false;
+        if (payout > 0) {
+            uint256 held = usdt.balanceOf(address(this));
+            // Keep a buffer for other users' balances: mint the payout.
+            IMintable(address(usdt)).mint(address(this), payout);
+            held; // silence
+            balance[p.owner] += payout;
+        }
+        _recordVolume(p.owner, p.margin * p.leverage);
+        emit PositionClosed(id, p.owner, price, pnl, fee, payout, reason);
+    }
+
+    function _recordVolume(address user, uint256 notional) internal {
+        cumulativeVolume[user] += notional;
+        uint256 thresholds = cumulativeVolume[user] / VOLUME_THRESHOLD;
+        if (thresholds > _thresholdsAwarded[user]) {
+            uint256 points = (thresholds - _thresholdsAwarded[user]) * POINTS_PER_THRESHOLD;
+            _thresholdsAwarded[user] = thresholds;
+            volumePoints[user] += points;
+            emit VolumePointsAwarded(user, points, cumulativeVolume[user]);
+            if (pointsContract != address(0)) {
+                try IFuturesPoints(pointsContract).awardPoints(user, points, "futures") {} catch {}
+            }
+        }
+    }
+}

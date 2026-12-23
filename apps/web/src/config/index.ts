@@ -93,8 +93,12 @@ export const CONTRACTS = {
   moderation: envAddr(env.VITE_MODERATION_ADDRESS || DEPLOYED.moderation),
   escrow: envAddr(env.VITE_ESCROW_ADDRESS || DEPLOYED.escrow),
   badges: envAddr(env.VITE_BADGES_ADDRESS || DEPLOYED.badges),
+  // LuminaFutures + fUSDT: set after owner deploys via /deploy-futures/
+  futures: envAddr(env.VITE_FUTURES_ADDRESS),
+  fusdt: envAddr(env.VITE_FUSDT_ADDRESS),
 } as const;
 export type ContractKey = keyof typeof CONTRACTS;
+export const futuresDeployed = CONTRACTS.futures !== ZERO;
 /** Contract display names per language (Arabic UI = Arabic only). */
 export const CONTRACT_LABELS: Record<ContractKey, { ar: string; en: string }> = {
   factory: { ar: 'المصنع', en: 'Factory' },
@@ -117,6 +121,8 @@ export const CONTRACT_LABELS: Record<ContractKey, { ar: string; en: string }> = 
   moderation: { ar: 'الإشراف', en: 'Moderation' },
   escrow: { ar: 'الاحتجاز والاستئناف', en: 'Escrow & appeals' },
   badges: { ar: 'الشارات', en: 'Badges' },
+  futures: { ar: 'العقود الآجلة', en: 'Futures' },
+  fusdt: { ar: 'عملة fUSDT', en: 'fUSDT token' },
 };
 export const contractLabel = (k: ContractKey, lang: string): string =>
   lang === 'ar' ? CONTRACT_LABELS[k].ar : CONTRACT_LABELS[k].en;

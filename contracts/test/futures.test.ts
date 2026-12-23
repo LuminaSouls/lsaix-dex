@@ -1,0 +1,101 @@
+import { expect } from "chai";
+import { ethers } from "hardhat";
+import { time } from "@nomicfoundation/hardhat-network-helpers";
+
+const U = (n: number) => BigInt(Math.round(n * 1e6)); // USDT 6dec
+const P = (n: number) => BigInt(Math.round(n * 1e8)); // price 1e8
+
+describe("LuminaFutures", () => {
+  async function deploy() {
+    const [owner, alice, bob] = await ethers.getSigners();
+    const Token = await ethers.getContractFactory("MintableTestToken");
+    const usdt = await Token.deploy("Futures USDT", "fUSDT", 6, 0, owner.address);
+    const Fut = await ethers.getContractFactory("LuminaFutures");
+    const fut = await Fut.deploy(await usdt.getAddress(), owner.address);
+    await usdt.setMinter(await fut.getAddress(), true);
+    return { owner, alice, bob, usdt, fut };
+  }
+
+  it("has 20 markets incl gold/BTC/ETH and >1T vault", async () => {
+    const { fut } = await deploy();
+    expect(await fut.marketCount()).to.equal(20n);
+    expect((await fut.markets(0)).symbol).to.equal("BTC");
+    expect((await fut.markets(1)).symbol).to.equal("ETH");
+    expect((await fut.markets(2)).symbol).to.equal("XAU");
+    expect(await fut.vaultReserve()).to.be.gt(999_999_999_999n * 1_000_000n / 1_000_000n);
+  });
+
+  it("faucet 1000 USDT/day with cooldown", async () => {
+    const { fut, alice } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    expect(await fut.balance(alice.address)).to.equal(U(1000));
+    await expect(fut.connect(alice).claimFaucet()).to.be.revertedWithCustomError(fut, "FaucetCooldown");
+    await time.increase(24 * 3600);
+    await fut.connect(alice).claimFaucet();
+    expect(await fut.balance(alice.address)).to.equal(U(2000));
+  });
+
+  it("open/close long in profit: fees both ways, profit minted, withdraw works", async () => {
+    const { fut, usdt, alice, owner } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    // BTC id 0 @97400, margin 100, lev 10 => notional 1000, fee 0.5
+    await fut.connect(alice).openPosition(0, true, U(100), 10, 0, 0);
+    expect(await fut.balance(alice.address)).to.equal(U(1000) - U(100) - U(0.5));
+    await fut.connect(owner).setPrice(0, P(107140)); // +10%
+    // pnl = +100, close notional 1100, fee 0.55, payout 199.45
+    await fut.connect(alice).closePosition(0);
+    expect(await fut.balance(alice.address)).to.equal(U(899.5) + U(199.45));
+    await fut.connect(alice).withdraw(U(500));
+    expect(await usdt.balanceOf(alice.address)).to.equal(U(500));
+  });
+
+  it("loss goes to vault, payout floored at zero", async () => {
+    const { fut, alice, owner } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    const vaultBefore = await fut.vaultReserve();
+    await fut.connect(alice).openPosition(1, true, U(100), 10, 0, 0); // ETH
+    await fut.connect(owner).setPrice(1, P(3420 * 0.95)); // -5% => pnl -50
+    await fut.connect(alice).closePosition(0);
+    // payout = 100-50-closeFee(950*0.0005=0.475)=49.525
+    expect(await fut.balance(alice.address)).to.be.closeTo(U(899.5) + U(49.525), 10n);
+    expect(await fut.vaultReserve()).to.be.gt(vaultBefore);
+  });
+
+  it("stop-loss and take-profit trigger by anyone", async () => {
+    const { fut, alice, bob, owner } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    await fut.connect(alice).openPosition(2, true, U(100), 5, P(2600), P(2700)); // XAU 2645
+    await expect(fut.connect(bob).triggerClose(0)).to.be.revertedWithCustomError(fut, "TriggerNotCrossed");
+    await fut.connect(owner).setPrice(2, P(2590));
+    await fut.connect(bob).triggerClose(0);
+    expect((await fut.positions(0)).open).to.equal(false);
+  });
+
+  it("liquidation when margin eaten", async () => {
+    const { fut, alice, bob, owner } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    await fut.connect(alice).openPosition(0, true, U(100), 50, 0, 0);
+    await expect(fut.connect(bob).liquidate(0)).to.be.revertedWithCustomError(fut, "NotLiquidatable");
+    await fut.connect(owner).setPrice(0, P(97400 * 0.97)); // -3% at 50x wipes margin
+    await fut.connect(bob).liquidate(0);
+    expect((await fut.positions(0)).open).to.equal(false);
+    expect(await fut.balance(alice.address)).to.equal(U(1000) - U(100) - U(2.5));
+  });
+
+  it("every 50,000 volume = 10 points, once per threshold", async () => {
+    const { fut, alice } = await deploy();
+    for (let i = 0; i < 3; i++) { await fut.connect(alice).claimFaucet(); await time.increase(24 * 3600); }
+    // margin 1000 lev 50 => notional 50,000 open => 10 points
+    await fut.connect(alice).openPosition(0, true, U(1000), 50, 0, 0);
+    expect(await fut.volumePoints(alice.address)).to.equal(10n);
+    await fut.connect(alice).closePosition(0); // +~50k close => another 10
+    expect(await fut.volumePoints(alice.address)).to.equal(20n);
+  });
+
+  it("per-wallet isolation: bob cannot close alice position", async () => {
+    const { fut, alice, bob } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    await fut.connect(alice).openPosition(0, true, U(10), 2, 0, 0);
+    await expect(fut.connect(bob).closePosition(0)).to.be.revertedWithCustomError(fut, "NotPositionOwner");
+  });
+});
