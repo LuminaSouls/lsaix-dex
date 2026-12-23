@@ -32,9 +32,11 @@
 <div class="wrap">
   <h1>✨ نشر FaucetV2 — 0.01 SOUL فقط</h1>
   <p class="sub">الصنبور الجديد هيدي <b>0.01 SOUL فقط</b> كل 24 ساعة لكل محفظة — <b>لا عملات تانية</b>.
-  SOUL معروضه ثابت ومفيش دالة سكّ في عقده الحالي، فهيتصرف من رصيد تموّله محفظة المشروع هنا،
-  ولوحة الأدمن هتنبّهك عند الانخفاض وتجهّز إعادة التمويل. العقد نفسه يدعم السكّ وقت المطالبة مستقبلًا
-  لو صدر SOUL بصلاحية minter، لكن النشر ده بيضبط SOUL فقط.
+  SOUL معروضه ثابت <b>1,000,000 SOUL</b> بس ومفيش دالة سكّ في عقده الحالي، فمفيش عدد لا نهائي
+  يتكتب هنا؛ الصنبور بيتصرف من رصيد تموّله محفظة المشروع. التمويل الافتراضي <b>50,000 SOUL</b>
+  يكفي <b>5,000,000 مطالبة</b>، فمش هتحتاج تعدّل كل شوية. ولوحة الأدمن هتنبّهك عند الانخفاض
+  وتجهّز إعادة التمويل. العقد نفسه يدعم السكّ وقت المطالبة مستقبلًا لو صدر SOUL بصلاحية minter،
+  لكن النشر ده بيضبط SOUL فقط.
   افتح الصفحة من متصفح محفظة المشروع (MetaMask / OKX) على <b>Ethereum Sepolia</b> فقط.
   الصفحة <b>لا تطلب أبدًا</b> كلمات الاسترداد أو المفتاح الخاص.</p>
 
@@ -42,7 +44,8 @@
     <div class="row"><span>الشبكة المطلوبة</span><b>Ethereum Sepolia (11155111)</b></div>
     <div class="row"><span>محفظة المشروع</span><span class="mono">0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6</span></div>
     <div class="row"><span>المحفظة المتصلة</span><span class="mono" id="acct">—</span></div>
-    <div class="row"><span>الرصيد</span><b id="bal">—</b></div>
+    <div class="row"><span>رصيد Sepolia ETH</span><b id="bal">—</b></div>
+    <div class="row"><span>رصيد SOUL في المحفظة المتصلة</span><b id="soulbal">—</b></div>
     <div class="row"><span>الحالة</span><span id="netstat" class="pill">غير متصل</span></div>
   </div>
 
@@ -52,9 +55,11 @@
     <span>أنا فاهم إن المحفظة المتصلة مش محفظة المشروع، وإن ملكية الصنبور هتروح للمحفظة المتصلة دي، وتمويل SOUL هيتخصم منها.</span></label>
 
   <div class="card">
-    <label style="font-size:14px">تمويل SOUL للصنبور (0.01 لكل مطالبة — 50000 تكفي 5,000,000 مطالبة)</label>
+    <label style="font-size:14px">تمويل SOUL للصنبور — الافتراضي 50,000 SOUL يكفي 5,000,000 مطالبة (0.01 لكل مطالبة)</label>
     <div style="height:6px"></div>
     <input type="text" id="soulfund" value="50000" inputmode="decimal">
+    <div class="row"><span>المبلغ ده يكفي</span><b id="claims">5,000,000 مطالبة</b></div>
+    <p class="sub" id="fundhint" style="margin:4px 0 10px">المعروض الكلي ثابت 1,000,000 SOUL، فأي مبلغ أكبر من رصيد محفظتك هيرفضه العقد. سيب الافتراضي 50,000 ومش هتحتاج تعدّل قريب.</p>
     <button id="connect">🔗 توصيل المحفظة</button>
     <div style="height:10px"></div>
     <button id="deploy" disabled>🚀 انشر FaucetV2 (0.01 SOUL فقط)</button>
@@ -90,7 +95,7 @@ var EXISTING = {
 };
 function e18(x){ return (BigInt(Math.round(x*1e6)) * 10n**12n).toString(); }
 function parseDec(s, dec){
-  var parts = String(s).trim().split(".");
+  var parts = String(s).trim().replace(/[,\s]/g, "").split(".");
   if (!/^\d+$/.test(parts[0]) || (parts[1] && !/^\d+$/.test(parts[1]))) throw new Error("مبلغ غير صالح: " + s);
   var frac = (parts[1] || "").slice(0, dec).padEnd(dec, "0");
   return (BigInt(parts[0]) * 10n**BigInt(dec) + BigInt(frac || "0")).toString();
@@ -156,6 +161,36 @@ function buildSteps(me, soulFund){
 /* ===== Wallet plumbing ===== */
 var eth = window.ethereum;
 var account = null;
+var soulBalance = null; // BigInt wei, null = unknown
+var DEFAULT_FUND = 50000n * 10n**18n;
+function fmtInt(n){ return BigInt(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+function fmtSoul(wei){
+  var whole = BigInt(wei) / 10n**18n;
+  var frac = (BigInt(wei) % 10n**18n).toString().padStart(18, "0").replace(/0+$/, "");
+  return fmtInt(whole) + (frac ? "." + frac.slice(0, 4) : "") + " SOUL";
+}
+function fundWei(){
+  try { return BigInt(parseDec($("soulfund").value, 18)); } catch(e){ return null; }
+}
+function updateFundHint(){
+  var wei = fundWei();
+  var hint = $("fundhint");
+  if (wei === null) {
+    $("claims").textContent = "—";
+    hint.textContent = "اكتب مبلغًا صحيحًا، أو سيب الافتراضي 50,000 SOUL (يكفي 5,000,000 مطالبة).";
+    return false;
+  }
+  var claims = wei / (10n**16n); // 0.01 SOUL per claim
+  $("claims").textContent = fmtInt(claims) + " مطالبة";
+  if (soulBalance !== null && wei > soulBalance) {
+    hint.textContent = "⚠️ المبلغ أكبر من رصيد SOUL في محفظتك (" + fmtSoul(soulBalance) +
+      ")، والمعروض الكلي ثابت 1,000,000 SOUL فمفيش مبلغ لا نهائي. قلّل المبلغ أو اضغط النشر وهنظبطه على 50,000.";
+    return false;
+  }
+  hint.textContent = "المعروض الكلي ثابت 1,000,000 SOUL. مبلغ " + fmtSoul(wei) +
+    " يكفي " + fmtInt(claims) + " مطالبة، فمش هتحتاج تعدّل كل شوية.";
+  return true;
+}
 var LS_KEY = "lsaix.faucetv2.deploy.v1";
 function loadState(){ try { return JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch(e){ return {}; } }
 function saveState(s){ try { localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch(e){} }
@@ -176,10 +211,24 @@ async function refreshWallet(){
   var chainId = parseInt(await rpc("eth_chainId"), 16);
   var okNet = chainId === SEPOLIA;
   $("netstat").textContent = !account ? "غير متصل" : okNet ? "Sepolia ✓" : "شبكة غلط (" + chainId + ")";
+  soulBalance = null;
   if (account) {
     var bal = BigInt(await rpc("eth_getBalance", [account, "latest"]));
     $("bal").textContent = (Number(bal) / 1e18).toFixed(4) + " Sepolia ETH";
-  }
+    try {
+      var data = "0x70a08231" + pad32(account.toLowerCase().replace(/^0x/, ""));
+      var raw = await rpc("eth_call", [{ to: EXISTING.soul, data: data }, "latest"]);
+      soulBalance = BigInt(raw);
+      $("soulbal").textContent = fmtSoul(soulBalance);
+      // لو الافتراضي أكبر من الرصيد، نزّله للي يقدر عليه الرصيد
+      var cur = fundWei();
+      if (cur !== null && cur > soulBalance && soulBalance > 0n) {
+        var capped = soulBalance < DEFAULT_FUND ? soulBalance : DEFAULT_FUND;
+        $("soulfund").value = (capped / 10n**18n).toString();
+      }
+    } catch(e) { $("soulbal").textContent = "تعذر قراءته"; }
+  } else { $("bal").textContent = "—"; $("soulbal").textContent = "—"; }
+  updateFundHint();
   var isProject = account && account.toLowerCase() === PROJECT_WALLET;
   var warn = $("warn");
   if (account && !isProject) {
@@ -189,6 +238,7 @@ async function refreshWallet(){
   $("deploy").disabled = !(account && okNet && (isProject || $("ack").checked));
 }
 $("ack").addEventListener("change", refreshWallet);
+$("soulfund").addEventListener("input", updateFundHint);
 $("connect").addEventListener("click", async function(){
   showErr("");
   try {
@@ -238,7 +288,21 @@ $("deploy").addEventListener("click", async function(){
   showErr("");
   $("deploy").disabled = true;
   try {
+    await refreshWallet();
+    $("deploy").disabled = true;
     var soulFund = parseDec($("soulfund").value, 18);
+    if (!state.done["fund-soul"] && soulBalance !== null && BigInt(soulFund) > soulBalance) {
+      // مبلغ أكبر من الرصيد (زي عدد لا نهائي) هيرفضه العقد؛ ظبطه على الافتراضي الآمن
+      var safe = soulBalance < DEFAULT_FUND ? soulBalance : DEFAULT_FUND;
+      $("soulfund").value = (safe / 10n**18n).toString();
+      soulFund = safe.toString();
+      updateFundHint();
+      showErr("المبلغ كان أكبر من رصيد SOUL في محفظتك (" + fmtSoul(soulBalance) +
+        ")، فظبطناه على " + fmtSoul(safe) + " — يكفي " + fmtInt(safe / (10n**16n)) +
+        " مطالبة. المعروض الكلي ثابت 1,000,000 SOUL. اضغط «انشر» تاني للتأكيد بالمبلغ ده.");
+      await refreshWallet();
+      return;
+    }
     var steps = buildSteps(account, soulFund);
     renderSteps(steps);
     for (var i = 0; i < steps.length; i++) {
