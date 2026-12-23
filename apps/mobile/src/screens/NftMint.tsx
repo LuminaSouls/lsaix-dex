@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { safeHttpsUrl } from '../utils/security';
 import { FlatList, Image, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { Card, Row, Screen, Sub, Title, s } from '../components/ui';
@@ -413,9 +414,9 @@ export default function NftMint() {
           </View>
         </Card>
         <Card>
-          <Pressable onPress={() => open(ps.nftOpenSeaUrl || OFFICIAL_LINKS.opensea)}>
+          <Pressable onPress={() => open(safeHttpsUrl(ps.nftOpenSeaUrl,1024) || OFFICIAL_LINKS.opensea)}>
             <Text style={{ color: colors.gold, fontWeight: '800' }}>{L.opensea} ↗</Text>
-            <Text style={[s.label, { writingDirection: 'ltr', textAlign: 'left' }]}>{ps.nftOpenSeaUrl || OFFICIAL_LINKS.opensea}</Text>
+            <Text style={[s.label, { writingDirection: 'ltr', textAlign: 'left' }]}>{safeHttpsUrl(ps.nftOpenSeaUrl,1024) || OFFICIAL_LINKS.opensea}</Text>
           </Pressable>
         </Card>
       </ScrollView>

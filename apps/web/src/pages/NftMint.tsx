@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { safeHttpsUrl } from '../lib/security';
 import { OFFICIAL_LINKS } from '../config';
 import { NFT_SOUL_IMAGE } from '../assets/images';
 
@@ -404,9 +405,9 @@ export function NftMintPage() {
         </div>
       </div>
       <div className="card">
-        <a href={ps.nftOpenSeaUrl || OFFICIAL_LINKS.opensea} target="_blank" rel="noreferrer"
+        <a href={safeHttpsUrl(ps.nftOpenSeaUrl,1024) || OFFICIAL_LINKS.opensea} target="_blank" rel="noreferrer"
           style={{ color: 'var(--gold)', fontWeight: 800 }}>{L.opensea} ↗</a>
-        <p className="small muted num" dir="ltr" style={{ overflowWrap: 'anywhere' }}>{ps.nftOpenSeaUrl || OFFICIAL_LINKS.opensea}</p>
+        <p className="small muted num" dir="ltr" style={{ overflowWrap: 'anywhere' }}>{safeHttpsUrl(ps.nftOpenSeaUrl,1024) || OFFICIAL_LINKS.opensea}</p>
       </div>
     </>
   );
