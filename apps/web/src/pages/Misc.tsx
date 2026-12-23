@@ -3,7 +3,7 @@ import { PROMO_IMAGE } from '../assets/images';
 import { OfficialLinksList } from '../components/OfficialLinks';
 import {
   ALL_TOKENS, BUILTIN_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, SEPOLIA_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
-  badgesDeployed, contractLabel, tokenDisplayName,
+  LOGO_IMAGE, badgesDeployed, contractLabel, tokenDisplayName,
   OWNER_ADDRESS, SUPPORT_EMAIL, ZERO, type ContractKey,
 } from '../config';
 import { formatUnits, type Address } from 'viem';
@@ -22,7 +22,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { LANGS } from '../i18n';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { DemoBadge, Empty, NavIcon, Stat, TestnetBadge, TokenIcon } from '../components/ui';
+import { DemoBadge, Empty, GoogleG, NavIcon, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import {
   FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH, demoAwardManual, demoCreateCode, demoDeactivateCode,
   demoFaucet, demoReviewSocial, demoValueTusdc,
@@ -257,7 +257,7 @@ export function WalletPage() {
           <p className="small danger">{ar ? 'احتفظ بكمية من ETH لرسوم الشبكة؛ لا يمكنك إرسال الرصيد بالكامل.' : 'Keep some ETH for the network fee — you cannot send the full balance.'}</p>)}
         {deployed && !address ? (
           <button className="btn primary big block" onClick={() => go('settings')}>
-            G&nbsp;{t('googleSignIn')}</button>
+            <GoogleG /> {t('googleSignIn')}</button>
         ) : (
           <button className="btn primary big block" disabled={!sendValid} onClick={doSend}>
             {ar ? `إرسال ${sendTok.symbol}` : `Send ${sendTok.symbol}`}</button>
@@ -298,7 +298,7 @@ export function WalletPage() {
               ? 'سجّل الدخول باستخدام جوجل لفتح محفظتك التلقائية وعرض عنوانك ورمز الاستجابة السريعة.'
               : 'Sign in with Google so your automatic wallet opens and your address + QR appear.'}</p>
             <button className="btn primary big block" onClick={() => go('settings')}>
-              G&nbsp;{t('googleSignIn')}</button>
+              <GoogleG /> {t('googleSignIn')}</button>
           </>
         )}
       </div>
@@ -378,7 +378,7 @@ export function WalletPage() {
               <>
                 <p className="small muted">{t('exploreDemo')} · {t('demoAccount')}</p>
                 <button className="btn primary big block" onClick={() => go('settings')}>
-                  G&nbsp;{t('googleSignIn')}
+                  <GoogleG /> {t('googleSignIn')}
                 </button>
               </>
             )}
@@ -776,7 +776,7 @@ export function AdminPage() {
           <div className="kv"><span className="k">{t('ownerWallet')}</span><span className="v mono">{OWNER_ADDRESS}</span></div>
           <div className="kv"><span className="k">{t('connected')}</span><span className="v mono">{address ?? '—'}</span></div>
           <div style={{ height: 12 }} />
-          {!address && <button className="btn primary big block" onClick={() => go('settings')}>G&nbsp;{t('googleSignIn')}</button>}
+          {!address && <button className="btn primary big block" onClick={() => go('settings')}><GoogleG /> {t('googleSignIn')}</button>}
           {!deployed && (
             <label className="row" style={{ marginTop: 16, cursor: 'pointer', minHeight: 44 }}>
               <input type="checkbox" checked={demoAdmin} onChange={(e) => setDemoAdmin(e.target.checked)}
@@ -1234,14 +1234,16 @@ export function GoogleCard() {
   useEffect(() => {
     if (!app.googleProfile && app.googleConfigured && btnRef.current) {
       renderGoogleButton(btnRef.current, app.setGoogleProfile,
-        (e) => toast(errText(e), 'err')).catch((e) => toast(errText(e), 'err'));
+        (e) => toast(errText(e), 'err'), app.lang).catch((e) => toast(errText(e), 'err'));
     }
-  }, [app.googleProfile, app.googleConfigured]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [app.googleProfile, app.googleConfigured, app.lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const prof = app.googleProfile;
   return (
-    <div className="card">
-      <h2>G&nbsp; {t('googleSignIn')}</h2>
-      <p className="small muted">{t('googleProfileOnly')}</p>
+    <div className="card login-card">
+      <img className="login-logo" src={LOGO_IMAGE} alt="LuminaSouls DEX" width={76} height={76} />
+      <h2>{t('loginTitle')}</h2>
+      <p className="small muted login-sub">{t('loginNote')}</p>
+      <div><TestnetBadge /></div>
       {!prof && (
         <label className="field"><span>{app.lang === 'ar' ? 'رمز دعوة صديق (اختياري)' : 'Friend invite code (optional)'}</span>
           <input className="input mono" dir="ltr" maxLength={80} value={refCode}
@@ -1256,9 +1258,9 @@ export function GoogleCard() {
       )}
       {prof ? (
         <>
-          <div className="row wrap">
+          <div className="login-profile">
             {!!prof.picture && <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={prof.picture} alt="" width={44} height={44}
-              style={{ borderRadius: '50%' }} referrerPolicy="no-referrer" />}
+              referrerPolicy="no-referrer" />}
             <span><b>{prof.name}</b><br /><span className="small muted">{prof.email}</span></span>
           </div>
           {app.walletLinks.filter((l) => l.sub === prof.sub).map((l) => (
@@ -1296,14 +1298,15 @@ export function GoogleCard() {
           <button className="btn" style={{ marginTop: 12 }} onClick={app.googleSignOut}>{t('googleSignOut')}</button>
         </>
       ) : app.googleConfigured ? (
-        <div ref={btnRef} />
+        <div className="login-google" ref={btnRef} />
       ) : (
         <>
           <button className="btn primary" onClick={() => toast(t('googleSetupNeeded'), 'info')}>
-            G&nbsp; {t('googleSignIn')}</button>
+            <GoogleG /> {t('googleSignIn')}</button>
           <p className="small muted">{t('googleSetupNeeded')}</p>
         </>
       )}
+      {!prof && <p className="xs muted login-trust">🔒 {t('googleProfileOnly')}</p>}
     </div>
   );
 }

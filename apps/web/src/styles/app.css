@@ -630,3 +630,51 @@ pre { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
 .legal-modal { max-height: min(88dvh, 720px); overflow-y: auto; }
 .legal-body { line-height: 1.8; overflow-wrap: anywhere; }
 .legal-notice { margin: 0; line-height: 1.8; overflow-wrap: anywhere; }
+
+/* ---------- Compact wallet-style rows, tx confirm & login (final layer) ----------
+   Root cause of the stretched send-confirmation form: .kv children carried
+   flex:1 1 140px (a WIDTH basis) while <=639px flipped .kv to column, turning
+   that basis into a 140px+ HEIGHT per label/value. Rows now stay side by side
+   like MetaMask at every width; long labels/values wrap inside their own half. */
+.kv { flex-wrap: nowrap; align-items: baseline; padding: 9px 0; gap: 16px; }
+.kv .k { flex: 1 1 auto; min-width: 0; }
+.kv .v { flex: 0 1 auto; min-width: 0; max-width: 62%; text-align: end; }
+@media (max-width: 639px) {
+  .kv { flex-direction: row; align-items: baseline; gap: 12px; }
+  .kv .k, .kv .v { flex-basis: auto; }
+  .kv .v { text-align: end; }
+  /* Same basis-as-height trap in the stacked footer. */
+  .footer-legal { flex: 0 0 auto; width: 100%; max-width: 100%; }
+  .footer-links { flex: 0 0 auto; }
+}
+/* Tx confirmation sheet: compact, grouped, MetaMask-like. */
+.tx-modal { max-width: min(420px, 100%); padding: 20px; }
+.tx-head { text-align: center; margin-bottom: 14px; }
+.tx-head .tx-crown { color: var(--gold); font-size: 22px; line-height: 1; }
+.tx-head h2 { margin: 6px 0 2px; font-size: 20px; overflow-wrap: anywhere; }
+.tx-head p { margin: 0; }
+.tx-group { background: var(--bg-3); border: 1px solid var(--border-soft); border-radius: 16px; padding: 4px 14px; }
+.tx-group .kv:last-child { border-bottom: 0; }
+.tx-fees { padding: 4px 2px 0; }
+.tx-fees .kv { border-bottom: 0; padding: 7px 0; }
+.tx-total { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 10px !important; }
+.tx-total .v { font-size: 16px; }
+.tx-actions { display: flex; gap: 10px; margin-top: 16px; }
+.tx-actions .btn { flex: 1 1 0; min-width: 0; min-height: 52px; border-radius: 14px; }
+/* Login card: centered, one clear action, big-site polish. */
+.login-card { max-width: 460px; margin-inline: auto; padding: 28px 24px; text-align: center; }
+.login-logo { width: 76px; height: 76px; border-radius: 50%; border: 2px solid rgba(245,196,81,.65); box-shadow: var(--glow-gold); }
+.login-card h2 { margin: 12px 0 4px; font-size: 24px; }
+.login-card .login-sub { margin: 0 auto 16px; max-width: 380px; }
+.login-card .field { text-align: start; }
+.login-google { display: flex; justify-content: center; min-height: 44px; margin: 14px 0 4px; }
+.login-google > div { max-width: 100%; }
+.login-divider { display: flex; align-items: center; gap: 12px; margin: 16px 0 4px; color: var(--muted); font-size: var(--fs-xs); }
+.login-divider::before, .login-divider::after { content: ''; flex: 1; border-top: 1px solid var(--border-soft); }
+.login-trust { margin: 12px 0 0; }
+.login-profile { display: flex; align-items: center; gap: 12px; text-align: start; background: var(--bg-3); border: 1px solid var(--border-soft); border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; min-width: 0; }
+.login-profile img { border-radius: 50%; flex: 0 0 44px; }
+.login-profile > span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 639px) { .login-card { padding: 22px 16px; } .tx-modal { padding: 16px; } }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn.block { display: flex; width: 100%; }
