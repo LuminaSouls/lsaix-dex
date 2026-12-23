@@ -26,8 +26,8 @@ export default function Home() {
     ['♜', t.leaderboard, () => go('Rewards', 'leaderboard')],
     ['⬢', t.wallet, () => go('Wallet')],
     ['⬡', t.faucet, () => go('Wallet', 'faucet')],
-    ['♛', app.lang === 'ar' ? 'سك الرموز غير القابلة للاستبدال' : 'NFT Mint', () => nav.navigate('More', { screen: 'NftMint' })],
-    ['🎁', app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', () => nav.navigate('More', { screen: 'Referral' })],
+    ['♛', app.t.nftMint, () => nav.navigate('More', { screen: 'NftMint' })],
+    ['🎁', app.t.inviteFriend, () => nav.navigate('More', { screen: 'Referral' })],
     ['◎', t.howToUse, () => nav.navigate('More', { screen: 'Info', params: { section: 'howto', nonce: Date.now() } })],
   ];
   return (

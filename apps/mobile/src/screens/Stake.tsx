@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
+import { Card, ConfirmPair, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtCountdown, fmtDate, parseAmount } from '../utils/format';
 import { STAKE_TIERS, DEMO_REWARDS_POOL_SOUL, demoPendingPoints, demoPendingRewards, demoTotalStaked } from '../chain/demo';
@@ -198,16 +198,16 @@ export default function Stake() {
               <Row><Text style={s.label}>{t.forfeitRewards}</Text><Text style={[s.value, { color: colors.danger }]}>{fmt(confirmPos.pendingRewards, 18, 8)} SOUL</Text></Row>
               <Row><Text style={s.label}>{t.youGetBack}</Text><Text style={s.value}>{fmt(confirmPos.amount - confirmPos.amount / 10n, 18)} SOUL</Text></Row>
             </>}
-            <GoldButton danger busy={busy} label={t.confirm} onPress={() => {
-              const p = confirmPos; setConfirmPos(null);
-              if (p) tx.confirm({ title: t.unstake,
-                rows: [[t.position, `#${p.id} · ${fmt(p.amount, 18)} SOUL`],
-                  [t.penaltyAmount, `-${fmt(p.amount / 10n, 18)} SOUL`],
-                  [t.youGetBack, `${fmt(p.amount - p.amount / 10n, 18)} SOUL`]],
-                platformFeeSoul: null, networkFee: netFee,
-                action: () => app.doUnstake(p.id, true), after: () => void load() });
-            }} />
-            <GhostButton label={t.cancel} onPress={() => setConfirmPos(null)} />
+            <ConfirmPair danger busy={busy} rejectLabel={t.cancel} onReject={() => setConfirmPos(null)}
+              confirmLabel={t.confirm} onConfirm={() => {
+                const p = confirmPos; setConfirmPos(null);
+                if (p) tx.confirm({ title: t.unstake,
+                  rows: [[t.position, `#${p.id} · ${fmt(p.amount, 18)} SOUL`],
+                    [t.penaltyAmount, `-${fmt(p.amount / 10n, 18)} SOUL`],
+                    [t.youGetBack, `${fmt(p.amount - p.amount / 10n, 18)} SOUL`]],
+                  platformFeeSoul: null, networkFee: netFee,
+                  action: () => app.doUnstake(p.id, true), after: () => void load() });
+              }} />
           </Pressable>
         </Pressable>
       </Modal>

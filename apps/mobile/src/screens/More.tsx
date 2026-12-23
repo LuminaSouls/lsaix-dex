@@ -3,7 +3,6 @@ import { Pressable, ScrollView, Text } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
 import { Card, DemoBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
-import { OfficialLinksList } from '../components/OfficialLinks';
 import { colors } from '../theme';
 
 export default function More() {
@@ -23,7 +22,7 @@ export default function More() {
         <TestnetBadge compact />
         <DemoBanner />
         <Card>
-          {item('🎁', app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', app.lang === 'ar' ? 'رابط الدعوة والرمز وإحالاتك' : 'Your invite link, code and referrals', () => nav.navigate('Referral'))}
+          {item('🎁', app.t.inviteFriend, t.inviteFriendSub, () => nav.navigate('Referral'))}
           {item('♛', t.aboutUs, t.ecosystem, () => nav.navigate('About'))}
           {item('◎', t.howToUse, t.info, () => nav.navigate('Info', { section: 'howto', nonce: Date.now() }))}
           {item('⬡', t.projectLinks, t.officialLinks, () => nav.navigate('Info', { section: 'links', nonce: Date.now() }))}
@@ -32,11 +31,6 @@ export default function More() {
           {item('✉', t.helpSupport, t.officialLinks, () => nav.navigate('Info', { section: 'help', nonce: Date.now() }))}
           {item('⚙', t.settings, t.settingsNetworkLangSecurity, () => nav.navigate('Settings'))}
           {(app.adminUnlocked || app.isOwner) && item('🛡', t.adminTitle, app.demoMode ? t.adminDemoNote : t.uniqueUsers, () => nav.navigate('Admin'))}
-          {!app.adminUnlocked && item('🔒', t.adminTitle, t.adminLocked, () => nav.navigate('Admin'))}
-        </Card>
-        <Card>
-          <Title>{t.officialLinks}</Title>
-          <OfficialLinksList />
         </Card>
         <Sub>{t.disclaimer}</Sub>
       </ScrollView>

@@ -3,7 +3,7 @@ import { Alert, Image, Linking, Pressable, ScrollView, Switch, Text, View } from
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import {
-  Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner,
+  Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, GoogleButton, MainnetBanner,
   Row, Screen, Sub, TestnetBadge, Title, localizeError, s, LanguagePicker } from '../components/ui';
 import { copySensitive } from '../utils/security';
 import { CHAINS } from '../config/chains';
@@ -41,7 +41,7 @@ export default function Settings() {
 
         {/* ---- Google account + Linking the wallet ---- */}
         <Card>
-          <Title>G  {t.googleSignIn}</Title>
+          <Title>{t.googleSignIn}</Title>
           {prof ? (
             <>
               <Row>
@@ -76,7 +76,7 @@ export default function Settings() {
               <GhostButton label={t.signOut} disabled={busy} onPress={() => run(app.signOut)} />
             </>
           ) : (
-            <GoldButton busy={busy} label={`G  ${t.googleSignIn}`} onPress={() => run(async () => {
+            <GoogleButton busy={busy} label={t.googleSignIn} onPress={() => run(async () => {
               if (!app.googleConfigured) throw new Error(t.googleSetupNeeded);
               await app.googleSignIn();
             })} />

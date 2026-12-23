@@ -338,7 +338,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLoading(true); setError(null);
     try {
       if (demoMode) { const d = stateRef.current.demo ?? await loadDemo(); await applyDemo(d); }
-      else if (stateRef.current.address) {
+      else if (!stateRef.current.address) {
+        // Guest / pre-wallet: public pool + staking totals still load
+        // (zero-address reads) and loading always settles.
+        const zero = '0x0000000000000000000000000000000000000000' as Address;
+        const [p, fee, staking] = await Promise.all([
+          stateRef.current.chainId === 11155111 ? fetchPools(null).catch(() => []) : Promise.resolve([]),
+          fetchFeeBps().catch(() => 250),
+          stateRef.current.chainId === 11155111
+            ? R.fetchStaking(zero).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        setPoolsOnChain(p); setFeeBps(fee);
+        if (staking) setStakingOnChain(staking);
+      } else if (stateRef.current.address) {
         const [b, p, fee, staking] = await Promise.all([
           fetchBalances(stateRef.current.chainId, stateRef.current.address),
           stateRef.current.chainId === 11155111 ? fetchPools(stateRef.current.address) : Promise.resolve([]),
@@ -401,7 +414,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Background only: balances/pools load after the first frame paints,
   // so entering the app right after Google sign-in is never gated on RPC.
   useEffect(() => {
-    if (demoMode || !address) return;
+    if (demoMode) return;
     return deferAfterPaint(() => { void refresh(); });
   }, [chainId, address, demoMode, refresh]);
 
