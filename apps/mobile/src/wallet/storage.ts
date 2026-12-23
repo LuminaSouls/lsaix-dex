@@ -247,9 +247,13 @@ export async function provisionGoogleWallet(sub: string): Promise<ProvisionedWal
   const deviceKey = await getRandomBytesAsync(32);
   const blob = await encryptWithRawKey(JSON.stringify({ kind: 'mnemonic', secret }), deviceKey);
   const meta: WalletMeta = { address: account.address, kind: 'mnemonic', createdAt: Date.now() };
-  await setSecure(keys.key, bytesToB64(deviceKey));
-  await setSecure(keys.blob, JSON.stringify(blob));
-  await setSecure(keys.meta, JSON.stringify(meta));
+  // Parallel writes: sign-in must land in seconds, not after 3 serial
+  // Keystore round-trips.
+  await Promise.all([
+    setSecure(keys.key, bytesToB64(deviceKey)),
+    setSecure(keys.blob, JSON.stringify(blob)),
+    setSecure(keys.meta, JSON.stringify(meta)),
+  ]);
   return { meta, account, secret, created: true };
 }
 export async function deleteGoogleWallet(sub: string): Promise<void> {
