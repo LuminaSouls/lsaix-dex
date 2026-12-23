@@ -8,7 +8,7 @@ const sepoliaRpc = rpcFromEnv && /^https:\/\/[^\s]+$/.test(rpcFromEnv.trim())
   ? rpcFromEnv.trim()
   : 'https://ethereum-sepolia-rpc.publicnode.com';
 export const CHAINS: ChainInfo[] = [
-  { id: 11155111, nameAr: 'إيثيريوم سيبوليا (اختبار)', nameEn: 'Ethereum Sepolia (testnet)', rpcUrl: sepoliaRpc, explorer: 'https://sepolia.etherscan.io', testnet: true, tradingEnabled: true },
+  { id: 11155111, nameAr: 'Ethereum Sepolia (اختبار)', nameEn: 'Ethereum Sepolia (testnet)', rpcUrl: sepoliaRpc, explorer: 'https://sepolia.etherscan.io', testnet: true, tradingEnabled: true },
   // Mainnet is READ-ONLY in this app by design. Never enable value transfer here.
   { id: 1, nameAr: 'إيثيريوم الرئيسية (قراءة فقط)', nameEn: 'Ethereum Mainnet (read-only)', rpcUrl: 'https://ethereum-rpc.publicnode.com', explorer: 'https://etherscan.io', testnet: false, tradingEnabled: false },
 ];

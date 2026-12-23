@@ -1,7 +1,7 @@
 /** On-chain moderation layer (Sepolia only; mainnet locked for writes).
  *  Interface: Moderation.statusOf/isBanned/warningCount/getRecord/warn/ban/
  *  unban/clearWarnings + confiscation entry points on Points/Staking/
- *  Launchpad. Confiscation only moves platform-custodied assets to the
+ *  منصة الإطلاق. Confiscation only moves platform-custodied assets to the
  *  project wallet — external wallet assets cannot be seized. */
 import type { Address, Hash, LocalAccount } from 'viem';
 import { assertTradingChain } from '../config/chains';

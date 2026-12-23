@@ -103,6 +103,8 @@ const u256 = (name: string) => ({ name, type: 'uint256' }) as const;
 
 export const pointsAbi = [
   fn('points', 'view', [addr('user')], [u256('')]),
+  fn('pointsHolders', 'view', [], [{ name: '', type: 'address[]' }]),
+  fn('pointsHolderCount', 'view', [], [u256('')]),
   fn('totalPointsIssued', 'view', [], [u256('')]),
   fn('cumulativeVolume', 'view', [addr('user')], [u256('')]),
   fn('totalVolume', 'view', [], [u256('')]),
@@ -175,7 +177,7 @@ export const checkinAbi = [
   { type: 'event', name: 'CheckedIn', inputs: [{ name: 'user', type: 'address', indexed: true }, { name: 'streak', type: 'uint256', indexed: false }, { name: 'points', type: 'uint256', indexed: false }] },
 ] as const;
 
-/** TokenFactory / Launchpad ABIs — coded to the agreed interface.
+/** TokenFactory / منصة الإطلاق ABIs — coded to the agreed interface.
  * getPresale tuple field order and admin setters (pause/setProjectFeeBps/
  * setCreationFee) are best-effort assumptions; verify against deployed ABI. */
 export const tokenFactoryAbi = [

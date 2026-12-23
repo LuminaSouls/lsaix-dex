@@ -18,21 +18,21 @@ export function ProfileEditor() {
   const app = useApp();
   const ar = app.lang === 'ar';
   const L = {
-    title: ar ? 'تعديل البروفايل' : 'Edit profile',
+    title: ar ? 'تعديل الملف الشخصي' : 'Edit profile',
     name: ar ? 'اسم العرض' : 'Display name',
-    namePh: ar ? 'اكتب اسمك…' : 'Write your name…',
-    avatar: ar ? 'صورة البروفايل من شاراتك الـNFT' : 'Profile picture from your NFT badges',
+    namePh: ar ? 'أدخل اسم العرض…' : 'Write your name…',
+    avatar: ar ? 'صورة الملف الشخصي من شاراتك' : 'Profile picture from your NFT badges',
     hint: ar
-      ? 'اختار صورة من الشارات اللي سكّيتها وحصلت عليها بس، أو ارفع صورة من عندك. الشارات المقفولة/غير المسكوكة ممنوعة. الحفظ محلي على جهازك ومربوط بحسابك.'
+      ? 'اختر صورة من الشارات التي قمت بسكها وحصلت عليها فقط، أو حمّل صورة من جهازك. لا يُسمح باستخدام الشارات المقفلة أو غير المسكوكة. تُحفظ البيانات محليًا على جهازك وترتبط بحسابك.'
       : 'Pick a picture only from badges you have minted and own, or upload your own. Locked/unminted badges are not allowed. Saved locally on your device, tied to your account.',
-    none: ar ? 'لسه ما عندكش شارات. اسك شارة من قسم الشارات وهتظهر هنا.' : 'No badges yet. Mint one from the Badges section and it will appear here.',
+    none: ar ? 'لا توجد لديك شارات بعد. قم بسك شارة من قسم الشارات وستظهر هنا.' : 'No badges yet. Mint one from the Badges section and it will appear here.',
     loading: ar ? 'جارٍ تحميل شاراتك…' : 'Loading your badges…',
     googlePic: ar ? 'صورة جوجل' : 'Google picture',
-    upload: ar ? '⬆ ارفع صورة من عندك' : '⬆ Upload your own picture',
-    uploadErr: ar ? 'الصورة دي كبيرة أو مش صالحة، جرّب صورة تانية.' : 'That image is too large or invalid, try another one.',
-    save: ar ? 'حفظ البروفايل' : 'Save profile',
-    saved: ar ? 'تم حفظ البروفايل ✅' : 'Profile saved ✅',
-    signIn: ar ? 'سجّل دخولك بجوجل الأول عشان تعدّل بروفايلك.' : 'Sign in with Google first to edit your profile.',
+    upload: ar ? '⬆ حمّل صورة من جهازك' : '⬆ Upload your own picture',
+    uploadErr: ar ? 'هذه الصورة كبيرة جدًا أو غير صالحة. يرجى اختيار صورة أخرى.' : 'That image is too large or invalid, try another one.',
+    save: ar ? 'حفظ الملف الشخصي' : 'Save profile',
+    saved: ar ? 'تم حفظ الملف الشخصي ✅' : 'Profile saved ✅',
+    signIn: ar ? 'سجّل الدخول باستخدام جوجل أولًا لتعديل ملفك الشخصي.' : 'Sign in with Google first to edit your profile.',
   };
   const [name, setName] = useState(app.userProfile.displayName);
   const [badgeId, setBadgeId] = useState<number | null>(app.userProfile.avatarBadgeId);

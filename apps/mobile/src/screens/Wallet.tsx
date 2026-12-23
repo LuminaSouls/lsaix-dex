@@ -280,6 +280,9 @@ export default function Wallet() {
         <Card>
           <Title>{t.activity}</Title>
           {app.activity.length === 0 && <Sub>{t.noActivity}</Sub>}
+          <ScrollView nestedScrollEnabled showsVerticalScrollIndicator
+            style={{ height: 320, maxHeight: 320 }}
+            contentContainerStyle={{ gap: 2, paddingEnd: 4 }}>
           {app.activity.map((a) => (
             <Pressable key={a.id} disabled={!a.hash}
               onPress={() => a.hash && void Linking.openURL(`https://sepolia.etherscan.io/tx/${a.hash}`)}>
@@ -291,6 +294,7 @@ export default function Wallet() {
               </Row>
             </Pressable>
           ))}
+          </ScrollView>
         </Card>
         </View>
       </ScrollView>

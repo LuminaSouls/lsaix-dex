@@ -325,7 +325,7 @@ export const refundPresaleOnchain = (id: number) =>
 export const finalizePresaleOnchain = (id: number) =>
   write(CONTRACTS.launchpad, launchpadAbi as never, 'finalize', [BigInt(id)]);
 
-/* ---------------- Moderation + escrow (Sepolia-locked writes) ---------------- */
+/* ---------------- Moderation + حساب الاحتجاز (Sepolia-locked writes) ---------------- */
 export type ModRecord = DemoModRecord;
 export type EscrowCase = Omit<DemoEscrowCase, 'soul' | 'eth'> & { soul: bigint; eth: bigint };
 export async function readModRecord(user: Address): Promise<ModRecord | null> {
@@ -405,32 +405,23 @@ export const rejectAppealOnchain = (caseId: number, reason: string) =>
   write(CONTRACTS.escrow, escrowAbi as never, 'rejectAppeal', [BigInt(caseId), sanitizeText(reason, 280)]);
 export const releaseToProjectOnchain = (caseId: number) =>
   write(CONTRACTS.escrow, escrowAbi as never, 'releaseToProject', [BigInt(caseId)]);
-/** Leaderboard from PointsAwarded events (top 500 by aggregated points). */
-export async function readLeaderboard(): Promise<{ address: string; points: number }[]> {
+/** Leaderboard from the Points contract itself: every holder returned by
+ *  pointsHolders() with their current points() balance (so confiscations and
+ *  restorations are reflected). The current user is always included, even
+ *  with zero points, so their rank is known outside the displayed top 150. */
+export async function readLeaderboard(currentAddress?: string | null): Promise<{ address: string; points: number }[]> {
   if (CONTRACTS.points === ZERO) return [];
-  const sigs = [
-    'PointsAwarded(address,uint256,string)', 'PointsAwarded(address,uint256,bytes32)',
-    'PointsAwarded(address,uint256,uint8)', 'PointsAwarded(address,uint256)',
-  ];
-  const latest = await publicClient.getBlockNumber();
-  const from = latest > 100000n ? latest - 100000n : 0n;
-  const totals = new Map<string, bigint>();
-  for (const sig of sigs) {
-    try {
-      const logs = await publicClient.getLogs({
-        address: CONTRACTS.points, fromBlock: from, toBlock: latest,
-        topics: [keccak256(toBytes(sig))],
-      } as never) as unknown as { topics: string[]; data: string }[];
-      for (const l of logs) {
-        const user = `0x${(l.topics[1] ?? '').slice(-40)}`.toLowerCase();
-        const amount = BigInt(`0x${l.data.slice(2, 66) || '0'}`);
-        if (user.length === 42) totals.set(user, (totals.get(user) ?? 0n) + amount);
-      }
-      if (totals.size) break;
-    } catch { /* try next signature */ }
+  const holders = await read<readonly string[]>(CONTRACTS.points, pointsAbi as never, 'pointsHolders').catch(() => [] as readonly string[]);
+  const addresses = [...new Set(holders.map((a) => a.toLowerCase()))];
+  if (currentAddress && !addresses.includes(currentAddress.toLowerCase())) addresses.push(currentAddress.toLowerCase());
+  const out: { address: string; points: number }[] = [];
+  for (let i = 0; i < addresses.length; i += 100) {
+    const batch = addresses.slice(i, i + 100);
+    const balances = await Promise.all(batch.map((a) =>
+      read<bigint>(CONTRACTS.points, pointsAbi as never, 'points', [a]).catch(() => 0n)));
+    batch.forEach((address, j) => out.push({ address, points: Number(balances[j] ?? 0n) }));
   }
-  return [...totals.entries()].map(([address, points]) => ({ address, points: Number(points) }))
-    .sort((a, b) => b.points - a.points).slice(0, 500);
+  return out.sort((a, b) => b.points - a.points || a.address.localeCompare(b.address));
 }
 
 

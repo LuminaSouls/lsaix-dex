@@ -20,7 +20,7 @@ const rpcFromEnv = env.VITE_SEPOLIA_RPC_URL;
 export const SEPOLIA_RPC = rpcFromEnv && /^https:\/\/[^\s]+$/.test(rpcFromEnv.trim())
   ? rpcFromEnv.trim() : 'https://ethereum-sepolia-rpc.publicnode.com';
 export const CHAINS: ChainInfo[] = [
-  { id: 11155111, nameAr: 'إيثيريوم سيبوليا (اختبار)', nameEn: 'Ethereum Sepolia (testnet)', rpcUrl: SEPOLIA_RPC, explorer: 'https://sepolia.etherscan.io', testnet: true, tradingEnabled: true },
+  { id: 11155111, nameAr: 'Ethereum Sepolia (اختبار)', nameEn: 'Ethereum Sepolia (testnet)', rpcUrl: SEPOLIA_RPC, explorer: 'https://sepolia.etherscan.io', testnet: true, tradingEnabled: true },
   // Mainnet is READ-ONLY by design. Never enable value transfer here.
   { id: 1, nameAr: 'إيثيريوم الرئيسية (قراءة فقط)', nameEn: 'Ethereum Mainnet (read-only)', rpcUrl: 'https://ethereum-rpc.publicnode.com', explorer: 'https://etherscan.io', testnet: false, tradingEnabled: false },
 ];
@@ -111,7 +111,7 @@ export const CONTRACT_LABELS: Record<ContractKey, { ar: string; en: string }> = 
   staking: { ar: 'التخزين', en: 'Staking' },
   checkin: { ar: 'التسجيل اليومي', en: 'Daily check-in' },
   tokenFactory: { ar: 'مصنع العملات', en: 'Token factory' },
-  launchpad: { ar: 'منصة الإطلاق', en: 'Launchpad' },
+  launchpad: { ar: 'منصة الإطلاق', en: 'منصة الإطلاق' },
   locker: { ar: 'قفل السيولة', en: 'LP locker' },
   moderation: { ar: 'الإشراف', en: 'Moderation' },
   escrow: { ar: 'الاحتجاز والاستئناف', en: 'Escrow & appeals' },
@@ -188,9 +188,9 @@ export const DEMO_LAUNCH_TOKENS: Token[] = [
 export const ALL_TOKENS: Token[] = [...BUILTIN_TOKENS, ...DEMO_LAUNCH_TOKENS];
 /** Token display name in ONE language (symbol stays as-is). */
 const TOKEN_NAMES_AR: Record<string, string> = {
-  SOUL: 'روح لومينا (تجريبي)', ETH: 'إيثيريوم سيبوليا (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
+  SOUL: 'روح لومينا (تجريبي)', ETH: 'Ethereum Sepolia (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
   tUSDC: 'دولار تجريبي', tUSDT: 'تيثر تجريبي', tDAI: 'داي تجريبي',
-  tWBTC: 'بيتكوين مغلف تجريبي', tLINK: 'تشين لينك تجريبي',
+  tWBTC: 'بيتكوين مغلف تجريبي', tLINK: 'Chainlink تجريبي',
 };
 export const tokenDisplayName = (t: Token, lang: string): string =>
   lang === 'ar' ? (TOKEN_NAMES_AR[t.symbol] ?? t.name) : t.name;

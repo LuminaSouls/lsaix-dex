@@ -12,7 +12,7 @@ const logoImg = require('../../assets/logo.webp');
 /**
  * Google-only sign-in. One screen, one button: after Google succeeds a
  * wallet is created automatically for that account (see AppContext /
- * provisionGoogleWallet) and the app opens — no PIN, no seed, no import.
+ * provisionGoogleWallet) and the app opens — no الرمز السري, no seed, no import.
  */
 export default function Onboarding() {
   const app = useApp(); const { t } = app;
@@ -82,7 +82,7 @@ export default function Onboarding() {
             </View>
           ) : (<>
             <Field value={refCode} maxLength={80} autoCapitalize="characters" autoCorrect={false}
-              placeholder={app.lang === 'ar' ? 'كود دعوة صديق (اختياري)' : 'Friend invite code (optional)'}
+              placeholder={app.lang === 'ar' ? 'رمز دعوة صديق (اختياري)' : 'Friend invite code (optional)'}
               onChangeText={(v) => { const c = v.toUpperCase(); setRefCode(c); void AsyncStorage.setItem(PENDING_REF_KEY, c); }} />
             <TermsCheckbox agreed={agreed} setAgreed={setAgreed} />
             <Pressable

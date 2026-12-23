@@ -19,12 +19,12 @@ const STORE_OPTS: SecureStore.SecureStoreOptions = {
 };
 const setSecure = (k: string, v: string) => SecureStore.setItemAsync(k, v, STORE_OPTS);
 
-/* ---------------- PIN policy ---------------- */
-/** New/changed PINs: 6–12 digits, not a repeated digit, not a straight
- *  sequence, not a well-known weak PIN. (A 4-digit PIN has only 10^4
+/* ---------------- الرمز السري policy ---------------- */
+/** New/changed الرمز السريs: 6–12 digits, not a repeated digit, not a straight
+ *  sequence, not a well-known weak الرمز السري. (A 4-digit الرمز السري has only 10^4
  *  combinations — an exported backup could be brute-forced offline despite
- *  PBKDF2. Legacy 4-digit PINs still unlock/restore so nobody is locked out,
- *  but any PIN change must meet this policy.) */
+ *  PBKDF2. Legacy 4-digit الرمز السريs still unlock/restore so nobody is locked out,
+ *  but any الرمز السري change must meet this policy.) */
 const WEAK_PINS = new Set([
   '123456', '654321', '111111', '000000', '123123', '112233', '121212',
   '123321', '666666', '777777', '888888', '999999', '1234567', '12345678',
@@ -154,12 +154,12 @@ export async function unlockWallet(pin: string): Promise<{ kind: SecretKind; sec
     await recordSuccess(ATTEMPTS_KEY);
     return { kind, secret, account };
   } catch (e) {
-    // A malformed local blob is not a PIN guess; don't count it toward wipe.
+    // A malformed local blob is not a الرمز السري guess; don't count it toward wipe.
     if (e instanceof Error && (e.message === 'INVALID_BLOB' || e.message === 'UNSUPPORTED_BLOB')) throw e;
     return recordFailure(ATTEMPTS_KEY, true);
   }
 }
-/** Verify a PIN without handing the secret to the caller (export/delete gates). */
+/** Verify a الرمز السري without handing the secret to the caller (export/delete gates). */
 export async function verifyPin(pin: string): Promise<void> {
   await unlockWallet(pin);
 }
@@ -184,8 +184,8 @@ export async function importBackup(json: string, pin: string): Promise<WalletMet
       throw new Error('INVALID_BACKUP');
     }
     await recordSuccess(BACKUP_ATTEMPTS_KEY);
-    // Re-encrypt with fresh salt/nonce. Legacy (4-digit) backup PINs are
-    // accepted here so old backups restore; changing the PIN afterwards
+    // Re-encrypt with fresh salt/nonce. Legacy (4-digit) backup الرمز السريs are
+    // accepted here so old backups restore; changing the الرمز السري afterwards
     // enforces the current policy.
     return await saveWallet(kind, secret, pin, { allowLegacyPin: true });
   } catch (e) {
@@ -204,7 +204,7 @@ export async function deleteWallet(): Promise<void> {
   await SecureStore.deleteItemAsync(ATTEMPTS_KEY);
 }
 
-/* ---------------- Google-provisioned wallet (no PIN) ----------------
+/* ---------------- Google-provisioned wallet (no الرمز السري) ----------------
  * Sign-in is Google-only. The first time a Google account signs in on this
  * device a fresh mnemonic wallet is created automatically, encrypted under
  * a random device key, and stored in SecureStore keyed by a hash of the

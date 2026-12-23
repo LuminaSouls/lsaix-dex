@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp, type Route } from '../state/AppContext';
 import { DemoBadge, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './ui';
 import { shortAddr } from '../lib/format';
 import type { InfoSection } from '../content/info';
+import { BADGE_ART } from '../assets/badgeArt';
 
 interface DrawerItem {
   key: string; icon: NavIconName; label: string; route: Route | '';
@@ -74,7 +75,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     { key: 'faucet', icon: 'faucet', label: t('faucet'), route: 'wallet', section: 'faucet', action: () => nav('faucet', 'wallet', 'faucet') },
   ];
   const infoItems: DrawerItem[] = [
-    { key: 'nftmint', icon: 'nft', label: lang === 'ar' ? 'سك الـNFT' : 'NFT Mint', route: 'nft', action: () => nav('nftmint', 'nft') },
+    { key: 'nftmint', icon: 'nft', label: lang === 'ar' ? 'سك الرموز غير القابلة للاستبدال' : 'NFT Mint', route: 'nft', action: () => nav('nftmint', 'nft') },
     { key: 'about', icon: 'about', label: t('navAbout'), route: 'about', action: () => nav('about', 'about') },
     { key: 'howto', icon: 'howto', label: t('howToUse'), route: 'info', section: 'howto', action: () => info('howto', 'howto') },
     { key: 'links', icon: 'links', label: t('projectLinks'), route: 'info', section: 'links', action: () => info('links', 'links') },
@@ -107,6 +108,19 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     return !section || lastKey === item.key;
   };
 
+  // Resolve a saved badge-image path (possibly a dead legacy URL) to the
+  // bundled high-quality artwork; fall back to the Google picture, then ✦.
+  const savedAvatar = userProfile.avatarImage || '';
+  const badgeKey = savedAvatar.match(/badge-images\/([a-z0-9-]+)\.webp/i)?.[1]
+    || (savedAvatar.includes('badges/first-day') ? 'first-day' : null);
+  const avatarCandidates = [...new Set([
+    badgeKey ? BADGE_ART[badgeKey] : savedAvatar,
+    googleProfile?.picture || '',
+  ].filter(Boolean))];
+  const [avatarIdx, setAvatarIdx] = useState(0);
+  useEffect(() => { setAvatarIdx(0); }, [userProfile.avatarImage, googleProfile?.picture]);
+  const avatarSrc = avatarCandidates[avatarIdx];
+
   const profileName = userProfile.displayName || googleProfile?.name || (address ? shortAddr(address) : t('guestProfile'));
   const profileSub = googleProfile?.email
     || (address ? `${t('walletConnected')} · ${shortAddr(address)}` : t('guestProfile'));
@@ -117,9 +131,9 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
       <aside className={`drawer${open ? ' open' : ''}`} role="dialog" aria-modal="true"
         aria-label={t('menu')} aria-hidden={!open}>
         <div className="drawer-head">
-          {(userProfile.avatarImage || googleProfile?.picture) ? (
-            <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={userProfile.avatarImage || googleProfile?.picture} alt="" width={52} height={52}
-              style={{ borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--gold)' }} referrerPolicy="no-referrer" />
+          {avatarSrc ? (
+            <img onError={() => setAvatarIdx((i) => i + 1)} src={avatarSrc} alt="" width={52} height={52}
+              style={{ display: 'block', flex: '0 0 52px', borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--gold)', background: '#160b2e' }} referrerPolicy="no-referrer" />
           ) : (
             <span className="drawer-avatar" aria-hidden>✦</span>
           )}

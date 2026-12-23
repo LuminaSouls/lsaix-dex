@@ -23,7 +23,7 @@ export default function More() {
         <TestnetBadge compact />
         <DemoBanner />
         <Card>
-          {item('🎁', app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', app.lang === 'ar' ? 'رابط الدعوة والكود وإحالاتك' : 'Your invite link, code and referrals', () => nav.navigate('Referral'))}
+          {item('🎁', app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', app.lang === 'ar' ? 'رابط الدعوة والرمز وإحالاتك' : 'Your invite link, code and referrals', () => nav.navigate('Referral'))}
           {item('♛', t.aboutUs, t.ecosystem, () => nav.navigate('About'))}
           {item('◎', t.howToUse, t.info, () => nav.navigate('Info', { section: 'howto', nonce: Date.now() }))}
           {item('⬡', t.projectLinks, t.officialLinks, () => nav.navigate('Info', { section: 'links', nonce: Date.now() }))}

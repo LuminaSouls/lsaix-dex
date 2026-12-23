@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { badgesDeployed } from '../config';
 import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
@@ -14,26 +14,27 @@ export function ProfileEditor() {
   const { lang, address, deployed, demo, googleProfile, userProfile, saveUserProfile, toast } = app;
   const ar = lang === 'ar';
   const L = {
-    title: ar ? 'تعديل البروفايل' : 'Edit profile',
+    title: ar ? 'تعديل الملف الشخصي' : 'Edit profile',
     name: ar ? 'اسم العرض' : 'Display name',
-    namePh: ar ? 'اكتب اسمك…' : 'Write your name…',
-    avatar: ar ? 'صورة البروفايل من شاراتك' : 'Profile picture from your NFT badges',
+    namePh: ar ? 'أدخل اسم العرض…' : 'Write your name…',
+    avatar: ar ? 'صورة الملف الشخصي من شاراتك' : 'Profile picture from your NFT badges',
     hint: ar
-      ? 'اختار صورة من الشارات اللي سكّيتها وحصلت عليها بس، أو ارفع صورة من عندك. الشارات المقفولة/غير المسكوكة ممنوعة. الحفظ محلي على جهازك ومربوط بحسابك.'
+      ? 'اختر صورة من الشارات التي قمت بسكها وحصلت عليها فقط، أو حمّل صورة من جهازك. لا يُسمح باستخدام الشارات المقفلة أو غير المسكوكة. تُحفظ البيانات محليًا على جهازك وترتبط بحسابك.'
       : 'Pick a picture only from badges you have minted and own, or upload your own. Locked/unminted badges are not allowed. Saved locally on your device, tied to your account.',
-    none: ar ? 'لسه ما عندكش شارات. اسك شارة من قسم الشارات وهتظهر هنا.' : 'No badges yet. Mint one from the Badges section and it will appear here.',
+    none: ar ? 'لا توجد لديك شارات بعد. قم بسك شارة من قسم الشارات وستظهر هنا.' : 'No badges yet. Mint one from the Badges section and it will appear here.',
     loading: ar ? 'جارٍ تحميل شاراتك…' : 'Loading your badges…',
     googlePic: ar ? 'صورة جوجل' : 'Google picture',
-    upload: ar ? 'ارفع صورة من عندك' : 'Upload your own picture',
-    uploadErr: ar ? 'الصورة دي مش صالحة، جرّب صورة تانية.' : 'That image is not valid, try another one.',
-    save: ar ? 'حفظ البروفايل' : 'Save profile',
-    saved: ar ? 'تم حفظ البروفايل ✅' : 'Profile saved ✅',
-    signIn: ar ? 'سجّل دخولك بجوجل الأول عشان تعدّل بروفايلك.' : 'Sign in with Google first to edit your profile.',
+    upload: ar ? 'حمّل صورة من جهازك' : 'Upload your own picture',
+    uploadErr: ar ? 'هذه الصورة غير صالحة. يرجى اختيار صورة أخرى.' : 'That image is not valid, try another one.',
+    save: ar ? 'حفظ الملف الشخصي' : 'Save profile',
+    saved: ar ? 'تم حفظ الملف الشخصي ✅' : 'Profile saved ✅',
+    signIn: ar ? 'سجّل الدخول باستخدام جوجل أولًا لتعديل ملفك الشخصي.' : 'Sign in with Google first to edit your profile.',
   };
   const [name, setName] = useState(userProfile.displayName);
   const [badgeId, setBadgeId] = useState<number | null>(userProfile.avatarBadgeId);
   const [image, setImage] = useState(userProfile.avatarImage);
   const [owned, setOwned] = useState<BadgeView[] | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setName(userProfile.displayName);
@@ -153,9 +154,13 @@ export function ProfileEditor() {
                   border: active ? '2px solid var(--gold)' : undefined,
                 }}>
                 {uri
-                  ? <img src={uri} alt={badgeDisplayName(b.name, lang)} width={56} height={56} loading="lazy" referrerPolicy="no-referrer"
-                    style={{ borderRadius: 12, objectFit: 'cover' }}
-                    onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                  ? <img src={uri} alt={badgeDisplayName(b.name, lang)} width={56} height={56} loading="eager" decoding="async" referrerPolicy="no-referrer"
+                    style={{ display: 'block', borderRadius: 12, objectFit: 'cover', background: '#120826' }}
+                    onError={(e) => {
+                      const fallback = badgeArtKey(b) === 'first-day' ? './badge-first-day.webp' : '';
+                      if (fallback && !e.currentTarget.src.endsWith('badge-first-day.webp')) e.currentTarget.src = fallback;
+                      else e.currentTarget.style.display = 'none';
+                    }} />
                   : <span aria-hidden style={{ fontSize: 28, color: 'var(--gold)' }}>⬟</span>}
                 <span className="small" style={{
                   maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
@@ -165,10 +170,13 @@ export function ProfileEditor() {
           })}
         </div>
       )}
-      <label className="field" style={{ marginTop: 12 }}><span>{L.upload}</span>
-        <span className="btn" style={{ display: 'inline-block', cursor: 'pointer' }}>{ar ? 'اختر صورة' : 'Choose image'}</span>
-        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style={{ display: 'none' }}
-          onChange={(e) => onUpload(e.target.files?.[0])} /></label>
+      <div className="field" style={{ marginTop: 12 }}><span>{L.upload}</span>
+        <button type="button" className="btn" onClick={() => fileInputRef.current?.click()}>
+          {ar ? 'اختر صورة' : 'Choose image'}
+        </button>
+        <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif"
+          hidden aria-hidden="true" tabIndex={-1} style={{ display: 'none' }}
+          onChange={(e) => onUpload(e.target.files?.[0])} /></div>
       <p className="small muted" style={{ marginTop: 10 }}>{L.hint}</p>
       <button className="btn primary" onClick={save} style={{ marginTop: 8 }}>{L.save}</button>
     </div>

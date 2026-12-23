@@ -2,13 +2,13 @@
  * Wallet encryption at rest.
  * - KDF: PBKDF2-HMAC-SHA256, 210k iterations, 16-byte random salt (@noble/hashes, audited pure JS).
  *   (OWASP's 600k target measured >10s/unlock with pure-JS PBKDF2 on low-end
- *   hardware; 210k + 6-digit minimum PIN + persisted exponential lockout +
+ *   hardware; 210k + 6-digit minimum الرمز السري + persisted exponential lockout +
  *   SecureStore is the chosen tradeoff for this testnet wallet. Raise
  *   ITERATIONS if a native KDF becomes available — blobs carry their own
  *   iteration count, so old backups keep working.)
  * - Cipher: AES-256-GCM, 12-byte random nonce per encryption (@noble/ciphers).
  *   Salt AND nonce are freshly drawn from the expo-crypto CSPRNG on every
- *   encrypt (create / import / PIN change), so nonce reuse under one derived
+ *   encrypt (create / import / الرمز السري change), so nonce reuse under one derived
  *   key cannot occur in practice.
  * - Plaintext secret exists only in memory while unlocked. Only the encrypted
  *   blob is stored (SecureStore) / exported as backup.
@@ -63,13 +63,13 @@ export function decryptSecret(blob: EncryptedBlob, pin: string): string {
     throw new Error('INVALID_BLOB');
   }
   const key = derive(pin, salt, blob.iterations);
-  return fromUtf8(gcm(key, nonce).decrypt(ct)); // throws on wrong PIN (GCM tag)
+  return fromUtf8(gcm(key, nonce).decrypt(ct)); // throws on wrong الرمز السري (GCM tag)
 }
 
 /* ---- Raw-key encryption for the Google-provisioned wallet ----
  * The wallet secret is AES-256-GCM encrypted under a random 32-byte device
  * key; both the key and the ciphertext live in SecureStore (Keychain /
- * Keystore, this-device-only). No PIN gate: signing in with Google opens
+ * Keystore, this-device-only). No الرمز السري gate: signing in with Google opens
  * the wallet. This protects the secret at rest outside SecureStore; anyone
  * with the unlocked device + signed-in Google account can open the app, so
  * the seed export in Settings remains the user's own backup responsibility. */

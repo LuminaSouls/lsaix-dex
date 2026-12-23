@@ -538,7 +538,7 @@ export const demoTotalStaked = (s: DemoState): bigint =>
 export const DEMO_REWARDS_POOL_SOUL = 50000;
 export const builtinSymbols = BUILTIN_TOKENS.map((t) => t.symbol);
 
-/* ---------------- Launchpad simulation ---------------- */
+/* ---------------- منصة الإطلاق simulation ---------------- */
 /** 0 upcoming 1 active 2 success-awaiting-finalize 3 failed 4 finalized 5 cancelled */
 export function demoPresaleState(p: DemoPresale, now = Date.now()): number {
   if (p.cancelled) return 5;
@@ -709,7 +709,7 @@ export function demoConfiscate(s0: DemoState, kind: 'points' | 'staking' | 'pres
     const p = s.launch.presales.find((x) => x.id === presaleId);
     if (p) { eth = BigInt(p.myContribution); p.myContribution = '0'; p.claimed = true; }
   }
-  // Assets are held in escrow pending appeal — NOT sent to the project.
+  // Assets are held in حساب الاحتجاز pending appeal — NOT sent to the project.
   const now = Date.now();
   const existing = s.moderation.cases.find((c) => c.user.toLowerCase() === address.toLowerCase() && c.status <= 1);
   if (existing) {
@@ -816,7 +816,7 @@ export function seedBadges(): DemoBadges {
         id: 4, name: 'Soul Staker / مُستيِك الروح (demo)', conditionType: 3,
         threshold: (10n * 10n ** 18n).toString(), claimPriceWei: (2n * 10n ** 15n).toString(),
         minted: 9, maxSupply: '500',
-        description: 'Stake at least 10 SOUL (demo example). / اعمل تخزين لـ 10 SOUL على الأقل (مثال تجريبي).',
+        description: 'Stake at least 10 SOUL (demo example). / قم بتخزين 10 SOUL على الأقل (مثال تجريبي).',
       }),
       mk({
         id: 5, name: 'Volume Voyager / رحّالة الحجم (demo)', conditionType: 2,

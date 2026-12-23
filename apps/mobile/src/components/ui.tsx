@@ -484,7 +484,7 @@ export function WarnedBanner() {
 const escrowStatusKey = (st: number) =>
   st === 1 ? 'escrowStatusAppeal' : st === 2 ? 'escrowStatusReturned'
     : st === 3 ? 'escrowStatusRejected' : st === 4 ? 'escrowStatusReleased' : 'escrowStatusSeized';
-/** Full banned screen: reason/date, escrow case + appeal form, appeal links.
+/** Full banned screen: reason/date, حساب الاحتجاز case + appeal form, appeal links.
  *  Platform use is blocked except this screen (appeal + official links). */
 export function BannedScreen() {
   const app = useApp(); const { t } = app;

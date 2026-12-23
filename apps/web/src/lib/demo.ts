@@ -517,7 +517,7 @@ export function demoSetReferralPoints(s0: DemoState, referrerPoints: number, inv
 export const demoTotalStaked = (s: DemoState): bigint =>
   s.rewards.positions.filter((p) => p.active).reduce((acc, p) => acc + BigInt(p.amount), 0n);
 
-/* ---------------- Launchpad (demo) ---------------- */
+/* ---------------- منصة الإطلاق (demo) ---------------- */
 export type PresaleStatus = 'live' | 'upcoming' | 'ended-ok' | 'ended-fail' | 'finalized' | 'cancelled';
 export function presaleStatus(p: DemoPresale, now = Date.now()): PresaleStatus {
   if (p.cancelled) return 'cancelled';
@@ -640,7 +640,7 @@ export const DEMO_LEADERBOARD: { name: string; points: number }[] = [
   { name: '0x9c77…e410', points: 1120 }, { name: '0x5a18…72bd', points: 860 },
 ];
 
-/* ---------------- Moderation + escrow simulation (demo only) ---------------- */
+/* ---------------- Moderation + حساب الاحتجاز simulation (demo only) ---------------- */
 const modRecord = (s: DemoState, address: string): DemoModRecord => {
   let r = s.moderation.records.find((x) => x.address.toLowerCase() === address.toLowerCase());
   if (!r) {
@@ -669,7 +669,7 @@ export function demoModAction(s0: DemoState, action: 'warn' | 'ban' | 'unban' | 
 export const DEMO_APPEAL_WINDOW_MS = 7 * 86400000;
 export const DEMO_GRACE_MS = 3 * 86400000;
 /** Confiscation simulation: platform-custodied demo assets move into an
- *  escrow case pending appeal — never straight to the project wallet, and
+ *  حساب الاحتجاز case pending appeal — never straight to the project wallet, and
  *  external wallet assets are never touched. */
 export function demoConfiscate(s0: DemoState, kind: 'points' | 'staking' | 'presale',
   address: string, reason: string, presaleId?: number): DemoState {
@@ -790,7 +790,7 @@ export function seedBadges(): DemoBadges {
         id: 4, name: 'Soul Staker / مُستيِك الروح (demo)', conditionType: 3,
         threshold: (10n * 10n ** 18n).toString(), claimPriceWei: (2n * 10n ** 15n).toString(),
         minted: 9, maxSupply: '500',
-        description: 'Stake at least 10 SOUL (demo example). / اعمل تخزين لـ 10 SOUL على الأقل (مثال تجريبي).',
+        description: 'Stake at least 10 SOUL (demo example). / قم بتخزين 10 SOUL على الأقل (مثال تجريبي).',
       }),
       mk({
         id: 5, name: 'Volume Voyager / رحّالة الحجم (demo)', conditionType: 2,

@@ -102,14 +102,25 @@ export async function fetchRewards(address: Address): Promise<RewardsData> {
   }
   const events = await fetchPointsEvents().catch(() => [] as PointsEvent[]);
   const me = address.toLowerCase();
-  const totals = new Map<string, bigint>();
-  for (const e of events) totals.set(e.user, (totals.get(e.user) ?? 0n) + e.amount);
+  // Actual current balances for every holder (confiscations/restorations
+  // included), plus the current user even at zero so their full rank is
+  // known outside the displayed top 150.
+  const holders = await read(CONTRACTS.points, PA, 'pointsHolders').catch(() => [] as string[]);
+  const addresses = [...new Set((holders as string[]).map((a) => a.toLowerCase()))];
+  if (!addresses.includes(me)) addresses.push(me);
+  const leaderboard: { user: string; points: bigint }[] = [];
+  for (let i = 0; i < addresses.length; i += 100) {
+    const batch = addresses.slice(i, i + 100);
+    const balances = await Promise.all(batch.map((a) =>
+      a === me ? Promise.resolve(points) : read(CONTRACTS.points, PA, 'points', [a]).catch(() => 0n)));
+    batch.forEach((user, j) => leaderboard.push({ user, points: balances[j] as bigint }));
+  }
+  leaderboard.sort((a, b) => (b.points > a.points ? 1 : b.points < a.points ? -1 : a.user.localeCompare(b.user)));
   return {
     points, volume, threshold, perThreshold, socialPoints, socialState: Number(socialState),
     streak, lastCheckInDay, totalCheckIns, canCheckIn: !!canCheckIn, nextReward,
     history: events.filter((e) => e.user === me).reverse(),
-    leaderboard: [...totals.entries()].map(([user, pts]) => ({ user, points: pts }))
-      .sort((a, b) => (b.points > a.points ? 1 : -1)).slice(0, 500),
+    leaderboard,
   };
 }
 

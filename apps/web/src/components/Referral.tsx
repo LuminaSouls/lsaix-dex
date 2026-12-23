@@ -13,7 +13,7 @@ import {
   setBadgeWhitelistOnchain, type BadgeView,
 } from '../lib/badges';
 import { badgesDeployed } from '../config';
-import { BADGE_ART } from '../assets/badgeArt';
+import { BADGE_ART, BADGE_ART_DATA } from '../assets/badgeArt';
 import { demoBadgeEligible, demoClaimBadge, demoCreateBadge, demoSetBadgeWhitelist } from '../lib/demo';
 import { approveReferralOnchain, claimReferralOnchain, readReferralRegistry, readReferrals, registerReferralCodeOnchain, resolveReferrerCode } from '../lib/onchain';
 import { demoClaimReferral, demoSetReferralPoints } from '../lib/demo';
@@ -22,27 +22,27 @@ import { loadSettings, saveSettings } from '../lib/settings';
 export const PENDING_REF_KEY = 'lsaix.pendingReferral.v1';
 const STR = {
   ar: {
-    title: 'دعوة صديق', desc: 'ادعُ أصحابك للمنصة: أنت تاخد نقاط وهو ياخد نقاط بعد اعتماد الأدمن.',
-    myCode: 'كود الدعوة بتاعك', myLink: 'رابط الدعوة', copy: 'نسخ', share: 'مشاركة', copied: 'تم النسخ',
-    enter: 'عندك كود دعوة؟ الصقه هنا', claim: 'تسجيل الإحالة', bound: 'إحالتك مسجلة',
-    pending: 'بانتظار اعتماد الأدمن', approved: 'معتمدة والنقاط اتمنحت',
-    mine: 'إحالاتي', none: 'لسه مفيش إحالات — شارك رابطك وابدأ', count: 'عدد الإحالات', earned: 'نقاط كسبتها من الإحالات',
+    title: 'دعوة صديق', desc: 'ادعُ أصدقاءك إلى المنصة: تحصل على نقاط ويحصل المدعو على نقاط بعد اعتماد الإدارة.',
+    myCode: 'رمز الدعوة الخاص بك', myLink: 'رابط الدعوة', copy: 'نسخ', share: 'مشاركة', copied: 'تم النسخ',
+    enter: 'هل لديك رمز دعوة؟ أدخله هنا', claim: 'تسجيل الإحالة', bound: 'إحالتك مسجلة',
+    pending: 'بانتظار اعتماد الإدارة', approved: 'معتمدة وقد مُنحت النقاط',
+    mine: 'إحالاتي', none: 'لا توجد إحالات بعد. شارك رابطك للبدء.', count: 'عدد الإحالات', earned: 'نقاط كسبتها من الإحالات',
     youGet: 'نقاطك كمُحيل', theyGet: 'نقاط المدعو',
-    limit: 'ملحوظة: عقد النقاط الحالي لا يدعم الإحالات تلقائيًا، فالتسجيل يتم بمعاملة على Sepolia والاعتماد ومنح النقاط من الأدمن.',
-    invalid: 'كود إحالة غير صالح', self: 'لا يمكنك إحالة نفسك', already: 'سجّلت إحالة من قبل',
+    limit: 'ملاحظة: عقد النقاط الحالي لا يدعم الإحالات تلقائيًا، لذلك يتم التسجيل بمعاملة على Sepolia، ويتم الاعتماد ومنح النقاط من الإدارة.',
+    invalid: 'رمز إحالة غير صالح', self: 'لا يمكنك إحالة نفسك', already: 'سجّلت إحالة من قبل',
     adminTitle: 'إحالات دعوة صديق', total: 'إجمالي الإحالات', pend: 'بانتظار الاعتماد', appr: 'معتمدة',
     pointsIssued: 'نقاط إحالات مُنحت', approve: 'اعتماد ومنح النقاط', referrer: 'المُحيل', invitee: 'المدعو',
     refPts: 'نقاط المُحيل', invPts: 'نقاط المدعو', savePts: 'حفظ إعدادات النقاط', refresh: 'تحديث',
     loadErr: 'تعذر تحميل الإحالات من السلسلة', empty: 'لا توجد إحالات مسجلة بعد',
-    checkinBadgeTitle: 'شارات التسجيل اليومي', checkinBadgeDesc: 'شارة اليوم الأول + شارة كل أسبوع لمدة 12 أسبوعًا: لازم تسجل كل يوم، والسلسلة المتصلة هي الشرط (7/14/…/84 يوم). لو فوتّ يوم السلسلة بترجع من الأول.', checkinStreak: 'سلسلتك الحالية', checkinDay: 'يوم', checkinFirstDay: 'أول تسجيل يومي', badgeTitle: 'شارات الإحالات', badgeDesc: 'عند 10 و50 و100 و500 إحالة معتمدة تسك شارة بصورة من المجموعة بصورة من المجموعة.',
+    checkinBadgeTitle: 'شارات التسجيل اليومي', checkinBadgeDesc: 'شارة اليوم الأول وشارة لكل أسبوع لمدة 12 أسبوعًا: يجب التسجيل كل يوم، والسلسلة المتصلة هي الشرط (7/14/…/84 يومًا). إذا فاتك يوم، تعود السلسلة إلى البداية.', checkinStreak: 'سلسلتك الحالية', checkinDay: 'يوم', checkinFirstDay: 'أول تسجيل يومي', badgeTitle: 'شارات الإحالات', badgeDesc: 'عند 10 و50 و100 و500 إحالة معتمدة تسك شارة بصورة من المجموعة بصورة من المجموعة.',
     badgeProgress: 'إحالات معتمدة', badgeMint: 'سك الشارة', badgeOwned: 'مسكوكة ✓',
-    badgeWaitAdmin: 'وصلت للعدد — بانتظار اعتماد الأدمن عشان تقدر تسك',
-    badgeNotCreated: 'الشارة لسه ما اتنشأتش من الأدمن', badgePrice: 'سعر السك',
-    badgeFree: 'مجاني', badgeLocked: '🔒 مقفولة — أكمل الإحالات عشان تفتح', badgeRemaining: 'باقي', badgeSoulbound: 'Soulbound: مرتبطة بمحفظتك ولا يمكن نقلها أو بيعها أبدًا', codeActivate: 'فعّل كودك القصير (معاملة واحدة)', codeActive: '✓ كودك القصير مفعّل', codeActivating: 'جارٍ التفعيل…', badgeAdminTitle: 'شارات الإحالات (أدمن)',
+    badgeWaitAdmin: 'لقد بلغت العدد المطلوب، وبانتظار اعتماد الإدارة لتتمكن من السك.',
+    badgeNotCreated: 'لم تُنشأ الشارة بعد من الإدارة.', badgePrice: 'سعر السك',
+    badgeFree: 'مجاني', badgeLocked: '🔒 مقفلة — أكمل الإحالات لفتحها.', badgeRemaining: 'المتبقي', badgeSoulbound: 'شارة غير قابلة للنقل: مرتبطة بمحفظتك ولا يمكن نقلها أو بيعها أبدًا.', codeActivate: 'فعّل رمزك القصير (معاملة واحدة)', codeActive: '✓ رمزك القصير مفعّل', codeActivating: 'جارٍ التفعيل…', badgeAdminTitle: 'شارات الإحالات (أدمن)',
     badgeCreate: 'إنشاء شارة', badgeWhitelist: 'اعتماد المستحقين للسك', badgeEligible: 'مستحقون',
-    badgeNote: 'عقد الشارات الحالي لا يعرف عدد الإحالات، فالشارة ManualWhitelist: الأدمن ينشئها ويعتمد المستحقين، والمستخدم يسكّها بنفسه بمعاملة Sepolia.',
+    badgeNote: 'عقد الشارات الحالي لا يعرف عدد الإحالات، لذلك تعتمد الشارة على القائمة البيضاء اليدوية: تنشئها الإدارة وتعتمد المستحقين، ويقوم المستخدم بسكها بنفسه عبر معاملة على Sepolia.',
     settingsNote: 'الإعدادات محفوظة على هذا الجهاز وتُستخدم عند الاعتماد من هنا؛ المنح نفسه على السلسلة.',
-    signIn: 'سجّل الدخول بجوجل الأول عشان يظهر كود الدعوة بتاعك',
+    signIn: 'سجّل الدخول باستخدام جوجل أولًا ليظهر رمز الدعوة الخاص بك',
   },
   en: {
     title: 'Invite a friend', desc: 'Invite friends to the platform: you earn points and they earn points after admin approval.',
@@ -384,10 +384,10 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
           return (
             <div key={tier.threshold} className="list-item" style={{ alignItems: 'flex-start' }}>
               <span style={{ position: 'relative', display: 'inline-block' }}>
-                <img src={BADGE_ART[tier.key] || b?.imageURI || tier.image} alt={referralBadgeName(tier.threshold)}
-                  width={144} height={144} loading="lazy"
-                  style={{ borderRadius: 16, objectFit: 'cover', maxWidth: '100%',
-                    opacity: reached || b?.owned ? 1 : 0.45, filter: reached || b?.owned ? 'none' : 'grayscale(0.6)' }}
+                <img loading="lazy" decoding="async" src={BADGE_ART[tier.key] || b?.imageURI || tier.image} alt={referralBadgeName(tier.threshold)}
+                  width={144} height={144}
+                  style={{ borderRadius: 16, objectFit: 'contain', background: '#160b2e', maxWidth: '100%',
+                    opacity: reached || b?.owned ? 1 : 0.78, filter: reached || b?.owned ? 'none' : 'grayscale(0.22)' }}
                   onError={(e) => { e.currentTarget.src = BADGE_ART[tier.key] || tier.image; }} />
                 {!reached && !b?.owned && (
                   <span style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 26 }}>🔒</span>)}
@@ -486,7 +486,7 @@ export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
             <div key={tier.threshold} className="list-item">
               <span className="grow small"><b className="num">{tier.threshold}</b> · {L.badgeEligible}: <span className="num">{eligible.length}</span></span>
               {!b ? (
-                <button className="btn sm primary" onClick={() => create(tier.threshold, BADGE_ART[tier.key] || tier.image)}>{L.badgeCreate}</button>
+                <button className="btn sm primary" onClick={() => create(tier.threshold, BADGE_ART_DATA[tier.key] || tier.image)}>{L.badgeCreate}</button>
               ) : (
                 <button className="btn sm" disabled={!eligible.length}
                   onClick={() => whitelist(tier.threshold, b, eligible)}>{L.badgeWhitelist}</button>
@@ -550,12 +550,12 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
           return (
             <div key={tier.week} className="list-item" style={{ alignItems: 'flex-start' }}>
               <span style={{ position: 'relative', display: 'inline-block' }}>
-                <img src={BADGE_ART[tier.key] || b?.imageURI || tier.image}
+                <img loading="lazy" decoding="async" src={BADGE_ART[tier.key] || b?.imageURI || tier.image}
                   alt={checkinBadgeName(tier.week)}
-                  width={144} height={144} loading="lazy"
-                  style={{ borderRadius: 16, objectFit: 'cover', maxWidth: '100%',
-                    opacity: reached || b?.owned ? 1 : 0.45,
-                    filter: reached || b?.owned ? 'none' : 'grayscale(0.6)' }}
+                  width={144} height={144}
+                  style={{ borderRadius: 16, objectFit: 'contain', background: '#160b2e', maxWidth: '100%',
+                    opacity: reached || b?.owned ? 1 : 0.78,
+                    filter: reached || b?.owned ? 'none' : 'grayscale(0.22)' }}
                   onError={(e) => { e.currentTarget.src = BADGE_ART[tier.key] || tier.image; }} />
                 {!reached && !b?.owned && (
                   <span style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 26 }}>🔒</span>)}

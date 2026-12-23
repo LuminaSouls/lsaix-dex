@@ -1,6 +1,6 @@
 /**
  * Optional encrypted cloud backup to the user's Google Drive appDataFolder.
- * The wallet secret is encrypted ON-DEVICE with the user's PIN/password
+ * The wallet secret is encrypted ON-DEVICE with the user's الرمز السري/password
  * (PBKDF2-HMAC-SHA256 >=210k + AES-256-GCM, same blob format as the local
  * wallet / exported backup). Only ciphertext + KDF params + public meta are
  * uploaded. Google CANNOT decrypt it; a wrong PIN means no restore. Keep a
@@ -24,7 +24,7 @@ export async function findCloudBackup(token: string): Promise<DriveFile | null> 
   return j.files?.[0] ?? null;
 }
 
-/** Upload the existing PIN-encrypted backup blob (never plaintext). */
+/** Upload the existing الرمز السري-encrypted backup blob (never plaintext). */
 export async function uploadCloudBackup(token: string): Promise<{ updated: boolean }> {
   const payload = await exportBackup(); // ciphertext + KDF params + public meta only
   const existing = await findCloudBackup(token);
@@ -55,11 +55,11 @@ export async function downloadCloudBackup(token: string): Promise<string | null>
   return text;
 }
 
-/** Restore = download ciphertext, decrypt locally with PIN (throttled). */
+/** Restore = download ciphertext, decrypt locally with الرمز السري (throttled). */
 export async function restoreCloudBackup(token: string, pin: string): Promise<WalletMeta> {
   const json = await downloadCloudBackup(token);
   if (!json) throw new Error('NO_CLOUD_BACKUP');
-  return importBackup(json, pin); // wrong PIN -> WRONG_PIN, nothing restored
+  return importBackup(json, pin); // wrong الرمز السري -> WRONG_PIN, nothing restored
 }
 
 export async function deleteCloudBackup(token: string): Promise<boolean> {

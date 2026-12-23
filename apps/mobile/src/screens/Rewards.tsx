@@ -13,7 +13,7 @@ import {
 import { fetchRewards, type RewardsData } from '../chain/rewards';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  demoLeaderboard, rankEntries, isEligible, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
+  demoLeaderboard, rankEntries, isEligible, tierForRank, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
   type LeaderboardConfig,
 } from '../chain/leaderboard';
 import { rewardsDeployed, OFFICIAL_LINKS } from '../config/contracts';
@@ -42,7 +42,7 @@ export default function Rewards() {
   const [handle, setHandle] = useState(''); const [code, setCode] = useState('');
   const [codeMsg, setCodeMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [lbCfg, setLbCfg] = useState<LeaderboardConfig>(DEFAULT_LB_CONFIG);
-  const [lbSearch, setLbSearch] = useState(''); const [lbShown, setLbShown] = useState(100);
+  const [lbSearch, setLbSearch] = useState(''); const [lbShown, setLbShown] = useState(50);
   useEffect(() => {
     AsyncStorage.getItem(LB_CONFIG_KEY).then((r) => {
       if (r) setLbCfg({ ...DEFAULT_LB_CONFIG, ...(JSON.parse(r) as LeaderboardConfig) });
@@ -106,14 +106,21 @@ export default function Rewards() {
       }));
   const leaderboard = rankEntries(lbEntries);
   const myLb = app.address
-    ? leaderboard.find((x) => x.address.toLowerCase() === app.address!.toLowerCase()) : undefined;
+    ? (leaderboard.find((x) => x.address.toLowerCase() === app.address!.toLowerCase())
+      ?? (() => {
+        const mine = Number(points);
+        const rank = leaderboard.filter((x) => x.points > mine
+          || (x.points === mine && x.address.toLowerCase() < app.address!.toLowerCase())).length + 1;
+        return { address: app.address, points: mine, checkIns: totalCheckins, rank, tier: tierForRank(rank) };
+      })())
+    : undefined;
   const nextTierAt = myLb ? (myLb.rank > 500 ? 500 : myLb.rank > 250 ? 250 : myLb.rank > 100 ? 100 : 0) : 0;
   const pointsToNext = myLb && nextTierAt
     ? Math.max(0, (leaderboard[nextTierAt - 1]?.points ?? 0) - myLb.points + 1) : 0;
   const tierLabel = (tier: string | null) =>
     tier === 'OG' ? '👑 OG' : tier === 'WL' ? '✦ WL' : tier === 'FCFS' ? '⚡ FCFS' : '';
   const lbVisible = leaderboard
-    .filter((x) => x.rank <= 500)
+    .filter((x) => x.rank <= 150)
     .filter((x) => !lbSearch || x.address.toLowerCase().includes(lbSearch.trim().toLowerCase()))
     .slice(0, lbShown);
   const claimLabel = [t.claimNone, t.claimPending, t.claimApproved, t.claimRejected][socialState] ?? t.claimNone;
@@ -234,7 +241,7 @@ export default function Rewards() {
               <Text style={{ color: colors.gold, fontWeight: '800' }}>{x.points.toLocaleString()} {t.pts}</Text>
             </Row>
           ))}
-          {lbShown < leaderboard.filter((x) => x.rank <= 500).length && <GhostButton label={t.lbShowMore} onPress={() => setLbShown(lbShown + 100)} />}
+          {lbShown < Math.min(150, leaderboard.length) && <GhostButton label={t.lbShowMore} onPress={() => setLbShown(Math.min(150, lbShown + 50))} />}
           <GhostButton label={t.refresh} onPress={() => { void app.refresh(); void load(); }} />
         </Card>
         </View>

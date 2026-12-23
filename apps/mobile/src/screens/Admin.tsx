@@ -716,16 +716,16 @@ export default function Admin() {
             <Field value={String(ps.faucetCooldownHours)} keyboardType="number-pad" style={{ flex: 1 }}
               onChangeText={(v) => setPs({ ...ps, faucetCooldownHours: parseInt(v, 10) || 0 })} />
           </Row>
-          <Text style={s.label}>{app.lang === 'ar' ? 'إعدادات NFT والإطلاق' : 'NFT & launch settings'}</Text>
-          <Field value={ps.nftMintDate} placeholder={app.lang === 'ar' ? 'موعد سك NFT (فارغ = غير مؤكد)' : 'NFT mint date (empty = TBA)'}
+          <Text style={s.label}>{app.lang === 'ar' ? 'إعدادات الرموز غير القابلة للاستبدال والإطلاق' : 'NFT & launch settings'}</Text>
+          <Field value={ps.nftMintDate} placeholder={app.lang === 'ar' ? 'موعد سك الرموز غير القابلة للاستبدال (فارغ = غير مؤكد)' : 'NFT mint date (empty = TBA)'}
             onChangeText={(v) => setPs({ ...ps, nftMintDate: v })} />
-          <Field value={ps.nftMintPrice} placeholder={app.lang === 'ar' ? 'سعر سك NFT (فارغ = غير مؤكد، OG مجاني)' : 'NFT mint price (empty = TBA, OG free)'}
+          <Field value={ps.nftMintPrice} placeholder={app.lang === 'ar' ? 'سعر سك الرموز غير القابلة للاستبدال (فارغ = غير مؤكد، OG مجاني)' : 'NFT mint price (empty = TBA, OG free)'}
             onChangeText={(v) => setPs({ ...ps, nftMintPrice: v })} />
           <Field value={ps.nftOpenSeaUrl} autoCapitalize="none" placeholder="OpenSea URL"
             onChangeText={(v) => setPs({ ...ps, nftOpenSeaUrl: v })} />
-          <Field value={ps.nftAnnouncement} multiline placeholder={app.lang === 'ar' ? 'إعلان NFT' : 'NFT announcement'}
+          <Field value={ps.nftAnnouncement} multiline placeholder={app.lang === 'ar' ? 'إعلان الرموز غير القابلة للاستبدال' : 'NFT announcement'}
             onChangeText={(v) => setPs({ ...ps, nftAnnouncement: v })} />
-          <Field value={ps.launchAnnouncement} multiline placeholder={app.lang === 'ar' ? 'إعلان الإطلاق / Launchpad' : 'Launch / Launchpad announcement'}
+          <Field value={ps.launchAnnouncement} multiline placeholder={app.lang === 'ar' ? 'إعلان منصة الإطلاق' : 'Launch / Launchpad announcement'}
             onChangeText={(v) => setPs({ ...ps, launchAnnouncement: v })} />
           <Row>
             <Field value={String(ps.launchMinLiquidityBps)} keyboardType="number-pad" style={{ flex: 1 }}

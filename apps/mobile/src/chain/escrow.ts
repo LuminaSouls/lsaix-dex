@@ -1,5 +1,5 @@
 /** ConfiscationEscrow layer (Sepolia only). Seized platform-custodied assets
- *  are held in escrow pending appeal: returned in full if the ban was wrong,
+ *  are held in حساب الاحتجاز pending appeal: returned in full if the ban was wrong,
  *  released to the project only after a rejected appeal or expired window. */
 import { keccak256, toBytes, type Address, type Hash, type LocalAccount } from 'viem';
 import { assertTradingChain } from '../config/chains';

@@ -7,6 +7,7 @@ import { colors } from '../theme';
 import { shortAddr } from '../utils/format';
 import { LanguagePicker, NavIcon, TestnetBadge, type NavIconName } from './ui';
 import type { InfoSection } from '../content/info';
+import { BADGE_ART } from './badgeArt';
 
 const logoImg = require('../../assets/logo.webp');
 
@@ -132,7 +133,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     { key: 'faucet', icon: 'faucet', label: t.faucet, route: 'Wallet', action: () => tabSection('faucet', 'Wallet', 'faucet') },
   ];
   const infoItems: DrawerItem[] = [
-    { key: 'nftmint', icon: 'nftmint', label: app.lang === 'ar' ? 'سك الـNFT' : 'NFT Mint', route: 'NftMint', action: () => go('nftmint', 'More', { screen: 'NftMint' }) },
+    { key: 'nftmint', icon: 'nftmint', label: app.lang === 'ar' ? 'سك الرموز غير القابلة للاستبدال' : 'NFT Mint', route: 'NftMint', action: () => go('nftmint', 'More', { screen: 'NftMint' }) },
     { key: 'about', icon: 'about', label: t.aboutUs, route: 'About', action: () => go('about', 'More', { screen: 'About' }) },
     { key: 'howto', icon: 'howto', label: t.howToUse, route: 'Info', action: () => info('howto', 'howto') },
     { key: 'links', icon: 'links', label: t.projectLinks, route: 'Info', action: () => info('links', 'links') },
@@ -164,6 +165,18 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
   };
 
   const prof = app.googleProfile;
+  // Resolve a saved badge-image path (possibly a dead legacy URL) to the
+  // bundled high-quality artwork; fall back to the Google picture, then ✦.
+  const savedAvatar = app.userProfile.avatarImage || '';
+  const badgeKey = savedAvatar.match(/badge-images\/([a-z0-9-]+)\.webp/i)?.[1]
+    || (savedAvatar.includes('badges/first-day') ? 'first-day' : null);
+  const avatarCandidates: (number | { uri: string })[] = [];
+  if (badgeKey && BADGE_ART[badgeKey]) avatarCandidates.push(BADGE_ART[badgeKey]);
+  else if (savedAvatar) avatarCandidates.push({ uri: savedAvatar });
+  if (prof?.picture) avatarCandidates.push({ uri: prof.picture });
+  const [avatarIdx, setAvatarIdx] = useState(0);
+  useEffect(() => { setAvatarIdx(0); }, [app.userProfile.avatarImage, prof?.picture]);
+  const avatarSource = avatarCandidates[avatarIdx];
   const profileName = app.userProfile.displayName || prof?.name || (app.address && !app.guest ? shortAddr(app.address) : t.guestProfile);
   const profileSub = prof?.email
     ? `${prof.email}${app.address ? ` · ${shortAddr(app.address)}` : ''}`
@@ -190,9 +203,9 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
           <View style={{
             flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 12,
           }}>
-            {(app.userProfile.avatarImage || prof?.picture) ? (
-              <Image source={{ uri: app.userProfile.avatarImage || prof?.picture }}
-                style={{ width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: colors.gold }} />
+            {avatarSource ? (
+              <Image source={avatarSource} onError={() => setAvatarIdx((i) => i + 1)}
+                style={{ width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: colors.gold, backgroundColor: '#160b2e' }} />
             ) : (
               <View style={{
                 width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center',

@@ -219,7 +219,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { void loadWalletLinks().then(setWalletLinks); }, []);
   // Google-only sign-in: as soon as a Google profile exists (fresh sign-in
   // or restored session), create/open that account's wallet automatically.
-  // No PIN gate — this is what replaced the stuck PIN screen.
+  // No الرمز السري gate — this is what replaced the stuck الرمز السري screen.
   useEffect(() => {
     const prof = google.profile;
     if (!prof) { walletSubRef.current = null; return; }
@@ -369,7 +369,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [demoMode]);
   useEffect(() => { if (!demoMode && address) void refresh(); }, [chainId, address, demoMode, refresh]);
 
-  // No PIN auto-lock: the Google session is the gate; sign-out clears it.
+  // No الرمز السري auto-lock: the Google session is the gate; sign-out clears it.
 
   const modRecord: DemoModRecord | M.ModRecord | null = demoMode
     ? (demo ? demoModRecordOf(demo, address) : null)
@@ -457,7 +457,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     enterGuest: () => setGuest(true),
     unlock: async () => {
-      // Legacy PIN unlock is gone; Google sign-in opens the wallet.
+      // Legacy الرمز السري unlock is gone; Google sign-in opens the wallet.
       if (google.profile) {
         const w = await provisionGoogleWallet(google.profile.sub);
         secretRef.current = w.secret; setMeta(w.meta);

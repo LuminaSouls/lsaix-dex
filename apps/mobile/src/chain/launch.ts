@@ -1,4 +1,4 @@
-/** On-chain TokenFactory / Launchpad layer. Sepolia only (mainnet locked). */
+/** On-chain TokenFactory / منصة الإطلاق layer. Sepolia only (mainnet locked). */
 import type { Address, Hash, LocalAccount } from 'viem';
 import { assertTradingChain } from '../config/chains';
 import { CONTRACTS, ZERO } from '../config/contracts';

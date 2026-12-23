@@ -70,7 +70,7 @@ export default function Launch() {
   const sel = selected ? list.find((x) => x.id === selected.id) ?? selected : null;
   const stateLabel = [t.stateUpcoming, t.stateActive, t.stateSuccess, t.stateFailed, t.stateFinalized, t.stateCancelled];
   const stateColor = [colors.muted, colors.success, colors.gold, colors.danger, colors.violet, colors.danger];
-  // Every Launchpad transaction goes through the wallet-style confirm sheet.
+  // Every منصة الإطلاق transaction goes through the wallet-style confirm sheet.
   const run = (title: string, rows: [string, string][], fn: () => Promise<void>, after?: () => void) => {
     tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } },
