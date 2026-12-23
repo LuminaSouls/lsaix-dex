@@ -2,9 +2,20 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import {
-  Card, ConfirmPair, ErrorText, Field, GhostButton, GoldButton, Row, Screen,
-  Sub, TestnetBadge, Title, localizeError, s,
+  Card, ConfirmPair, ErrorText, Field, GhostButton, GoldButton, MainnetBanner,
+  Row, Screen, Sub, TestnetBadge, Title, localizeError, s,
 } from '../components/ui';
+import { useTxConfirm } from '../components/TxConfirm';
+import { futuresDeployed, CONTRACTS } from '../config/contracts';
+import {
+  FUTURES_FEE_RATE, FUTURES_MAX_LEVERAGE, FUTURES_POINTS_PER_THRESHOLD,
+  FUTURES_VOLUME_PER_POINTS, claimFuturesFaucetOnChain,
+  closeFuturesPositionOnChain, fetchFuturesAccount, fetchFuturesMarkets,
+  fetchFuturesPositions, futuresFaucetWaitMs, futuresTriggerState,
+  liquidateFuturesOnChain, openFuturesPositionOnChain,
+  triggerCloseFuturesOnChain, withdrawFuturesOnChain,
+  type OnchainFuturesAccount, type OnchainMarket, type OnchainPosition,
+} from '../futures/onchain';
 import {
   FUTURES_COINS, MAX_LEVERAGE, applyTriggers, claimFuturesFaucet, closePosition,
   emptyFuturesState, faucetWaitMs, feeFor, futuresVolumeProgress,
@@ -27,14 +38,18 @@ const parseNum = (v: string): number => {
 };
 
 /**
- * Futures testnet section. No futures contract is deployed on-chain, so
- * this is a clearly labeled LOCAL simulation: balance, daily 1000 USDT
- * faucet and positions are stored on-device per wallet; prices are
- * simulated local reference prices. Open/close go through a
- * confirmation form with fees, margin, leverage, liquidation price,
- * stop loss / take profit and PnL — nothing is sent on-chain.
+ * Futures testnet section. LuminaFutures is deployed on Sepolia, so the
+ * live screen below reads/writes the contract (prices, faucet, balance,
+ * positions, points) and every action is a real testnet transaction
+ * through the equal accept/reject confirmation form. The clearly
+ * labeled LOCAL simulation further down is only the fallback for when
+ * no futures address is configured (futuresDeployed=false).
  */
 export default function Futures() {
+  return futuresDeployed ? <FuturesLive /> : <FuturesSim />;
+}
+
+function FuturesSim() {
   const app = useApp(); const { t } = app;
   const address = app.address;
   const [state, setState] = useState<FuturesState>(emptyFuturesState());
@@ -382,6 +397,356 @@ export default function Futures() {
             })} />
         </View>
       </Modal>
+    </Screen>
+  );
+}
+
+/**
+ * Live LuminaFutures screen: everything comes from the Sepolia contract
+ * — 20 market prices polled every ~10s (no simulated drift), balance /
+ * faucet countdown / volume points, open positions with on-chain PnL
+ * and liquidation price. Open/close/trigger/liquidate/withdraw/claim
+ * are real transactions through the TxConfirm accept/reject form.
+ * The contract fixes SL/TP at open only, so there is no SL/TP editing,
+ * no add-margin and no partial close here.
+ */
+function FuturesLive() {
+  const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
+  const address = app.address;
+  const locked = app.chainId === 1;
+  const netFee = t.gasPaidInEth;
+  const [markets, setMarkets] = useState<OnchainMarket[]>([]);
+  const [acct, setAcct] = useState<OnchainFuturesAccount | null>(null);
+  const [positions, setPositions] = useState<OnchainPosition[]>([]);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [symbol, setSymbol] = useState('BTC');
+  const [side, setSide] = useState<FuturesSide>('long');
+  const [marginText, setMarginText] = useState('100');
+  const [leverage, setLeverage] = useState(5);
+  const [slText, setSlText] = useState('');
+  const [tpText, setTpText] = useState('');
+  const [withdrawText, setWithdrawText] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+
+  const load = useCallback(async () => {
+    if (!address) return;
+    try {
+      const mk = await fetchFuturesMarkets();
+      const [a, pos] = await Promise.all([
+        fetchFuturesAccount(address), fetchFuturesPositions(address, mk),
+      ]);
+      setMarkets(mk); setAcct(a); setPositions(pos); setLoadedFor(address);
+      setErr(null);
+    } catch (e) {
+      setErr(localizeError(t, e instanceof Error ? e.message : String(e)));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address]);
+
+  useEffect(() => {
+    // Wallet switch: never show the previous wallet's balance/positions.
+    setAcct(null); setPositions([]); setLoadedFor(null); setMsg(null); setErr(null);
+    void load();
+    const poll = setInterval(() => { void load(); }, 10_000);
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => { clearInterval(poll); clearInterval(tick); };
+  }, [load]);
+
+  const market = markets.find((m) => m.symbol === symbol) ?? markets[0];
+  const mark = market?.price ?? 0;
+  const markOf = (sym: string): number =>
+    markets.find((m) => m.symbol === sym)?.price ?? 0;
+  const balance = acct?.balance ?? 0;
+  const margin = parseNum(marginText);
+  const stopLoss = slText.trim() ? parseNum(slText) : null;
+  const takeProfit = tpText.trim() ? parseNum(tpText) : null;
+  const notional = Number.isFinite(margin) && margin > 0 ? margin * leverage : 0;
+  const openFee = notional * FUTURES_FEE_RATE;
+  const previewLiq = mark > 0
+    ? liquidationPrice({ side, entryPrice: mark, leverage }) : 0;
+  const formError = useMemo(() => {
+    if (!market || mark <= 0) return t.loading;
+    if (!Number.isFinite(margin) || margin <= 0) return t.invalidMargin;
+    if (leverage < 1 || leverage > FUTURES_MAX_LEVERAGE) return t.futuresInvalidLeverageLive;
+    if ((stopLoss !== null && !Number.isFinite(stopLoss))
+      || (takeProfit !== null && !Number.isFinite(takeProfit))) return t.slTpInvalid;
+    if (slTpError(side, mark, stopLoss, takeProfit)) return t.slTpInvalid;
+    if (balance < margin + openFee) return t.insufficientUsdt;
+    return null;
+  }, [market, mark, margin, leverage, stopLoss, takeProfit, side, balance, openFee, t]);
+
+  const waitMs = acct ? futuresFaucetWaitMs(acct.lastFaucetAtMs, now) : 0;
+  const cumVol = acct?.cumulativeVolume ?? 0;
+  const intoThreshold = cumVol % FUTURES_VOLUME_PER_POINTS;
+  const withdrawAmt = parseNum(withdrawText);
+  const canWithdraw = Number.isFinite(withdrawAmt) && withdrawAmt > 0
+    && withdrawAmt <= balance && !locked;
+  const account = () => {
+    if (!app.account) throw new Error('WALLET_REQUIRED');
+    return app.account;
+  };
+
+  if (!address) {
+    return (
+      <Screen>
+        <Title>{t.futuresTitle}</Title>
+        <TestnetBadge compact />
+        <Card><Sub>{t.walletRequired}</Sub><Sub>{t.futuresLiveNote}</Sub></Card>
+      </Screen>
+    );
+  }
+
+  const chip = (label: string, active: boolean, onPress: () => void) => (
+    <Pressable key={label} onPress={onPress} accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => ({
+        minHeight: 44, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
+        borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
+        backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
+        opacity: pressed ? 0.8 : 1,
+      })}>
+      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14 }}>{label}</Text>
+    </Pressable>
+  );
+  const row = (k: string, v: string) => (
+    <Row key={k}><Text style={s.label}>{k}</Text><Text style={s.value}>{v}</Text></Row>
+  );
+  const closeRows = (p: OnchainPosition): [string, string][] => {
+    const pMark = markOf(p.symbol);
+    const closeFee = p.entryPrice > 0
+      ? p.margin * p.leverage * (pMark / p.entryPrice) * FUTURES_FEE_RATE : 0;
+    return [
+      [t.coin, `${p.symbol}/USDT`],
+      [t.side, p.isLong ? t.long : t.short],
+      [t.margin, `${fmtUsd(p.margin)} USDT`],
+      [t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`],
+      [t.futuresLiveMark, `${fmtPrice(pMark)} USDT`],
+      [t.pnl, `${p.pnl >= 0 ? '+' : ''}${fmtUsd(p.pnl)} USDT`],
+      [t.futuresFee, `${fmtUsd(closeFee)} USDT`],
+    ];
+  };
+
+  return (
+    <Screen>
+      {tx.element}
+      <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28 }}
+        keyboardShouldPersistTaps="handled">
+        <Title>{t.futuresTitle}</Title>
+        <TestnetBadge compact />
+        <MainnetBanner />
+        <Card>
+          <Sub>{t.futuresLiveNote}</Sub>
+          {row(t.futuresLiveBalance, `${fmtUsd(balance)} USDT`)}
+          {row(t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} fUSDT`)}
+          <Title>{t.futuresFaucet}</Title>
+          <Sub>{t.futuresLiveFaucetNote}</Sub>
+          <GoldButton
+            label={waitMs > 0
+              ? `${t.futuresFaucetWait} ${fmtCountdown(waitMs)}`
+              : t.futuresFaucetClaim}
+            disabled={waitMs > 0 || locked || loadedFor !== address}
+            onPress={() => tx.confirm({
+              title: t.futuresFaucet,
+              to: CONTRACTS.futures,
+              rows: [
+                [t.futuresFaucetClaim, '+1000 USDT'],
+                [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
+              ],
+              platformFeeSoul: null, networkFee: netFee, total: '+1000 USDT',
+              action: () => claimFuturesFaucetOnChain(account()),
+              after: () => { setMsg('+1000 USDT ✓'); void load(); },
+            })} />
+          <Title>{t.futuresWithdraw}</Title>
+          <Sub>{t.futuresWithdrawNote}</Sub>
+          <Field value={withdrawText} onChangeText={setWithdrawText}
+            keyboardType="decimal-pad" placeholder={t.amount} />
+          <GhostButton label={t.futuresWithdraw} disabled={!canWithdraw}
+            onPress={() => tx.confirm({
+              title: t.futuresWithdraw,
+              to: CONTRACTS.futures,
+              rows: [
+                [t.amount, `${fmtUsd(withdrawAmt)} USDT`],
+                [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
+                [t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} fUSDT`],
+              ],
+              platformFeeSoul: null, networkFee: netFee,
+              total: `${fmtUsd(withdrawAmt)} fUSDT`,
+              action: () => withdrawFuturesOnChain(account(), withdrawAmt),
+              after: () => { setWithdrawText(''); setMsg(t.futuresWithdrawn); void load(); },
+            })} />
+        </Card>
+        <ErrorText text={err} />
+        {!!msg && <Card><Sub>{msg}</Sub></Card>}
+        {loadedFor !== address && !err && <Card><Sub>{t.loading}</Sub></Card>}
+
+        <Card>
+          <Title>{t.futuresPointsTitle}</Title>
+          {row(t.futuresVolume, `${fmtUsd(cumVol)} USDT`)}
+          {row(t.futuresPointsEarned, `${acct?.volumePoints ?? 0} ${t.pts}`)}
+          <Text style={s.label}>
+            {t.volumeProgress}: {fmtUsd(intoThreshold)} / 50,000 USDT
+            {' '}→ +{FUTURES_POINTS_PER_THRESHOLD} {t.pts}
+            {' '}({t.futuresNextPoints}: {fmtUsd(FUTURES_VOLUME_PER_POINTS - intoThreshold)} USDT)
+          </Text>
+          <View style={{
+            height: 12, borderRadius: 999, backgroundColor: colors.bg2,
+            borderColor: colors.border, borderWidth: 1, overflow: 'hidden',
+          }}>
+            <View style={{
+              width: `${Math.min(100, (intoThreshold / FUTURES_VOLUME_PER_POINTS) * 100)}%`,
+              height: '100%', backgroundColor: colors.gold,
+            }} />
+          </View>
+          <Sub>{t.futuresLiveVolumeRule}</Sub>
+        </Card>
+
+        <Card>
+          <Title>{t.openPosition}</Title>
+          <Sub>{t.coin} ({markets.length || 20})</Sub>
+          <View style={{
+            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
+            width: '100%', maxWidth: '100%',
+          }}>
+            {markets.map((m) => chip(
+              m.symbol === 'XAU' ? 'XAU 🥇' : m.symbol,
+              symbol === m.symbol,
+              () => setSymbol(m.symbol),
+            ))}
+          </View>
+          <Row>
+            <Text style={s.label}>{symbol}/USDT · {t.futuresLiveMark}</Text>
+            <Text style={s.value}>{mark > 0 ? `${fmtPrice(mark)} USDT` : '—'}</Text>
+          </Row>
+          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 10 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <GoldButton fill label={t.long} disabled={side === 'long'}
+                onPress={() => setSide('long')} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <GoldButton fill danger label={t.short} disabled={side === 'short'}
+                onPress={() => setSide('short')} />
+            </View>
+          </View>
+          <Field value={marginText} onChangeText={setMarginText}
+            keyboardType="decimal-pad" placeholder={t.margin} />
+          <Sub>{t.leverage}: {leverage}x</Sub>
+          <View style={{
+            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
+          }}>
+            {[1, 2, 5, 10, 20, 50].map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
+          </View>
+          <Field value={slText} onChangeText={setSlText}
+            keyboardType="decimal-pad" placeholder={t.stopLoss} />
+          <Field value={tpText} onChangeText={setTpText}
+            keyboardType="decimal-pad" placeholder={t.takeProfit} />
+          <Sub>{t.futuresSlTpAtOpenNote}</Sub>
+          {row(t.notional, `${fmtUsd(notional)} USDT`)}
+          {row(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
+          {row(t.liqPrice, `${fmtPrice(previewLiq)} USDT`)}
+          {!!formError && balance > 0 && <ErrorText text={formError} />}
+          <Sub>{t.futuresLiveConfirmNote}</Sub>
+          <GoldButton label={t.openPosition} disabled={!!formError || locked}
+            onPress={() => {
+              if (!market) return;
+              tx.confirm({
+                title: t.confirmOpenPosition,
+                to: CONTRACTS.futures,
+                rows: [
+                  [t.coin, `${symbol}/USDT`],
+                  [t.side, side === 'long' ? t.long : t.short],
+                  [t.margin, `${fmtUsd(margin)} USDT`],
+                  [t.leverage, `${leverage}x`],
+                  [t.notional, `${fmtUsd(notional)} USDT`],
+                  [t.entryPrice, `~${fmtPrice(mark)} USDT`],
+                  [t.liqPrice, `${fmtPrice(previewLiq)} USDT`],
+                  ...(stopLoss !== null
+                    ? [[t.stopLoss, `${fmtPrice(stopLoss)} USDT`] as [string, string]] : []),
+                  ...(takeProfit !== null
+                    ? [[t.takeProfit, `${fmtPrice(takeProfit)} USDT`] as [string, string]] : []),
+                  [t.futuresFee, `${fmtUsd(openFee)} USDT`],
+                ],
+                platformFeeSoul: null, networkFee: netFee,
+                total: `${fmtUsd(margin + openFee)} USDT`,
+                action: () => openFuturesPositionOnChain(account(), {
+                  marketId: market.id, isLong: side === 'long',
+                  marginUsdt: margin, leverage, stopLoss, takeProfit,
+                }),
+                after: () => {
+                  setMsg(`${t.futuresOpenedLive} ${symbol} ${side === 'long' ? t.long : t.short}`);
+                  void load();
+                },
+              });
+            }} />
+        </Card>
+
+        <Card>
+          <Title>{t.futuresPositions} ({positions.length})</Title>
+          {positions.length === 0 && <Sub>{t.noFuturesPositions}</Sub>}
+          {positions.map((p) => {
+            const pMark = markOf(p.symbol);
+            const trig = futuresTriggerState(p, pMark);
+            return (
+              <View key={p.id.toString()} style={{
+                backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1,
+                borderRadius: 16, padding: 14, gap: 6,
+              }}>
+                <Row>
+                  <Text style={s.value}>
+                    {p.symbol}/USDT · {p.isLong ? t.long : t.short} · {p.leverage}x
+                  </Text>
+                  <Text style={{
+                    color: p.pnl >= 0 ? colors.success : colors.danger, fontWeight: '900',
+                  }}>
+                    {p.pnl >= 0 ? '+' : ''}{fmtUsd(p.pnl)} USDT
+                  </Text>
+                </Row>
+                {row(t.margin, `${fmtUsd(p.margin)} USDT`)}
+                {row(t.notional, `${fmtUsd(p.margin * p.leverage)} USDT`)}
+                {row(t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`)}
+                {row(t.futuresLiveMark, `${fmtPrice(pMark)} USDT`)}
+                {row(t.liqPrice, `${fmtPrice(p.liquidationPrice)} USDT`)}
+                {p.stopLoss !== null && row(t.stopLoss, `${fmtPrice(p.stopLoss)} USDT`)}
+                {p.takeProfit !== null && row(t.takeProfit, `${fmtPrice(p.takeProfit)} USDT`)}
+                {row(t.pnl, `${p.pnl >= 0 ? '+' : ''}${fmtUsd(p.pnl)} USDT`)}
+                <GhostButton label={t.closePosition} disabled={locked}
+                  onPress={() => tx.confirm({
+                    title: t.confirmClosePosition,
+                    to: CONTRACTS.futures,
+                    rows: closeRows(p),
+                    platformFeeSoul: null, networkFee: netFee,
+                    action: () => closeFuturesPositionOnChain(account(), p.id),
+                    after: () => { setMsg(`${t.futuresClosedLive} ${p.symbol}`); void load(); },
+                  })} />
+                {trig.slTpCrossed && (
+                  <GoldButton label={t.futuresTriggerClose} disabled={locked}
+                    onPress={() => tx.confirm({
+                      title: t.futuresTriggerClose,
+                      to: CONTRACTS.futures,
+                      rows: closeRows(p),
+                      platformFeeSoul: null, networkFee: netFee,
+                      action: () => triggerCloseFuturesOnChain(account(), p.id),
+                      after: () => { setMsg(`${t.futuresClosedLive} ${p.symbol}`); void load(); },
+                    })} />
+                )}
+                {trig.liquidatable && (
+                  <GoldButton danger label={t.futuresLiquidate} disabled={locked}
+                    onPress={() => tx.confirm({
+                      title: t.futuresLiquidate,
+                      to: CONTRACTS.futures,
+                      rows: closeRows(p),
+                      platformFeeSoul: null, networkFee: netFee,
+                      action: () => liquidateFuturesOnChain(account(), p.id),
+                      after: () => { setMsg(`${t.liquidated} ${p.symbol}`); void load(); },
+                    })} />
+                )}
+              </View>
+            );
+          })}
+        </Card>
+      </ScrollView>
     </Screen>
   );
 }

@@ -55,6 +55,8 @@ const DEPLOYED = {
   "moderation": "0x03bcac6e3204b9f7abd4d44830d959c902db6447",
   "confiscationEscrow": "0x4bc89c1daaebc71f1fe873221dfbd0b71ebc11c6",
   "badges": "0xafd9feb6122ea93f0c730867db80a571e21f75b4",
+  "futures": "0xcaaa98753e11951373d9a6ada9a4492f73a101c7",
+  "fusdt": "0xd5e16aeec585ed8dc3df564ff56045f7cc96bdda",
   "checkin": "0xb6586f11f522551c483c18d1b7c51fd5c3df9d86",
   "locker": "0x1b9528ccb4c590fee8984a70f5df0f0b4df41977",
   "escrow": "0x4bc89c1daaebc71f1fe873221dfbd0b71ebc11c6"
@@ -93,9 +95,10 @@ export const CONTRACTS = {
   moderation: envAddr(env.VITE_MODERATION_ADDRESS || DEPLOYED.moderation),
   escrow: envAddr(env.VITE_ESCROW_ADDRESS || DEPLOYED.escrow),
   badges: envAddr(env.VITE_BADGES_ADDRESS || DEPLOYED.badges),
-  // LuminaFutures + fUSDT: set after owner deploys via /deploy-futures/
-  futures: envAddr(env.VITE_FUTURES_ADDRESS),
-  fusdt: envAddr(env.VITE_FUSDT_ADDRESS),
+  // LuminaFutures + fUSDT deployed on Sepolia by the owner
+  // (2026-12-24); baked in as defaults, env can still override.
+  futures: envAddr(env.VITE_FUTURES_ADDRESS || DEPLOYED.futures),
+  fusdt: envAddr(env.VITE_FUSDT_ADDRESS || DEPLOYED.fusdt),
 } as const;
 export type ContractKey = keyof typeof CONTRACTS;
 export const futuresDeployed = CONTRACTS.futures !== ZERO;

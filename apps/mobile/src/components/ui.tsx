@@ -481,6 +481,12 @@ export function localizeError(t: Dict, msg: string): string {
   if (has('InsufficientSoulForFee', 'NEED_SOUL_FEE')) return t.needSoulFee;
   if (has('InsufficientFaucetBalance', 'FAUCET_EMPTY')) return t.faucetEmpty;
   if (has('CooldownActive', 'COOLDOWN')) return t.faucetWait;
+  // LuminaFutures contract errors (live Sepolia futures).
+  if (has('FaucetCooldown')) return t.futuresFaucetWait;
+  if (has('BadSlTp')) return t.slTpInvalid;
+  if (has('BadLeverage')) return t.futuresInvalidLeverageLive;
+  if (has('TriggerNotCrossed', 'NotLiquidatable', 'PositionNotOpen', 'NotPositionOwner')) return t.txFailed;
+  if (has('InsufficientBalance') && !has('ERC20')) return t.insufficientUsdt;
   if (has('InsufficientAAmount', 'InsufficientBAmount', '0x8dc525d1', '0xef71d091')) return t.liquidityRatio;
   if (has('InsufficientLiquidity', 'LIQUIDITY_TOO_LOW')) return t.liquidityTooLow;
   if (has('InsufficientOutputAmount', 'SLIPPAGE', 'Expired', 'ExcessiveInputAmount')) return t.swapBalanceChanged;

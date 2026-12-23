@@ -26,7 +26,10 @@ const DEPLOYED = {
   "badges": "0xafd9feb6122ea93f0c730867db80a571e21f75b4",
   "checkin": "0xb6586f11f522551c483c18d1b7c51fd5c3df9d86",
   "locker": "0x1b9528ccb4c590fee8984a70f5df0f0b4df41977",
-  "escrow": "0x4bc89c1daaebc71f1fe873221dfbd0b71ebc11c6"
+  "escrow": "0x4bc89c1daaebc71f1fe873221dfbd0b71ebc11c6",
+  // LuminaFutures + fUSDT, deployed on Sepolia (2026-12-24).
+  "futures": "0xcAAa98753e11951373D9a6aDa9a4492F73A101C7",
+  "fusdt": "0xd5e16aEec585Ed8Dc3DF564ff56045F7cc96bDdA"
 } as const;
 export const CONTRACTS = {
   factory: envAddr(process.env.EXPO_PUBLIC_FACTORY_ADDRESS || DEPLOYED.factory),
@@ -52,8 +55,9 @@ export const CONTRACTS = {
   moderation: envAddr(process.env.EXPO_PUBLIC_MODERATION_ADDRESS || DEPLOYED.moderation),
   escrow: envAddr(process.env.EXPO_PUBLIC_ESCROW_ADDRESS || DEPLOYED.escrow),
   badges: envAddr(process.env.EXPO_PUBLIC_BADGES_ADDRESS || DEPLOYED.badges),
-  futures: envAddr(process.env.EXPO_PUBLIC_FUTURES_ADDRESS),
-  fusdt: envAddr(process.env.EXPO_PUBLIC_FUSDT_ADDRESS),
+  // Live LuminaFutures/fUSDT baked in as defaults; EXPO_PUBLIC_* override.
+  futures: envAddr(process.env.EXPO_PUBLIC_FUTURES_ADDRESS || DEPLOYED.futures),
+  fusdt: envAddr(process.env.EXPO_PUBLIC_FUSDT_ADDRESS || DEPLOYED.fusdt),
 };
 export const isDeployed = CONTRACTS.factory !== ZERO && CONTRACTS.router !== ZERO;
 /** Rewards/staking/check-in are on-chain only when their own addresses are set. */
