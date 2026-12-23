@@ -16,7 +16,6 @@
  * shape kept locally in `WalletLink` — and emit WalletLinked/Unlinked events.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as AuthSession from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
@@ -26,19 +25,26 @@ import type { Address } from 'viem';
 
 WebBrowser.maybeCompleteAuthSession();
 
-/* Client IDs come from app.json `extra` (filled after Google Cloud setup)
- * or EXPO_PUBLIC_* env overrides. Empty = not configured yet: the UI shows
- * an honest "setup needed" message, never a fake login. Client IDs are
- * public identifiers, not secrets. */
+/* This is a browser OAuth flow (expo-auth-session + system browser), so it
+ * must use the *web* OAuth client on EVERY platform. Passing the Android/iOS
+ * native client IDs here makes Google reject the request with
+ * `invalid_client: OAuth client not found` — those clients are not valid for
+ * this browser flow/redirect. The android/ios client IDs from app.json
+ * `extra` are therefore intentionally NOT read or used anywhere in this file.
+ *
+ * The web client ID comes from app.json `extra.googleWebClientId` (or an
+ * EXPO_PUBLIC_GOOGLE_CLIENT_ID override), falling back to the known-good web
+ * client below so a stripped `extra` can never silently break sign-in.
+ * Client IDs are public identifiers, not secrets. */
 const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, string | undefined>;
 const clean = (v?: string): string => (v && !v.startsWith('REPLACE') ? v : '');
-export const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || clean(extra.googleWebClientId);
-export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || clean(extra.googleIosClientId);
-export const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || clean(extra.googleAndroidClientId);
-const clientIdForPlatform = (): string =>
-  (Platform.OS === 'ios' ? GOOGLE_IOS_CLIENT_ID : Platform.OS === 'android' ? GOOGLE_ANDROID_CLIENT_ID : '')
-  || GOOGLE_CLIENT_ID;
-export const googleConfigured = (): boolean => !!clientIdForPlatform();
+const GOOGLE_WEB_CLIENT_ID_FALLBACK =
+  '940494595333-pnilf9qk3jnd5dj0163dko12morvsv6i.apps.googleusercontent.com';
+export const GOOGLE_CLIENT_ID =
+  process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID
+  || clean(extra.googleWebClientId)
+  || GOOGLE_WEB_CLIENT_ID_FALLBACK;
+export const googleConfigured = (): boolean => !!GOOGLE_CLIENT_ID;
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 
 const discovery: AuthSession.DiscoveryDocument = {
@@ -114,13 +120,17 @@ interface Pending { resolve: (p: GoogleProfile) => void; reject: (e: Error) => v
 export function useGoogleAuth() {
   const [profile, setProfile] = useState<GoogleProfile | null>(null);
   const pending = useRef<Pending | null>(null);
-  const clientId = clientIdForPlatform() || 'setup-needed';
+  const clientId = GOOGLE_CLIENT_ID;
   const redirectUri = googleRedirectUri();
   const base = { clientId, redirectUri, responseType: AuthSession.ResponseType.Code, usePKCE: true };
+  /* No androidClientId/iosClientId: expo-auth-session's Google provider picks
+   * config[Platform.select({ ios: 'iosClientId', android: 'androidClientId',
+   * default: 'webClientId' })] ?? config.clientId, so omitting the native IDs
+   * and passing the web client as both `clientId` and `webClientId` makes
+   * every platform send the web client ID in the browser OAuth request. */
   const [reqBasic, resBasic, promptBasic] = Google.useIdTokenAuthRequest({
-    androidClientId: GOOGLE_ANDROID_CLIENT_ID || undefined,
-    iosClientId: GOOGLE_IOS_CLIENT_ID || undefined,
-    webClientId: GOOGLE_CLIENT_ID || undefined,
+    clientId: GOOGLE_CLIENT_ID,
+    webClientId: GOOGLE_CLIENT_ID,
     scopes: ['openid', 'profile', 'email'],
     selectAccount: true,
   });
@@ -150,7 +160,7 @@ export function useGoogleAuth() {
       }
       if (!res.params.code) throw new Error('GOOGLE_CANCELLED');
       const tok = await AuthSession.exchangeCodeAsync({
-        clientId: clientIdForPlatform(), code: res.params.code, redirectUri,
+        clientId: GOOGLE_CLIENT_ID, code: res.params.code, redirectUri,
         extraParams: req?.codeVerifier ? { code_verifier: req.codeVerifier } : undefined,
       }, discovery);
       accessToken = tok.accessToken;

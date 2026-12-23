@@ -48,14 +48,14 @@ export function Num({ children, style }: { children: React.ReactNode; style?: ob
 export function GoldButton({ label, onPress, disabled, busy, danger }: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean; danger?: boolean }) {
   return (
     <Pressable onPress={onPress} disabled={disabled || busy} style={({ pressed }) => [s.goldBtn, glow, danger && s.dangerBtn, (disabled || busy) && s.disabled, pressed && { opacity: 0.85 }]}>
-      {busy ? <ActivityIndicator color={colors.goldText} /> : <Text style={s.goldBtnText} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{label}</Text>}
+      {busy ? <ActivityIndicator color={colors.goldText} /> : <Text style={s.goldBtnText}>{label}</Text>}
     </Pressable>
   );
 }
 export function GhostButton({ label, onPress, disabled, grow }: { label: string; onPress: () => void; disabled?: boolean; grow?: boolean }) {
   return (
     <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [s.ghostBtn, grow && { flex: 1, minWidth: 0 }, disabled && s.disabled, pressed && { opacity: 0.8 }]}>
-      <Text style={s.ghostText} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{label}</Text>
+      <Text style={s.ghostText}>{label}</Text>
     </Pressable>
   );
 }
@@ -81,14 +81,14 @@ export function MainnetBanner() {
 /** One slim Sepolia Testnet pill — no banner art, no stacked warning boxes. */
 export function TestnetBadge({ compact: _compact }: { compact?: boolean }) {
   return (
-    <View style={{ alignItems: 'center' }}>
+    <View style={{ alignItems: 'center', width: '100%', maxWidth: '100%' }}>
       <View style={{
-        flexDirection: 'row', alignItems: 'center', gap: 8,
+        flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%', flexShrink: 1,
         borderWidth: 1, borderColor: 'rgba(245,196,81,0.55)', borderRadius: 999,
         paddingVertical: 6, paddingHorizontal: 14, backgroundColor: 'rgba(245,196,81,0.08)',
       }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.gold }} />
-        <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 13 }}>Sepolia Testnet</Text>
+        <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 13, flexShrink: 1, textAlign: 'center' }}>Sepolia Testnet</Text>
       </View>
     </View>
   );
@@ -403,38 +403,38 @@ export function TokenPicker({ value, onChange, exclude }: { value: TokenSymbol; 
 }
 export const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg, padding: 16, gap: 14, width: '100%', maxWidth: 760, alignSelf: 'center' },
-  card: { maxWidth: '100%', backgroundColor: colors.card, borderColor: 'rgba(155,107,255,0.38)', borderWidth: 1, borderRadius: 24, padding: 16, gap: 12, shadowColor: '#050210', shadowOpacity: 0.5, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
-  title: { flexShrink: 1, color: colors.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.2 },
+  card: { width: '100%', maxWidth: '100%', minWidth: 0, backgroundColor: colors.card, borderColor: 'rgba(155,107,255,0.38)', borderWidth: 1, borderRadius: 24, padding: 16, gap: 12, shadowColor: '#050210', shadowOpacity: 0.5, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
+  title: { flexShrink: 1, minWidth: 0, lineHeight: 28, color: colors.text, fontSize: 22, fontWeight: '900', letterSpacing: 0.2 },
   sub: { color: colors.muted, fontSize: 13.5, lineHeight: 20, flexShrink: 1 },
-  goldBtn: { backgroundColor: colors.gold, borderRadius: 18, paddingVertical: 15, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', minHeight: 56 },
+  goldBtn: { backgroundColor: colors.gold, borderRadius: 18, paddingVertical: 15, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', minHeight: 56, maxWidth: '100%', flexShrink: 1 },
   dangerBtn: { backgroundColor: colors.danger },
-  goldBtnText: { color: colors.goldText, fontWeight: '900', fontSize: 16, letterSpacing: 0.2, textAlign: 'center', flexShrink: 1 },
-  ghostBtn: { borderColor: 'rgba(245,196,81,0.65)', borderWidth: 1, borderRadius: 999, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg2, minHeight: 48 },
-  ghostText: { color: colors.gold, fontWeight: '700', fontSize: 15, textAlign: 'center', flexShrink: 1 },
+  goldBtnText: { color: colors.goldText, fontWeight: '900', fontSize: 16, lineHeight: 22, letterSpacing: 0.2, textAlign: 'center', flexShrink: 1, minWidth: 0 },
+  ghostBtn: { borderColor: 'rgba(245,196,81,0.65)', borderWidth: 1, borderRadius: 999, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg2, minHeight: 48, maxWidth: '100%', flexShrink: 1 },
+  ghostText: { color: colors.gold, fontWeight: '700', fontSize: 15, lineHeight: 21, textAlign: 'center', flexShrink: 1, minWidth: 0 },
   disabled: { opacity: 0.45 },
-  input: { backgroundColor: colors.bg2, borderColor: 'rgba(155,107,255,0.45)', borderWidth: 1, borderRadius: 16, color: colors.text, paddingVertical: 14, paddingHorizontal: 16, fontSize: 16, minHeight: 52 },
+  input: { maxWidth: '100%', minWidth: 0, backgroundColor: colors.bg2, borderColor: 'rgba(155,107,255,0.45)', borderWidth: 1, borderRadius: 16, color: colors.text, paddingVertical: 14, paddingHorizontal: 16, fontSize: 16, minHeight: 52 },
   demo: { backgroundColor: '#3a2a08', borderColor: colors.goldDark, borderWidth: 1, borderRadius: 12, padding: 10, gap: 2 },
   demoTitle: { color: colors.gold, fontWeight: '800' },
   demoText: { color: colors.warn, fontSize: 12, lineHeight: 17 },
   locked: { backgroundColor: '#3d1030', borderColor: colors.danger, borderWidth: 1, borderRadius: 12, padding: 10 },
   lockedText: { color: '#ffb3c8', fontSize: 13, lineHeight: 19 },
   error: { color: colors.danger, fontSize: 13, lineHeight: 18 },
-  badge: { flexDirection: 'row', gap: 7, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(155,107,255,0.4)', borderRadius: 999, paddingVertical: 4, paddingStart: 4, paddingEnd: 12, backgroundColor: colors.card2 },
-  badgeText: { color: colors.text, fontWeight: '800' },
-  picker: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  langPill: { flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1, borderColor: 'rgba(245,196,81,0.55)', borderRadius: 999, paddingVertical: 8, paddingHorizontal: 14, backgroundColor: colors.card2, minHeight: 40 },
+  badge: { flexDirection: 'row', gap: 7, alignItems: 'center', maxWidth: '100%', flexShrink: 1, borderWidth: 1, borderColor: 'rgba(155,107,255,0.4)', borderRadius: 999, paddingVertical: 4, paddingStart: 4, paddingEnd: 12, backgroundColor: colors.card2 },
+  badgeText: { color: colors.text, fontWeight: '800', flexShrink: 1, minWidth: 0 },
+  picker: { flexDirection: 'row', alignItems: 'center', gap: 2, maxWidth: '100%', flexShrink: 1, minWidth: 0 },
+  langPill: { flexDirection: 'row', alignItems: 'center', gap: 7, maxWidth: '100%', flexShrink: 1, borderWidth: 1, borderColor: 'rgba(245,196,81,0.55)', borderRadius: 999, paddingVertical: 8, paddingHorizontal: 14, backgroundColor: colors.card2, minHeight: 40 },
   langRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: 'transparent' },
   langRowActive: { backgroundColor: 'rgba(245,196,81,0.14)', borderColor: colors.goldDark },
   chev: { color: colors.gold, fontSize: 18 },
   overlay: { flex: 1, backgroundColor: 'rgba(10,4,24,0.7)', justifyContent: 'flex-end' },
   sheet: { backgroundColor: colors.bg2, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, gap: 10, maxHeight: '92%', borderColor: colors.border, borderWidth: 1, width: '100%', maxWidth: 520, alignSelf: 'center' },
-  tokenRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
+  tokenRow: { flexDirection: 'row', alignItems: 'center', gap: 12, maxWidth: '100%', minWidth: 0, paddingVertical: 10, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
   tokenName: { color: colors.text, fontWeight: '700', flexShrink: 1 },
   testnet: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#2a1a05', borderColor: colors.gold, borderWidth: 1, borderRadius: 12, padding: 8 },
   testnetText: { color: colors.gold, fontWeight: '800', fontSize: 12, lineHeight: 17, flex: 1 },
-  label: { color: colors.muted, fontSize: 13, flexShrink: 1 },
-  value: { color: colors.text, fontSize: 15, fontWeight: '700', flexShrink: 1, minWidth: 0 },
-  bigAmount: { color: colors.text, fontSize: 26, fontWeight: '800' },
+  label: { color: colors.muted, fontSize: 13, lineHeight: 18, flexShrink: 1, minWidth: 0 },
+  value: { color: colors.text, fontSize: 15, lineHeight: 21, fontWeight: '700', flexShrink: 1, minWidth: 0 },
+  bigAmount: { color: colors.text, fontSize: 26, lineHeight: 32, fontWeight: '800', flexShrink: 1, minWidth: 0 },
 });
 
 /** Map internal error codes / contract errors to a message in the selected

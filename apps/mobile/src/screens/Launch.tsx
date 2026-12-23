@@ -228,20 +228,20 @@ export default function Launch() {
           <Field value={psListRate} onChangeText={setPsListRate} placeholder={t.listingTokensPerEth} keyboardType="decimal-pad" />
           {rateNum > 0 && <Sub>{t.impliedPrice}: {(1 / rateNum).toExponential(3)} ETH ≈ {(3000 / rateNum).toFixed(4)} tUSDC</Sub>}
           <Row>
-            <View style={{ flex: 1 }}><Text style={s.label}>{t.softCap}</Text><Field value={psSoft} onChangeText={setPsSoft} keyboardType="decimal-pad" /></View>
-            <View style={{ flex: 1 }}><Text style={s.label}>{t.hardCap}</Text><Field value={psHard} onChangeText={setPsHard} keyboardType="decimal-pad" /></View>
+            <View style={{ flex: 1, minWidth: 0 }}><Text style={s.label}>{t.softCap}</Text><Field value={psSoft} onChangeText={setPsSoft} keyboardType="decimal-pad" /></View>
+            <View style={{ flex: 1, minWidth: 0 }}><Text style={s.label}>{t.hardCap}</Text><Field value={psHard} onChangeText={setPsHard} keyboardType="decimal-pad" /></View>
           </Row>
           <Row>
-            <View style={{ flex: 1 }}><Text style={s.label}>{t.minContribution}</Text><Field value={psMin} onChangeText={setPsMin} keyboardType="decimal-pad" /></View>
-            <View style={{ flex: 1 }}><Text style={s.label}>{t.maxContribution}</Text><Field value={psMax} onChangeText={setPsMax} keyboardType="decimal-pad" /></View>
+            <View style={{ flex: 1, minWidth: 0 }}><Text style={s.label}>{t.minContribution}</Text><Field value={psMin} onChangeText={setPsMin} keyboardType="decimal-pad" /></View>
+            <View style={{ flex: 1, minWidth: 0 }}><Text style={s.label}>{t.maxContribution}</Text><Field value={psMax} onChangeText={setPsMax} keyboardType="decimal-pad" /></View>
           </Row>
           <Row>
-            <View style={{ flex: 1 }}><Text style={s.label}>{t.startsInHours}</Text><Field value={psStartH} onChangeText={setPsStartH} keyboardType="number-pad" /></View>
-            <View style={{ flex: 1 }}><Text style={s.label}>{t.durationDays}</Text><Field value={psDays} onChangeText={setPsDays} keyboardType="number-pad" /></View>
+            <View style={{ flex: 1, minWidth: 0 }}><Text style={s.label}>{t.startsInHours}</Text><Field value={psStartH} onChangeText={setPsStartH} keyboardType="number-pad" /></View>
+            <View style={{ flex: 1, minWidth: 0 }}><Text style={s.label}>{t.durationDays}</Text><Field value={psDays} onChangeText={setPsDays} keyboardType="number-pad" /></View>
           </Row>
           <Row>
-            <View style={{ flex: 1 }}><Text style={s.label}>{t.liquidityPct}</Text><Field value={psLiq} onChangeText={setPsLiq} keyboardType="number-pad" /></View>
-            <View style={{ flex: 1 }}><Text style={s.label}>{t.lpLockDays}</Text><Field value={psLock} onChangeText={setPsLock} keyboardType="number-pad" /></View>
+            <View style={{ flex: 1, minWidth: 0 }}><Text style={s.label}>{t.liquidityPct}</Text><Field value={psLiq} onChangeText={setPsLiq} keyboardType="number-pad" /></View>
+            <View style={{ flex: 1, minWidth: 0 }}><Text style={s.label}>{t.lpLockDays}</Text><Field value={psLock} onChangeText={setPsLock} keyboardType="number-pad" /></View>
           </Row>
           <Card>
             <Title>{t.summary}</Title>

@@ -40,7 +40,7 @@ export function GlobalHeader({ onMenu }: { onMenu: () => void }) {
       backgroundColor: colors.bg2, borderBottomColor: 'rgba(245,196,81,0.22)', borderBottomWidth: 1,
     }}>
       <Image source={logoImg} accessibilityLabel="LuminaSouls DEX"
-        style={{ width: 38, height: 38, borderRadius: 19, borderColor: colors.gold2, borderWidth: 1 }} />
+        style={{ width: 38, height: 38, flexShrink: 0, borderRadius: 19, borderColor: colors.gold2, borderWidth: 1 }} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ color: colors.text, fontWeight: '900', fontSize: 16 }} numberOfLines={1}>
           LuminaSouls <Text style={{ color: colors.gold }}>DEX</Text>
@@ -52,14 +52,14 @@ export function GlobalHeader({ onMenu }: { onMenu: () => void }) {
       {app.address ? (
         <View style={{
           borderRadius: 999, borderWidth: 1, borderColor: colors.borderSoft,
-          paddingVertical: 6, paddingHorizontal: 11, backgroundColor: colors.card,
+          paddingVertical: 6, paddingHorizontal: 11, backgroundColor: colors.card, flexShrink: 1, maxWidth: '40%',
         }}>
           <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '800' }}>{shortAddr(app.address)}</Text>
         </View>
       ) : null}
       <Pressable onPress={onMenu} accessibilityRole="button" accessibilityLabel={t.openMenu}
         style={({ pressed }) => ({
-          width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
+          width: 44, height: 44, flexShrink: 0, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
           backgroundColor: colors.card, borderColor: colors.goldDark, borderWidth: 1,
           opacity: pressed ? 0.8 : 1,
         })}>
@@ -251,12 +251,12 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
                       borderColor: active ? colors.goldDark : 'transparent', borderWidth: 1,
                       opacity: pressed ? 0.75 : 1,
                     })}>
-                    <View style={{ width: 26, alignItems: 'center', justifyContent: 'center' }}>
+                    <View style={{ width: 26, flexShrink: 0, alignItems: 'center', justifyContent: 'center' }}>
                       <NavIcon name={item.icon} size={22}
                         color={item.danger ? colors.danger : colors.gold} />
                     </View>
                     <Text style={{
-                      flex: 1, fontSize: 15, fontWeight: active ? '800' : '600',
+                      flex: 1, minWidth: 0, fontSize: 15, lineHeight: 21, fontWeight: active ? '800' : '600',
                       color: item.danger ? colors.danger : active ? colors.gold : colors.text,
                       textAlign: rtl ? 'right' : 'left',
                     }}>{item.label}</Text>

@@ -66,11 +66,11 @@ export default function Home() {
           {actions.map(([icon, label, onPress]) => (
             <Pressable key={label} onPress={onPress}
               style={{
-                width: '47%', backgroundColor: colors.card, borderColor: colors.border,
+                width: '47%', minWidth: 0, flexGrow: 1, backgroundColor: colors.card, borderColor: colors.border,
                 borderWidth: 1, borderRadius: 16, padding: 14, gap: 6,
               }}>
               <Text style={{ color: colors.gold, fontSize: 22, fontWeight: '800' }}>{icon}</Text>
-              <Text style={s.value}>{label}</Text>
+              <Text style={[s.value, { flexShrink: 1 }]}>{label}</Text>
             </Pressable>
           ))}
         </View>

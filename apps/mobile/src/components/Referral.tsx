@@ -329,7 +329,7 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
           }}>
             <View>
               <Image source={BADGE_ART[tier.key]}
-                style={{ width: 112, height: 112, borderRadius: 16, opacity: reached || b?.owned ? 1 : 0.78 }}
+                style={{ width: 112, height: 112, maxWidth: '38%', flexShrink: 1, borderRadius: 16, opacity: reached || b?.owned ? 1 : 0.78 }}
                 resizeMode="cover" accessibilityLabel={referralBadgeName(tier.threshold)} />
               {!reached && !b?.owned && (
                 <Text style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 22 }}>🔒</Text>)}
@@ -472,7 +472,7 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
           }}>
             <View>
               <Image source={BADGE_ART[tier.key]}
-                style={{ width: 112, height: 112, borderRadius: 16, opacity: reached || b?.owned ? 1 : 0.78 }}
+                style={{ width: 112, height: 112, maxWidth: '38%', flexShrink: 1, borderRadius: 16, opacity: reached || b?.owned ? 1 : 0.78 }}
                 resizeMode="cover"
                 accessibilityLabel={checkinBadgeName(tier.week)} />
               {!reached && !b?.owned && (

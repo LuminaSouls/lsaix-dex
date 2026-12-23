@@ -131,7 +131,7 @@ export function OwnedNfts() {
           flexDirection: rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 10,
         }}>
           {owned.map((b) => (
-            <View key={b.id} style={{ width: '47%', flexGrow: 1, gap: 6 }}>
+            <View key={b.id} style={{ width: '47%', flexGrow: 1, minWidth: 0, gap: 6 }}>
               <BadgeImage b={b} height={150} />
               <Text style={{
                 color: colors.text, fontWeight: '900', fontSize: 14,
@@ -454,9 +454,9 @@ export function BadgeAdminManager() {
             style={{
               borderColor: cond === i ? colors.gold : colors.border, borderWidth: 1,
               backgroundColor: cond === i ? 'rgba(245,196,81,0.16)' : colors.bg2,
-              borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8,
+              borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8, maxWidth: '100%', flexShrink: 1,
             }}>
-            <Text style={{ color: cond === i ? colors.gold : colors.text, fontWeight: '700', fontSize: 13 }}>
+            <Text style={{ color: cond === i ? colors.gold : colors.text, fontWeight: '700', fontSize: 13, lineHeight: 18, flexShrink: 1 }}>
               {i}. {label}
             </Text>
           </Pressable>
