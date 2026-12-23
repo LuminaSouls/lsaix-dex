@@ -45,10 +45,10 @@ export function Row({ children, style }: { children: React.ReactNode; style?: ob
 export function Num({ children, style }: { children: React.ReactNode; style?: object }) {
   return <Text style={[{ writingDirection: 'ltr', textAlign: 'left' }, style]}>{children}</Text>;
 }
-export function GoldButton({ label, onPress, disabled, busy, danger }: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean; danger?: boolean }) {
+export function GoldButton({ label, onPress, disabled, busy, danger, compact }: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean; danger?: boolean; compact?: boolean }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled || busy} style={({ pressed }) => [s.goldBtn, glow, danger && s.dangerBtn, (disabled || busy) && s.disabled, pressed && { opacity: 0.85 }]}>
-      {busy ? <ActivityIndicator color={colors.goldText} /> : <Text style={s.goldBtnText}>{label}</Text>}
+    <Pressable onPress={onPress} disabled={disabled || busy} style={({ pressed }) => [s.goldBtn, compact && s.goldBtnCompact, glow, danger && s.dangerBtn, (disabled || busy) && s.disabled, pressed && { opacity: 0.85 }]}>
+      {busy ? <ActivityIndicator color={colors.goldText} /> : <Text style={[s.goldBtnText, compact && s.goldBtnTextCompact]}>{label}</Text>}
     </Pressable>
   );
 }
@@ -409,6 +409,9 @@ export const s = StyleSheet.create({
   goldBtn: { backgroundColor: colors.gold, borderRadius: 18, paddingVertical: 15, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', minHeight: 56, maxWidth: '100%', flexShrink: 1 },
   dangerBtn: { backgroundColor: colors.danger },
   goldBtnText: { color: colors.goldText, fontWeight: '900', fontSize: 16, lineHeight: 22, letterSpacing: 0.2, textAlign: 'center', flexShrink: 1, minWidth: 0 },
+  // Web `.btn.sm.primary`: min-height 44, padding 4/12, 13px, pill radius.
+  goldBtnCompact: { minHeight: 44, paddingVertical: 4, paddingHorizontal: 12, borderRadius: 999 },
+  goldBtnTextCompact: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
   ghostBtn: { borderColor: 'rgba(245,196,81,0.65)', borderWidth: 1, borderRadius: 999, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg2, minHeight: 48, maxWidth: '100%', flexShrink: 1 },
   ghostText: { color: colors.gold, fontWeight: '700', fontSize: 15, lineHeight: 21, textAlign: 'center', flexShrink: 1, minWidth: 0 },
   disabled: { opacity: 0.45 },

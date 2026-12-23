@@ -16,9 +16,9 @@ import {
 import { demoBadgeEligible, demoBadgeProgress } from '../chain/demo';
 import type { Dict } from '../i18n';
 import { CheckinBadges, ReferralBadges } from './Referral';
-import { badgeDisplayName, hasOwnBadgeSection } from '../chain/referral';
-
-const firstDayImg = require('../../assets/badge-first-day.webp');
+import { badgeArtKey, badgeDisplayName, hasOwnBadgeSection } from '../chain/referral';
+import { BADGE_ART } from './badgeArt';
+import { useGridLayout } from './useGridLayout';
 
 export interface BadgeStats {
   points: bigint; streak: number; totalCheckIns: number; volumeRaw: bigint;
@@ -70,21 +70,55 @@ export function badgeErrorText(t: Dict, msg: string): string {
   return msg.length > 180 ? `${t.badgeClaimFailed}: ${msg.slice(0, 180)}…` : msg;
 }
 
-function BadgeImage({ b, height = 260 }: { b: BadgeView; height?: number }) {
-  const local = b.id === 1 && (b.demo || b.imageURI.includes('first-day'));
+/** Badge artwork, exactly like the website (apps/web Badges.tsx /
+ *  Misc.tsx): full-width square box (aspectRatio 1, maxHeight 320),
+ *  `contain` so the portrait art is never cropped or squeezed, official
+ *  bundled artwork first (like web BadgeArtImg), on-chain URI fallback.
+ *  No fixed height: width + height + aspectRatio together is what let
+ *  the box go tall-and-narrow instead of square. */
+function BadgeImage({ b, radius = 14, bordered = true }: {
+  b: BadgeView; radius?: number; bordered?: boolean;
+}) {
+  const artKey = badgeArtKey(b);
   const uri = safeBadgeImageUri(b.imageURI);
-  const [bad, setBad] = useState(false);
+  const [stage, setStage] = useState(0); // 0 official art, 1 on-chain URI, 2 placeholder
   const style = {
-    width: '100%' as const, height, aspectRatio: 1, maxHeight: 320, borderRadius: 14,
-    borderColor: b.owned ? colors.gold : colors.border, borderWidth: b.owned ? 2 : 1,
+    width: '100%' as const, aspectRatio: 1, maxHeight: 320, borderRadius: radius,
+    ...(bordered ? {
+      borderColor: b.owned ? colors.gold : colors.borderSoft,
+      borderWidth: b.owned ? 2 : 1,
+    } : {}),
     backgroundColor: colors.bg2,
   };
-  if (local && !bad) return <Image source={firstDayImg} style={style} resizeMode="contain" onError={() => setBad(true)} accessibilityLabel={b.name} />;
-  if (uri && !bad) return <Image source={{ uri }} style={style} resizeMode="contain" onError={() => setBad(true)} accessibilityLabel={b.name} />;
+  if (artKey && BADGE_ART[artKey] && stage === 0) {
+    return <Image source={BADGE_ART[artKey]} style={style} resizeMode="contain"
+      onError={() => setStage(1)} accessibilityLabel={b.name} />;
+  }
+  if (uri && stage <= 1) {
+    return <Image source={{ uri }} style={style} resizeMode="contain"
+      onError={() => setStage(2)} accessibilityLabel={b.name} />;
+  }
   return (
     <View style={{ ...style, alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ color: colors.gold, fontSize: 56, fontWeight: '900' }}>⬟</Text>
       <Text style={{ color: colors.muted, fontSize: 12 }}>LuminaSouls</Text>
+    </View>
+  );
+}
+
+/** Website `.kv` row: label/value, dashed bottom border, 8px padding, 13px. */
+function Kv({ k, v, rtl, gold }: { k: string; v: string; rtl: boolean; gold?: boolean }) {
+  return (
+    <View style={{
+      flexDirection: rtl ? 'row-reverse' : 'row', flexWrap: 'wrap',
+      justifyContent: 'space-between', gap: 12, paddingVertical: 8,
+      borderBottomWidth: 1, borderBottomColor: colors.borderSoft, borderStyle: 'dashed',
+    }}>
+      <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 20, flexShrink: 1, minWidth: 0 }}>{k}</Text>
+      <Text style={{
+        color: gold ? colors.gold : colors.text, fontSize: 13, lineHeight: 20,
+        fontWeight: '700', flexShrink: 1, minWidth: 0, textAlign: rtl ? 'left' : 'right',
+      }}>{v}</Text>
     </View>
   );
 }
@@ -114,6 +148,8 @@ export function OwnedNfts() {
     ? demo.badges.list.map((b) => demoBadgeView(
       b, demo.badges.owned.includes(b.id), demoBadgeEligible(demo, b, app.address)))
     : (chain ?? [])).filter((b) => b.owned);
+  // Website wallet grid: repeat(auto-fill, minmax(min(140px,100%),1fr)), gap 12.
+  const grid = useGridLayout({ gap: 12, minItem: 140 });
   return (
     <>
       <Row><Title>{t.walletNftsTitle}</Title>
@@ -127,20 +163,23 @@ export function OwnedNfts() {
         <Sub>{t.walletNftsEmpty}</Sub>
       )}
       {owned.length > 0 && (
-        <View style={{
-          flexDirection: rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 10,
+        <View onLayout={grid.onLayout} style={{
+          flexDirection: rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 12,
         }}>
           {owned.map((b) => (
-            <View key={b.id} style={{ width: '47%', flexGrow: 1, minWidth: 0, gap: 6 }}>
-              <BadgeImage b={b} height={150} />
+            <View key={b.id} style={{
+              width: grid.itemWidth, padding: 10, borderRadius: 24, gap: 0,
+              backgroundColor: colors.card, borderWidth: 1, borderColor: colors.gold,
+            }}>
+              <BadgeImage b={b} radius={10} bordered={false} />
               <Text style={{
-                color: colors.text, fontWeight: '900', fontSize: 14,
+                color: colors.text, fontWeight: '700', fontSize: 13, marginTop: 8,
                 textAlign: rtl ? 'right' : 'left',
-              }} numberOfLines={2}>{badgeDisplayName(b.name, app.lang)}</Text>
+              }}>{badgeDisplayName(b.name, app.lang)}</Text>
               <Text style={{
-                color: colors.gold, fontWeight: '800', fontSize: 12,
+                color: colors.muted, fontSize: 12,
                 textAlign: rtl ? 'right' : 'left',
-              }}>{t.badgeOwned} · {t.badgeSoulbound}</Text>
+              }}>#{b.id} · {t.badgeOwned}{b.demo ? ` · ${t.demo}` : ''}</Text>
             </View>
           ))}
         </View>
@@ -207,6 +246,8 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
     });
   };
 
+  // Website achievement grid: repeat(auto-fill, minmax(min(300px,100%),1fr)), gap 16.
+  const grid = useGridLayout({ gap: 16, minItem: 300 });
   return (
     <Card>
       <Row><Title>⬟ {t.badgesTitle}</Title>
@@ -220,6 +261,10 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
       {msg && <Text style={{ color: colors.success, fontWeight: '800' }}>{msg}</Text>}
       {tx.element}
       {badges.length === 0 && !loading && <Sub>{t.badgeNoBadges}</Sub>}
+      {achievementBadges.length > 0 && (
+      <View onLayout={grid.onLayout} style={{
+        flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 16,
+      }}>
       {achievementBadges.map((b) => {
         const soldOut = b.maxSupply > 0n && b.minted >= b.maxSupply;
         const notStarted = b.claimStart > 0n && BigInt(nowSec) < b.claimStart;
@@ -238,40 +283,38 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
           ? Math.min(100, Number((prog.current * 10000n) / prog.target) / 100) : null;
         const dec = thresholdDecimals(b.conditionType);
         return (
-          <Card key={b.id} style={b.owned ? { borderColor: colors.gold, borderWidth: 2 } : undefined}>
+          <Card key={b.id} style={{ width: grid.itemWidth, ...(b.owned ? { borderColor: colors.gold, borderWidth: 2 } : {}) }}>
             <BadgeImage b={b} />
             <Row>
-              <Text style={{ color: colors.text, fontSize: 18, fontWeight: '900', flex: 1 }}>{badgeDisplayName(b.name, app.lang)}</Text>
+              <Text style={{ color: colors.text, fontSize: 17, fontWeight: '700', flex: 1 }}>{badgeDisplayName(b.name, app.lang)}</Text>
               <Text style={{
-                color: b.owned || eligible ? colors.gold : colors.muted, fontWeight: '900',
-                borderColor: b.owned || eligible ? colors.gold : colors.border, borderWidth: 1,
-                borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden',
+                color: b.owned || eligible ? colors.goldText : colors.warn, fontWeight: '700',
+                fontSize: 12, lineHeight: 18, textAlign: 'center',
+                backgroundColor: b.owned || eligible ? colors.gold : 'rgba(255,210,122,0.08)',
+                borderColor: b.owned || eligible ? colors.gold : 'rgba(255,210,122,0.45)', borderWidth: 1,
+                borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, overflow: 'hidden',
               }}>{stateLabel}</Text>
             </Row>
             {!!b.description && <Sub>{b.description}</Sub>}
             {b.demo && <Sub>✦ {t.demo}{b.id > 1 ? ` · ${t.badgeDemoExample}` : ''}</Sub>}
-            <Row><Text style={s.label}>{t.badgeCondition}</Text>
-              <Text style={s.value}>{conditionText(t, b)}</Text></Row>
+            <View style={{ gap: 0 }}>
+            <Kv k={t.badgeCondition} v={conditionText(t, b)} rtl={app.rtl} />
             {prog && pct !== null && !b.owned && (
               <>
-                <Text style={s.label}>{t.badgeProgress}: {fmt(prog.current, dec, dec ? 2 : 0)}
+                <Text style={[s.label, { marginTop: 8, marginBottom: 4 }]}>{t.badgeProgress}: {fmt(prog.current, dec, dec ? 2 : 0)}
                   {' / '}{fmt(prog.target, dec, dec ? 2 : 0)} {condUnits(t)[b.conditionType]}</Text>
                 <View style={{
-                  height: 10, borderRadius: 999, backgroundColor: colors.bg2,
-                  borderColor: colors.border, borderWidth: 1, overflow: 'hidden',
+                  height: 10, borderRadius: 999, backgroundColor: colors.bg2, overflow: 'hidden',
                 }}>
                   <View style={{ width: `${pct}%`, height: '100%', backgroundColor: colors.gold }} />
                 </View>
               </>
             )}
-            <Row><Text style={s.label}>{t.badgePrice}</Text>
-              <Text style={{ color: colors.gold, fontWeight: '900' }}>{priceText(t, b)}</Text></Row>
-            <Row><Text style={s.label}>{t.badgeSupply}</Text>
-              <Text style={s.value}>{t.badgeMinted}: {b.minted.toString()}
-                {' / '}{b.maxSupply === 0n ? `∞ ${t.badgeUnlimited}` : b.maxSupply.toString()}
-                {b.maxSupply > 0n ? ` · ${t.badgeRemaining}: ${(b.maxSupply > b.minted ? b.maxSupply - b.minted : 0n).toString()}` : ''}</Text></Row>
-            <Row><Text style={s.label}>{t.badgeWindow}</Text>
-              <Text style={s.value}>{windowText(t, b)}</Text></Row>
+            <Kv k={t.badgePrice} v={priceText(t, b)} rtl={app.rtl} gold />
+            <Kv k={t.badgeSupply} rtl={app.rtl}
+              v={`${t.badgeMinted}: ${b.minted.toString()} / ${b.maxSupply === 0n ? `∞ ${t.badgeUnlimited}` : b.maxSupply.toString()}${b.maxSupply > 0n ? ` · ${t.badgeRemaining}: ${(b.maxSupply > b.minted ? b.maxSupply - b.minted : 0n).toString()}` : ''}`} />
+            <Kv k={t.badgeWindow} v={windowText(t, b)} rtl={app.rtl} />
+            </View>
             <Sub>⬟ {t.badgeSoulbound}</Sub>
             {!b.owned && (
               <GoldButton busy={busyId === b.id} disabled={!claimable}
@@ -283,6 +326,8 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
           </Card>
         );
       })}
+      </View>
+      )}
       <CheckinBadges streak={stats.streak} totalCheckIns={stats.totalCheckIns} />
       <ReferralBadges />
     </Card>
@@ -444,7 +489,11 @@ export function BadgeAdminManager() {
       <GhostButton label={`⬆ ${t.badgeImageUpload}`} onPress={() => void pickImage()} />
       {!!previewUri && (
         <Image source={{ uri: previewUri }} resizeMode="contain" accessibilityLabel={name || t.badges}
-          style={{ width: '100%', height: 160, borderRadius: 14, borderColor: colors.goldDark, borderWidth: 1 }} />
+          style={{
+            width: '100%', maxWidth: 320, aspectRatio: 1, maxHeight: 320,
+            alignSelf: app.rtl ? 'flex-end' : 'flex-start',
+            borderRadius: 14, borderColor: colors.goldDark, borderWidth: 1, backgroundColor: colors.bg2,
+          }} />
       )}
       <Text style={s.label}>{t.badgeConditionType}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>

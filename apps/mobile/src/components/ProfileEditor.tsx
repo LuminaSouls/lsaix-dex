@@ -10,6 +10,7 @@ import { sanitizeText } from '../utils/security';
 import { shortAddr } from '../utils/format';
 import { badgeArtKey, badgeDisplayName } from '../chain/referral';
 import { BADGE_ART, BADGE_ART_DATA } from './badgeArt';
+import { useGridLayout } from './useGridLayout';
 
 /** Edit profile: display name + avatar chosen ONLY from soulbound NFT
  *  badges this wallet already owns (locked/unminted are never offered),
@@ -39,6 +40,8 @@ export function ProfileEditor() {
   const [image, setImage] = useState(app.userProfile.avatarImage);
   const [owned, setOwned] = useState<BadgeView[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // Website avatar grid: repeat(auto-fill, minmax(min(84px,100%),1fr)), gap 10.
+  const grid = useGridLayout({ gap: 10, minItem: 84 });
 
   useEffect(() => {
     setName(app.userProfile.displayName);
@@ -112,7 +115,7 @@ export function ProfileEditor() {
   };
 
   const tile = (active: boolean) => ({
-    width: 84, alignItems: 'center' as const, gap: 6, padding: 8, borderRadius: 14,
+    width: grid.itemWidth, alignItems: 'center' as const, gap: 6, padding: 8, borderRadius: 14,
     borderWidth: active ? 2 : 1, borderColor: active ? colors.gold : colors.borderSoft,
     backgroundColor: colors.bg2,
   });
@@ -122,7 +125,7 @@ export function ProfileEditor() {
       <Title>✦ {L.title}</Title>
       <Row>
         {preview ? (
-          <Image source={{ uri: preview }}
+          <Image source={{ uri: preview }} resizeMode="cover"
             style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: colors.gold }} />
         ) : (
           <View style={{
@@ -150,16 +153,16 @@ export function ProfileEditor() {
       ) : owned.length === 0 ? (
         <Sub>{L.none}</Sub>
       ) : (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        <View onLayout={grid.onLayout} style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 10 }}>
           <Pressable accessibilityRole="button" accessibilityState={{ selected: badgeId === null && !image }}
             onPress={() => { setBadgeId(null); setImage(''); }} style={tile(badgeId === null && !image)}>
             {app.googleProfile?.picture ? (
-              <Image source={{ uri: app.googleProfile.picture }}
+              <Image source={{ uri: app.googleProfile.picture }} resizeMode="cover"
                 style={{ width: 56, height: 56, borderRadius: 28 }} />
             ) : (
               <Text style={{ fontSize: 28, color: colors.gold }}>✦</Text>
             )}
-            <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700' }} numberOfLines={1}>
+            <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
               {L.googlePic}
             </Text>
           </Pressable>
@@ -172,14 +175,16 @@ export function ProfileEditor() {
                 onPress={() => { setBadgeId(b.id); setImage(uri); }} style={tile(active)}>
                 {BADGE_ART[artKey] ? (
                   <Image source={BADGE_ART[artKey]} accessibilityLabel={badgeDisplayName(b.name, app.lang)}
-                    style={{ width: 56, height: 56, borderRadius: 12 }} />
+                    resizeMode="cover"
+                    style={{ width: 56, height: 56, borderRadius: 12, backgroundColor: '#120826' }} />
                 ) : uri ? (
                   <Image source={{ uri }} accessibilityLabel={badgeDisplayName(b.name, app.lang)}
-                    style={{ width: 56, height: 56, borderRadius: 12 }} />
+                    resizeMode="cover"
+                    style={{ width: 56, height: 56, borderRadius: 12, backgroundColor: '#120826' }} />
                 ) : (
                   <Text style={{ fontSize: 28, color: colors.gold }}>⬟</Text>
                 )}
-                <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700' }} numberOfLines={1}>
+                <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
                   {active ? '✓ ' : ''}{badgeDisplayName(b.name, app.lang)}
                 </Text>
               </Pressable>

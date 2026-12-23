@@ -204,7 +204,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
             flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 12,
           }}>
             {avatarSource ? (
-              <Image source={avatarSource} onError={() => setAvatarIdx((i) => i + 1)}
+              <Image source={avatarSource} onError={() => setAvatarIdx((i) => i + 1)} resizeMode="cover"
                 style={{ width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: colors.gold, backgroundColor: '#160b2e' }} />
             ) : (
               <View style={{

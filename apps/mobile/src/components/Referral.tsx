@@ -14,6 +14,7 @@ import {
 import { fetchBadges, type BadgeView } from '../chain/badges';
 import { badgesDeployed } from '../config/contracts';
 import { BADGE_ART, BADGE_ART_DATA } from './badgeArt';
+import { useGridLayout } from './useGridLayout';
 import { demoBadgeEligible } from '../chain/demo';
 import { demoBadgeView } from '../chain/badges';
 import { fetchReferrals, fetchReferralRegistry, resolveReferrerCode } from '../chain/rewards';
@@ -285,6 +286,73 @@ function useChainBadges() {
 const badgePriceText = (wei: bigint, free: string): string =>
   wei === 0n ? free : `${Number(wei) / 1e18} Sepolia ETH`;
 
+/** One badge tier row, laid out exactly like the website's `.list-item`
+ *  (apps/web Referral.tsx): 144×144 square artwork, `contain` on #160b2e,
+ *  radius 16, lock at the inline-start corner, text column beside it,
+ *  small pill mint button. The image must never shrink (no flexShrink /
+ *  percentage maxWidth): the artwork is portrait, so a squeezed width
+ *  with a fixed height is what made it look tall and narrow. In RTL the
+ *  row reverses so the artwork sits on the right, like the website. */
+function TierBadgeCard(p: {
+  artKey: string; title: string; progress: string; pct: number;
+  reached: boolean; owned: boolean; rtl: boolean; width: number; isLast: boolean;
+  soulbound: string; ownedLabel: string; lockedLabel: string;
+  remainingLabel: string; mintLabel: string; mintable: boolean;
+  waitLabel: string | null; onMint: () => void;
+}) {
+  const dim = !p.reached && !p.owned;
+  return (
+    <View style={{
+      width: p.width, flexDirection: p.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap',
+      alignItems: 'flex-start', gap: 12, paddingVertical: 12,
+      borderBottomWidth: p.isLast ? 0 : 1, borderBottomColor: colors.borderSoft,
+    }}>
+      <View style={{ flexShrink: 0 }}>
+        <Image source={BADGE_ART[p.artKey]}
+          style={{
+            width: 144, height: 144, borderRadius: 16, backgroundColor: '#160b2e',
+            opacity: dim ? 0.78 : 1,
+          }}
+          resizeMode="contain" accessibilityLabel={p.title} />
+        {dim && (
+          <Text style={{
+            position: 'absolute', top: 6, fontSize: 26,
+            ...(p.rtl ? { right: 6 } : { left: 6 }),
+          }}>🔒</Text>)}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Text style={{ color: colors.text, fontWeight: '900', fontSize: 13, lineHeight: 20, textAlign: p.rtl ? 'right' : 'left' }}>
+          {p.title} · NFT
+        </Text>
+        <Text style={[s.label, { textAlign: p.rtl ? 'right' : 'left' }]}>{p.progress}</Text>
+        <View style={{ height: 8, borderRadius: 999, marginVertical: 2, backgroundColor: '#241543', overflow: 'hidden' }}>
+          <View style={{ width: `${p.pct}%`, height: '100%', backgroundColor: colors.gold }} />
+        </View>
+        <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: p.rtl ? 'right' : 'left' }}>
+          {p.soulbound}
+        </Text>
+        {p.owned ? (
+          <Text style={{ color: colors.gold, fontWeight: '900', fontSize: 13, textAlign: p.rtl ? 'right' : 'left' }}>{p.ownedLabel}</Text>
+        ) : !p.reached ? (
+          <>
+            <Text style={{ color: colors.text, fontWeight: '900', fontSize: 13, textAlign: p.rtl ? 'right' : 'left' }}>{p.lockedLabel}</Text>
+            <Text style={{ color: colors.muted, fontSize: 12, textAlign: p.rtl ? 'right' : 'left' }}>{p.remainingLabel}</Text>
+            <View style={{ alignSelf: p.rtl ? 'flex-end' : 'flex-start', marginTop: 4 }}>
+              <GoldButton compact label={`🔒 ${p.mintLabel}`} disabled onPress={() => undefined} />
+            </View>
+          </>
+        ) : p.mintable ? (
+          <View style={{ alignSelf: p.rtl ? 'flex-end' : 'flex-start', marginTop: 4 }}>
+            <GoldButton compact label={p.mintLabel} onPress={p.onMint} />
+          </View>
+        ) : (
+          <Text style={{ color: colors.muted, fontSize: 12, textAlign: p.rtl ? 'right' : 'left' }}>{p.waitLabel}</Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
 /** Referral NFT badges (10/50/100/500 approved referrals): progress +
  *  real mint (LuminaBadges.claim, ERC1155 soulbound) once the admin has
  *  created the badge and whitelisted the referrer. */
@@ -310,55 +378,37 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
       after: () => void load(),
     });
   };
+  // Website: `.grid.cols-2` (2 columns, 1 on phone) of `.list-item` rows.
+  const grid = useGridLayout({ gap: 16, minItem: 272, maxCols: 2 });
   return (
     <View style={{ gap: 10 }}>
       <Title>⬟ {L.badgeTitle}</Title>
       <Sub>{L.badgeDesc}</Sub>
-      {REFERRAL_BADGE_TIERS.map((tier) => {
-        const b = findReferralBadge(badges, tier.threshold);
-        const reached = approvedCount >= tier.threshold;
-        const pct = Math.min(100, (approvedCount / tier.threshold) * 100);
-        const mintable = !!b && !b.owned && reached && b.active
-          && (b.canClaim === true || b.eligible === true || b.whitelisted === true)
-          && app.chainId !== 1;
-        return (
-          <View key={tier.threshold} style={{
-            flexDirection: 'row', gap: 12, alignItems: 'center', padding: 10, borderRadius: 14,
-            borderWidth: 1, borderColor: b?.owned ? colors.gold : colors.border,
-            backgroundColor: colors.bg2,
-          }}>
-            <View>
-              <Image source={BADGE_ART[tier.key]}
-                style={{ width: 112, height: 112, maxWidth: '38%', flexShrink: 1, borderRadius: 16, opacity: reached || b?.owned ? 1 : 0.78 }}
-                resizeMode="cover" accessibilityLabel={referralBadgeName(tier.threshold)} />
-              {!reached && !b?.owned && (
-                <Text style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 22 }}>🔒</Text>)}
-            </View>
-            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-              <Text style={{ color: colors.text, fontWeight: '900' }}>
-                {referralBadgeName(tier.threshold)} · NFT
-              </Text>
-              <Text style={s.label}>{L.badgeProgress}: {Math.min(approvedCount, tier.threshold)} / {tier.threshold}</Text>
-              <View style={{ height: 8, borderRadius: 999, backgroundColor: colors.card, overflow: 'hidden' }}>
-                <View style={{ width: `${pct}%`, height: '100%', backgroundColor: colors.gold }} />
-              </View>
-              <Sub>{L.badgeSoulbound}</Sub>
-              {b?.owned ? <Text style={{ color: colors.gold, fontWeight: '900' }}>{L.badgeOwned}</Text>
-                : !reached ? (
-                  <>
-                    <Text style={{ color: colors.muted, fontWeight: '900' }}>{t.badgeLockedReferral}</Text>
-                    <Sub>{L.badgeRemaining}: {tier.threshold - approvedCount} · {approvedCount} / {tier.threshold}</Sub>
-                    <GoldButton label={`🔒 ${L.badgeMint}`} disabled onPress={() => undefined} />
-                  </>
-                ) : mintable ? (
-                  <GoldButton label={L.badgeMint} onPress={() => mint(tier.threshold, b)} />
-                ) : (
-                  <Sub>{!b ? L.badgeNotCreated : L.badgeWaitAdmin}</Sub>
-                )}
-            </View>
-          </View>
-        );
-      })}
+      <View onLayout={grid.onLayout} style={{
+        flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 16,
+      }}>
+        {REFERRAL_BADGE_TIERS.map((tier, i) => {
+          const b = findReferralBadge(badges, tier.threshold);
+          const reached = approvedCount >= tier.threshold;
+          const pct = Math.min(100, (approvedCount / tier.threshold) * 100);
+          const mintable = !!b && !b.owned && reached && b.active
+            && (b.canClaim === true || b.eligible === true || b.whitelisted === true)
+            && app.chainId !== 1;
+          return (
+            <TierBadgeCard key={tier.threshold} artKey={tier.key}
+              title={referralBadgeName(tier.threshold)}
+              progress={`${L.badgeProgress}: ${Math.min(approvedCount, tier.threshold)} / ${tier.threshold}`}
+              pct={pct} reached={reached} owned={!!b?.owned} rtl={app.rtl}
+              width={grid.itemWidth} isLast={grid.cols === 1 && i === REFERRAL_BADGE_TIERS.length - 1}
+              soulbound={L.badgeSoulbound} ownedLabel={L.badgeOwned}
+              lockedLabel={t.badgeLockedReferral}
+              remainingLabel={`${L.badgeRemaining}: ${tier.threshold - approvedCount} · ${approvedCount} / ${tier.threshold}`}
+              mintLabel={L.badgeMint} mintable={mintable}
+              waitLabel={!b ? L.badgeNotCreated : L.badgeWaitAdmin}
+              onMint={() => { if (b) mint(tier.threshold, b); }} />
+          );
+        })}
+      </View>
       <Sub>{L.badgeNote}</Sub>
       {tx.element}
     </View>
@@ -451,60 +501,39 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
       after: () => void load(),
     });
   };
+  // Website: `.grid.cols-2` (2 columns, 1 on phone) of `.list-item` rows.
+  const grid = useGridLayout({ gap: 16, minItem: 272, maxCols: 2 });
   return (
     <View style={{ gap: 10 }}>
       <Title>⬟ {L.checkinBadgeTitle}</Title>
       <Sub>{L.checkinBadgeDesc}</Sub>
       <Row><Text style={s.label}>{L.checkinStreak}</Text>
         <Text style={{ color: colors.gold, fontWeight: '900' }}>{streak} {L.checkinDay}</Text></Row>
-      {CHECKIN_BADGE_TIERS.map((tier) => {
-        const b = findCheckinBadge(badges, tier.week);
-        const prog = progressOf(tier.week, tier.threshold);
-        const reached = prog >= tier.threshold;
-        const pct = Math.min(100, (prog / tier.threshold) * 100);
-        const mintable = !!b && !b.owned && reached && b.active
-          && b.canClaim !== false && app.chainId !== 1;
-        return (
-          <View key={tier.week} style={{
-            flexDirection: 'row', gap: 12, alignItems: 'center', padding: 10, borderRadius: 14,
-            borderWidth: 1, borderColor: b?.owned ? colors.gold : colors.border,
-            backgroundColor: colors.bg2,
-          }}>
-            <View>
-              <Image source={BADGE_ART[tier.key]}
-                style={{ width: 112, height: 112, maxWidth: '38%', flexShrink: 1, borderRadius: 16, opacity: reached || b?.owned ? 1 : 0.78 }}
-                resizeMode="cover"
-                accessibilityLabel={checkinBadgeName(tier.week)} />
-              {!reached && !b?.owned && (
-                <Text style={{ position: 'absolute', top: 6, insetInlineStart: 6, fontSize: 22 }}>🔒</Text>)}
-            </View>
-            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-              <Text style={{ color: colors.text, fontWeight: '900' }}>
-                {checkinBadgeName(tier.week)} · NFT
-              </Text>
-              <Text style={s.label}>
-                {tier.week === 0 ? L.checkinFirstDay : `${tier.threshold} ${L.checkinDay}`}: {prog} / {tier.threshold}
-              </Text>
-              <View style={{ height: 8, borderRadius: 999, backgroundColor: colors.card, overflow: 'hidden' }}>
-                <View style={{ width: `${pct}%`, height: '100%', backgroundColor: colors.gold }} />
-              </View>
-              <Sub>{L.badgeSoulbound}</Sub>
-              {b?.owned ? <Text style={{ color: colors.gold, fontWeight: '900' }}>{L.badgeOwned}</Text>
-                : !reached ? (
-                  <>
-                    <Text style={{ color: colors.muted, fontWeight: '900' }}>{t.badgeLockedCheckin}</Text>
-                    <Sub>{L.badgeRemaining}: {tier.threshold - prog} {L.checkinDay}</Sub>
-                    <GoldButton label={`🔒 ${L.badgeMint}`} disabled onPress={() => undefined} />
-                  </>
-                ) : mintable ? (
-                  <GoldButton label={L.badgeMint} onPress={() => mint(tier.week, tier.threshold, b)} />
-                ) : (
-                  <Sub>{!b ? L.badgeNotCreated : L.badgeWaitAdmin}</Sub>
-                )}
-            </View>
-          </View>
-        );
-      })}
+      <View onLayout={grid.onLayout} style={{
+        flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 16,
+      }}>
+        {CHECKIN_BADGE_TIERS.map((tier, i) => {
+          const b = findCheckinBadge(badges, tier.week);
+          const prog = progressOf(tier.week, tier.threshold);
+          const reached = prog >= tier.threshold;
+          const pct = Math.min(100, (prog / tier.threshold) * 100);
+          const mintable = !!b && !b.owned && reached && b.active
+            && b.canClaim !== false && app.chainId !== 1;
+          return (
+            <TierBadgeCard key={tier.week} artKey={tier.key}
+              title={checkinBadgeName(tier.week)}
+              progress={`${tier.week === 0 ? L.checkinFirstDay : `${tier.threshold} ${L.checkinDay}`}: ${prog} / ${tier.threshold}`}
+              pct={pct} reached={reached} owned={!!b?.owned} rtl={app.rtl}
+              width={grid.itemWidth} isLast={grid.cols === 1 && i === CHECKIN_BADGE_TIERS.length - 1}
+              soulbound={L.badgeSoulbound} ownedLabel={L.badgeOwned}
+              lockedLabel={t.badgeLockedCheckin}
+              remainingLabel={`${L.badgeRemaining}: ${tier.threshold - prog} ${L.checkinDay}`}
+              mintLabel={L.badgeMint} mintable={mintable}
+              waitLabel={!b ? L.badgeNotCreated : L.badgeWaitAdmin}
+              onMint={() => { if (b) mint(tier.week, tier.threshold, b); }} />
+          );
+        })}
+      </View>
       {tx.element}
     </View>
   );

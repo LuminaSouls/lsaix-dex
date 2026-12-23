@@ -193,7 +193,9 @@ export function useGoogleAuth() {
   useEffect(() => { void loadGoogleProfile().then(setProfile); }, []);
 
   const signIn = useCallback(async (): Promise<GoogleProfile> => {
-    const prof = await authorize(false);
+    // Drive appData scope rides along: it carries the unified wallet
+    // vault so the same Google account opens the same wallet as web.
+    const prof = await authorize(true);
     setProfile(prof);
     return prof;
   }, []);
