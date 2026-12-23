@@ -43,7 +43,7 @@ const STR = {
     badgeCreate: 'إنشاء شارة', badgeWhitelist: 'اعتماد المستحقين للسك', badgeEligible: 'مستحقون',
     badgeNote: 'عقد الشارات الحالي لا يعرف عدد الإحالات، لذلك تعتمد الشارة على القائمة البيضاء اليدوية: تنشئها الإدارة وتعتمد المستحقين، ويقوم المستخدم بسكها بنفسه عبر معاملة على Sepolia.',
     settingsNote: 'الإعدادات محفوظة على هذا الجهاز وتُستخدم عند الاعتماد من هنا؛ المنح نفسه على السلسلة.',
-    signIn: 'سجّل الدخول باستخدام جوجل أولًا ليظهر رمز الدعوة الخاص بك',
+    signIn: 'أنشئ محفظة أو استردها أولًا ليظهر رمز الدعوة الخاص بك',
   },
   en: {
     title: 'Invite a friend', desc: 'Invite friends to the platform: you earn points and they earn points after admin approval.',
@@ -66,7 +66,7 @@ const STR = {
     badgeCreate: 'Create badge', badgeWhitelist: 'Approve eligible to mint', badgeEligible: 'eligible',
     badgeNote: 'The deployed badges contract cannot count referrals, so badges are ManualWhitelist: admin creates them and approves eligible referrers; the user mints with a Sepolia transaction.',
     settingsNote: 'Settings are saved on this device and used when approving from here; the award itself is on-chain.',
-    signIn: 'Sign in with Google first to see your invite code',
+    signIn: 'Create or recover your wallet first to see your invite code',
   },
 } as const;
 

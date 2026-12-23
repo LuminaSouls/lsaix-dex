@@ -14,6 +14,12 @@ export interface TxRequest {
   title: string;
   rows: [string, string][];
   platformFeeSoul?: string | null;
+  /** Custom fee row (e.g. futures fee in USDT) instead of the SOUL row. */
+  feeLabel?: string;
+  feeText?: string;
+  /** Local testnet action (futures simulation): labeled as such in the
+   *  form and result; never presented as an on-chain transaction. */
+  local?: boolean;
   networkFee: string;
   total?: string;
   to?: string;
@@ -25,21 +31,21 @@ export interface TxRequest {
   closeOnSuccess?: boolean;
 }
 
-interface TxToast { id: number; title: string; state: 'pending' | 'success' | 'failed'; hash?: string; err?: string }
+interface TxToast { id: number; title: string; state: 'pending' | 'success' | 'failed'; hash?: string; err?: string; local?: boolean }
 
 export function useTxConfirm() {
   const app = useApp();
-  const { t, address, deployed, errText, refreshOnchain, toast, go } = app;
+  const { t, address, deployed, errText, refreshOnchain, toast, go, setTxOwnerOverride } = app;
   const [req, setReq] = useState<TxRequest | null>(null);
   const [toasts, setToasts] = useState<TxToast[]>([]);
   const toastId = useRef(0);
 
   const confirm = (r: TxRequest) => {
-    // Live transactions need the Google-created wallet. A guest must be
-    // sent to sign-in instead of seeing a confirmation form they cannot
-    // execute (liquidity, daily check-in, faucet, ...).
+    // Live transactions need the local wallet open. A guest must be
+    // sent to create/recover a wallet instead of seeing a confirmation
+    // form they cannot execute (liquidity, daily check-in, faucet...).
     if (deployed && !address) {
-      toast(t('googleSignInSettings'), 'info');
+      toast(t('walletOpenSettings'), 'info');
       go('settings');
       return;
     }
@@ -56,8 +62,13 @@ export function useTxConfirm() {
     // MetaMask-style: the form closes immediately on approval and a
     // small floating toast spins while the tx runs, then shows ✓/✕.
     setReq(null);
+    // The action belongs to the wallet that confirmed it: stamp any
+    // addTx it makes with that wallet even if the user switches
+    // wallets while the transaction is in flight.
+    const owner = address;
+    setTxOwnerOverride(owner);
     const id = ++toastId.current;
-    setToasts((ts) => [...ts, { id, title: r.title, state: 'pending' }]);
+    setToasts((ts) => [...ts, { id, title: r.title, state: 'pending', local: r.local }]);
     try {
       const h = await r.action();
       if (typeof h === 'string' && h.startsWith('0x')) {
@@ -71,6 +82,8 @@ export function useTxConfirm() {
     } catch (e) {
       patch(id, { state: 'failed', err: errText(e) });
       setTimeout(() => dismiss(id), 10000);
+    } finally {
+      setTxOwnerOverride(null);
     }
   };
 
@@ -81,7 +94,7 @@ export function useTxConfirm() {
         <div className="tx-head">
           <div className="tx-crown" aria-hidden>♛</div>
           <h2>{req.title}</h2>
-          <p className="xs muted">Sepolia Testnet · {deployed ? 'Ethereum Sepolia' : t('demoBadge')}</p>
+          <p className="xs muted">{req.local ? t('futuresLocalBadge') : `Sepolia Testnet · ${deployed ? 'Ethereum Sepolia' : t('demoBadge')}`}</p>
         </div>
         <div className="tx-group">
           <div className="kv"><span className="k">{t('txFrom')}</span>
@@ -93,8 +106,8 @@ export function useTxConfirm() {
           ))}
         </div>
         <div className="tx-fees">
-          <div className="kv"><span className="k">{t('platformFeeSoul')}</span>
-            <span className="v num" style={{ color: 'var(--gold)' }}>{req.platformFeeSoul ?? '0 SOUL'}</span></div>
+          <div className="kv"><span className="k">{req.feeLabel ?? t('platformFeeSoul')}</span>
+            <span className="v num" style={{ color: 'var(--gold)' }}>{req.feeText ?? req.platformFeeSoul ?? '0 SOUL'}</span></div>
           <div className="kv"><span className="k">{t('faucetEstFee')}</span>
             <span className="v num">{req.networkFee}</span></div>
           {req.total && (
@@ -120,7 +133,7 @@ export function useTxConfirm() {
             <span className="tx-body">
               <span className="tx-title">{x.title}</span>
               <span className="tx-sub" style={{ display: 'block' }}>
-                {x.state === 'pending' ? t('txPending') : x.state === 'success' ? (deployed ? t('txSuccess') : t('demoBadge')) : (x.err ?? t('txFailed'))}
+                {x.state === 'pending' ? (x.local ? t('futuresLocalBadge') : t('txPending')) : x.state === 'success' ? (x.local ? t('futuresLocalBadge') : deployed ? t('txSuccess') : t('demoBadge')) : (x.err ?? t('txFailed'))}
               </span>
               {x.hash && (
                 <a target="_blank" rel="noopener noreferrer" href={`https://sepolia.etherscan.io/tx/${x.hash}`}>{t('viewTx')} ↗</a>

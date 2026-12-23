@@ -31,7 +31,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   onSelect: (key: string) => void;
 }) {
   const app = useApp();
-  const { t, lang, route, section, go, address, isOwner, isAdminEmail, deployed, googleProfile, userProfile } = app;
+  const { t, lang, route, section, go, address, isOwner, deployed, userProfile } = app;
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -54,14 +54,15 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     go(r, sec);
   };
   const info = (key: string, sec: InfoSection) => nav(key, 'info', sec);
-  const showAdmin = isOwner || isAdminEmail || !deployed;
-  const canSignOut = !!googleProfile || !!address;
+  const showAdmin = isOwner || !deployed;
+  const canSignOut = !!address;
 
   const main: DrawerItem[] = [
     { key: 'home', icon: 'home', label: t('navHome'), route: 'home', action: () => nav('home', 'home') },
     { key: 'trade', icon: 'swap', label: t('navTrade'), route: 'trade', action: () => nav('trade', 'trade') },
     { key: 'pools', icon: 'pools', label: t('navPools'), route: 'pools', action: () => nav('pools', 'pools') },
     { key: 'stake', icon: 'stake', label: t('navStake'), route: 'stake', action: () => nav('stake', 'stake') },
+    { key: 'futures', icon: 'futures', label: t('navFutures'), route: 'futures', action: () => nav('futures', 'futures') },
     { key: 'launch', icon: 'launch', label: t('navLaunch'), route: 'launch', action: () => nav('launch', 'launch') },
     { key: 'rewards', icon: 'rewards', label: t('navRewards'), route: 'rewards', action: () => nav('rewards', 'rewards') },
     { key: 'referral', icon: 'referral', label: t('inviteFriend'), route: 'referral', action: () => nav('referral', 'referral') },
@@ -92,8 +93,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
       disabled: !canSignOut,
       action: () => {
         onClose();
-        if (googleProfile) app.googleSignOut();
-        if (address) app.disconnect();
+        if (address) app.disconnect(); // lock wallet for this session
       },
     },
   ];
@@ -108,7 +108,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   };
 
   // Resolve a saved badge-image path (possibly a dead legacy URL) to the
-  // bundled high-quality artwork; fall back to the Google picture, then ✦.
+  // bundled high-quality artwork; fall back to ✦.
   const savedAvatar = userProfile.avatarImage || '';
   const badgeKey = savedAvatar.match(/^badge:([a-z0-9-]+)$/i)?.[1]
     || savedAvatar.match(/badge-images\/([a-z0-9-]+)\.webp/i)?.[1]
@@ -116,15 +116,14 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   const badgeAvatar = useBadgeArt(badgeKey);
   const avatarCandidates = [...new Set([
     badgeKey ? badgeAvatar : savedAvatar,
-    googleProfile?.picture || '',
   ].filter(Boolean))];
   const [avatarIdx, setAvatarIdx] = useState(0);
-  useEffect(() => { setAvatarIdx(0); }, [userProfile.avatarImage, googleProfile?.picture]);
+  useEffect(() => { setAvatarIdx(0); }, [userProfile.avatarImage]);
   const avatarSrc = avatarCandidates[avatarIdx];
 
-  const profileName = userProfile.displayName || googleProfile?.name || (address ? shortAddr(address) : t('guestProfile'));
-  const profileSub = googleProfile?.email
-    || (address ? `${t('walletConnected')} · ${shortAddr(address)}` : t('guestProfile'));
+  const profileName = userProfile.displayName || (address ? shortAddr(address) : t('guestProfile'));
+  const profileSub = address
+    ? `${t('walletConnected')} · ${shortAddr(address)}` : t('guestProfile');
 
   return (
     <>

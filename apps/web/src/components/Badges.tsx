@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatUnits, parseUnits, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from './TxConfirm';
-import { DemoBadge, Empty, GoogleG, Progress, TestnetBadge } from './ui';
+import { DemoBadge, Empty, Progress, TestnetBadge } from './ui';
 import { badgesDeployed } from '../config';
 import { fmtDate } from '../lib/format';
 import { boundedInt, isAddressLike, sanitizeText } from '../lib/security';
@@ -222,7 +222,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
                   <span className="v">{windowText(t, b, lang)}</span></div>
                 <p className="xs muted">⬟ {t('badgeSoulbound')}</p>
                 {!b.owned && (deployed && !address ? (
-                  <button className="btn primary block" onClick={() => void connect()}><GoogleG /> {t('googleSignIn')}</button>
+                  <button className="btn primary block" onClick={() => void connect()}>{t('connectWallet')}</button>
                 ) : (
                   <button className="btn primary block" disabled={!claimable || busyId === b.id}
                     onClick={() => setConfirmBadge(b)}>

@@ -23,7 +23,7 @@ export const MARKET_RISK_NOTICE: Record<Lang, string> = {
 };
 
 /**
- * Terms / Privacy links for the sign-in card and the footer.
+ * Terms / Privacy links for the wallet start card and the footer.
  * Original look: both links side by side on one row, each in exactly
  * half the row, so long translations (German, French, Russian, Hindi…)
  * wrap inside their own half in all 12 languages instead of colliding

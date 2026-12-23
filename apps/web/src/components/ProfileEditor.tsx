@@ -12,7 +12,7 @@ import { BADGE_ART_DATA } from '../assets/badgeArtData';
  *  badges this wallet already owns. Saved locally, tied to the account. */
 export function ProfileEditor() {
   const app = useApp();
-  const { lang, address, deployed, demo, googleProfile, userProfile, saveUserProfile, toast } = app;
+  const { lang, address, deployed, demo, userProfile, saveUserProfile, toast } = app;
   const ar = lang === 'ar';
   const L = {
     title: ar ? 'تعديل الملف الشخصي' : 'Edit profile',
@@ -24,12 +24,12 @@ export function ProfileEditor() {
       : 'Pick a picture only from badges you have minted and own, or upload your own. Locked/unminted badges are not allowed. Saved locally on your device, tied to your account.',
     none: ar ? 'لا توجد لديك شارات بعد. قم بسك شارة من قسم الشارات وستظهر هنا.' : 'No badges yet. Mint one from the Badges section and it will appear here.',
     loading: ar ? 'جارٍ تحميل شاراتك…' : 'Loading your badges…',
-    googlePic: ar ? 'صورة جوجل' : 'Google picture',
+    defaultPic: ar ? 'الصورة الافتراضية' : 'Default picture',
     upload: ar ? 'حمّل صورة من جهازك' : 'Upload your own picture',
     uploadErr: ar ? 'هذه الصورة غير صالحة. يرجى اختيار صورة أخرى.' : 'That image is not valid, try another one.',
     save: ar ? 'حفظ الملف الشخصي' : 'Save profile',
     saved: ar ? 'تم حفظ الملف الشخصي ✅' : 'Profile saved ✅',
-    signIn: ar ? 'سجّل الدخول باستخدام جوجل أولًا لتعديل ملفك الشخصي.' : 'Sign in with Google first to edit your profile.',
+    signIn: ar ? 'أنشئ محفظة أو استردها أولًا لتعديل ملفك الشخصي.' : 'Create or recover your wallet first to edit your profile.',
   };
   const [name, setName] = useState(userProfile.displayName);
   const [badgeId, setBadgeId] = useState<number | null>(userProfile.avatarBadgeId);
@@ -64,7 +64,7 @@ export function ProfileEditor() {
   }, [deployed, address, demo]);
   useEffect(() => { void load(); }, [load]);
 
-  if (!googleProfile && !address) {
+  if (!address) {
     return (
       <div className="card">
         <h2>✦ {L.title}</h2>
@@ -72,9 +72,8 @@ export function ProfileEditor() {
       </div>
     );
   }
-  const preview = (image.startsWith('badge:') ? BADGE_ART_DATA[image.slice(6)] : image)
-    || googleProfile?.picture || '';
-  const previewName = sanitizeText(name, 40) || googleProfile?.name
+  const preview = (image.startsWith('badge:') ? BADGE_ART_DATA[image.slice(6)] : image) || '';
+  const previewName = sanitizeText(name, 40)
     || (address ? shortAddr(address) : '');
   const onUpload = (file: File | undefined) => {
     if (!file || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) { if (file) toast(L.uploadErr, 'err'); return; }
@@ -117,12 +116,12 @@ export function ProfileEditor() {
         )}
         <span className="grow" style={{ minWidth: 0 }}>
           <b style={{ fontSize: 18 }}>{previewName}</b>
-          {!!googleProfile?.email && <span className="small muted" style={{ display: 'block' }}>{googleProfile.email}</span>}
+          {!!address && <span className="small muted mono" dir="ltr" style={{ display: 'block' }}>{shortAddr(address)}</span>}
         </span>
       </div>
       <label className="small muted" htmlFor="profile-name">{L.name}</label>
       <input id="profile-name" className="input" value={name} maxLength={40}
-        placeholder={googleProfile?.name || L.namePh}
+        placeholder={L.namePh}
         onChange={(e) => setName(e.target.value)} style={{ margin: '6px 0 14px' }} />
       <div className="small muted" style={{ marginBottom: 8 }}>{L.avatar}</div>
       {owned === null ? (
@@ -139,11 +138,8 @@ export function ProfileEditor() {
               flexDirection: 'column', gap: 6, padding: 8, height: 'auto',
               border: badgeId === null ? '2px solid var(--gold)' : undefined,
             }}>
-            {googleProfile?.picture
-              ? <img src={googleProfile.picture} alt="" width={56} height={56} referrerPolicy="no-referrer"
-                style={{ borderRadius: '50%', objectFit: 'cover' }} />
-              : <span aria-hidden style={{ fontSize: 28 }}>✦</span>}
-            <span className="small">{L.googlePic}</span>
+            <span aria-hidden style={{ fontSize: 28 }}>✦</span>
+            <span className="small">{L.defaultPic}</span>
           </button>
           {owned.map((b) => {
             const artKey = badgeArtKey(b);

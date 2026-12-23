@@ -3,7 +3,8 @@ import { LOGO_IMAGE, OFFICIAL_LINKS } from './config';
 
 import type { MsgKey } from './i18n';
 import { AppProvider, useApp, type Route } from './state/AppContext';
-import { DemoBadge, GoogleG, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './components/ui';
+import { DemoBadge, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './components/ui';
+import { WalletStartCard } from './components/WalletStart';
 import { shortAddr } from './lib/format';
 import { HomePage, TradePage } from './pages/HomeTrade';
 // Code splitting: only Home/Swap ship in the initial bundle. Every other
@@ -15,6 +16,7 @@ const loadMisc = () => import('./pages/Misc');
 const loadInfo = () => import('./pages/Info');
 const loadNft = () => import('./pages/NftMint');
 const loadReferral = () => import('./pages/Referral');
+const loadFutures = () => import('./pages/Futures');
 const PoolsPage = lazy(() => loadPoolsStake().then((m) => ({ default: m.PoolsPage })));
 const StakePage = lazy(() => loadPoolsStake().then((m) => ({ default: m.StakePage })));
 const LaunchPage = lazy(() => loadLaunchRewards().then((m) => ({ default: m.LaunchPage })));
@@ -28,11 +30,12 @@ const WarnedBanner = lazy(() => loadMisc().then((m) => ({ default: m.WarnedBanne
 const InfoPage = lazy(() => loadInfo().then((m) => ({ default: m.InfoPage })));
 const NftMintPage = lazy(() => loadNft().then((m) => ({ default: m.NftMintPage })));
 const ReferralPage = lazy(() => loadReferral().then((m) => ({ default: m.ReferralPage })));
+const FuturesPage = lazy(() => loadFutures().then((m) => ({ default: m.FuturesPage })));
 const PREFETCH: Partial<Record<Route, () => Promise<unknown>>> = {
   pools: loadPoolsStake, stake: loadPoolsStake, launch: loadLaunchRewards,
   rewards: loadLaunchRewards, wallet: loadMisc, about: loadMisc,
   admin: loadMisc, settings: loadMisc, info: loadInfo, nft: loadNft,
-  referral: loadReferral,
+  referral: loadReferral, futures: loadFutures,
 };
 const prefetch = (r: Route) => { void PREFETCH[r]?.(); };
 import { OfficialFooterLinks } from './components/OfficialLinks';
@@ -44,6 +47,7 @@ const NAV: { route: Route; key: MsgKey; icon: NavIconName; tab?: boolean; primar
   { route: 'trade', key: 'swap', icon: 'swap', tab: true, primary: true },
   { route: 'pools', key: 'navPools', icon: 'pools', tab: true, primary: true },
   { route: 'stake', key: 'navStake', icon: 'stake', tab: true, primary: true },
+  { route: 'futures', key: 'navFutures', icon: 'futures', tab: true, primary: true },
   { route: 'launch', key: 'navLaunch', icon: 'launch', tab: true, primary: true },
   { route: 'rewards', key: 'navRewards', icon: 'rewards', tab: true, primary: true },
   { route: 'wallet', key: 'navWallet', icon: 'wallet' },
@@ -53,7 +57,8 @@ const NAV: { route: Route; key: MsgKey; icon: NavIconName; tab?: boolean; primar
 ];
 
 function Shell() {
-  const { t, route, section, go, address, chainId, googleProfile, isOwner, isAdminEmail, deployed, modRecord, demo, onchainBalances } = useApp();
+  const { t, route, section, go, address, isOwner, deployed, modRecord, walletStatus } = useApp();
+  const [gateDismissed, setGateDismissed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [lastDrawerKey, setLastDrawerKey] = useState<string | null>(null);
   // Drawer deep-link: scroll to the targeted section after the page renders.
@@ -65,7 +70,16 @@ function Shell() {
     }, 80);
     return () => clearTimeout(id);
   }, [route, section]);
-  const showAdmin = isOwner || isAdminEmail || !deployed;
+  const showAdmin = isOwner || !deployed;
+  // Wallet isolation: every page remounts when the open wallet
+  // changes, so no page-local state (futures positions/history,
+  // faucet countdown, points, forms, confirm dialogs, badge lists)
+  // can carry over from the previous wallet.
+  const walletKey = address?.toLowerCase() ?? 'guest';
+  // Start screen: no saved wallet on this device -> create/recover
+  // first (exploring as guest stays possible). A saved wallet opens
+  // automatically on load, so it never sees this gate.
+  const showGate = !gateDismissed && (walletStatus === 'none' || walletStatus === 'error');
   const banned = modRecord?.status === 2;
   const nav = NAV.filter((n) => n.route !== 'admin' || showAdmin);
   return (
@@ -95,30 +109,31 @@ function Shell() {
               </button>
             ) : (
               <button className="btn primary sm" onClick={() => go('settings')}>
-                <GoogleG /> {t('googleSignIn')}
+                {t('connectWallet')}
               </button>
             )}
             <HamburgerButton onClick={() => setDrawerOpen(true)} />
           </div>
         </div>
       </header>
-      <Suspense fallback={null}><WarnedBanner /></Suspense>
+      <Suspense fallback={null}><WarnedBanner key={walletKey} /></Suspense>
       <main className="main">
         <Suspense fallback={<div className="page-loading" aria-busy="true" />}>
-        {banned && route !== 'about' && route !== 'info' && route !== 'nft' ? <BannedPage /> : <>
-        {route === 'home' && <HomePage />}
-        {route === 'trade' && <TradePage />}
-        {route === 'pools' && <PoolsPage />}
-        {route === 'stake' && <StakePage />}
-        {route === 'launch' && <LaunchPage />}
-        {route === 'rewards' && <RewardsPage />}
-        {route === 'wallet' && <WalletPage />}
-        {route === 'about' && <AboutPage />}
-        {route === 'admin' && <AdminPage />}
-        {route === 'settings' && <SettingsPage />}
-        {route === 'info' && <InfoPage />}
-        {route === 'nft' && <NftMintPage />}
-        {route === 'referral' && <ReferralPage />}
+        {banned && route !== 'about' && route !== 'info' && route !== 'nft' ? <BannedPage key={walletKey} /> : <>
+        {route === 'home' && <HomePage key={walletKey} />}
+        {route === 'trade' && <TradePage key={walletKey} />}
+        {route === 'pools' && <PoolsPage key={walletKey} />}
+        {route === 'stake' && <StakePage key={walletKey} />}
+        {route === 'futures' && <FuturesPage key={walletKey} />}
+        {route === 'launch' && <LaunchPage key={walletKey} />}
+        {route === 'rewards' && <RewardsPage key={walletKey} />}
+        {route === 'wallet' && <WalletPage key={walletKey} />}
+        {route === 'about' && <AboutPage key={walletKey} />}
+        {route === 'admin' && <AdminPage key={walletKey} />}
+        {route === 'settings' && <SettingsPage key={walletKey} />}
+        {route === 'info' && <InfoPage key={walletKey} />}
+        {route === 'nft' && <NftMintPage key={walletKey} />}
+        {route === 'referral' && <ReferralPage key={walletKey} />}
         </>}
         </Suspense>
       </main>
@@ -142,7 +157,12 @@ function Shell() {
           </a>
         ))}
       </nav>
-      <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)}
+      {showGate && (
+        <div className="wallet-gate" role="dialog" aria-modal="true" aria-label={t('loginTitle')}>
+          <WalletStartCard gate onDone={() => setGateDismissed(true)} />
+        </div>
+      )}
+      <Drawer key={walletKey} open={drawerOpen} onClose={() => setDrawerOpen(false)}
         lastKey={lastDrawerKey} onSelect={setLastDrawerKey} />
       <Toasts />
     </div>
