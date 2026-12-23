@@ -10,7 +10,7 @@
  * clearing site data loses the wallet. It must never hold mainnet funds;
  * mainnet trading stays hard-locked in the app and contracts.
  */
-import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
+import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 
 const DB_NAME = 'lsaix-autowallet';
 const STORE = 'keys';
@@ -78,18 +78,38 @@ export async function saveAutoWalletPk(sub: string, pk: string): Promise<void> {
   localStorage.setItem(storageKey(sub), JSON.stringify({ iv: b64(iv), ct: b64(ct) }));
 }
 
-export async function createAutoWallet(sub: string): Promise<AutoWallet> {
-  const pk = generatePrivateKey();
-  const account = privateKeyToAccount(pk);
-  await saveAutoWalletPk(sub, pk);
-  return { account, privateKey: pk };
+/* ---- Synced marker + divergent-wallet preservation ----
+ * The marker is written ONLY after the Drive vault sync confirms this
+ * exact address is the account's canonical wallet (see walletVault.ts).
+ * A restored session may open the local wallet only when the marker
+ * matches it; an unmarked local wallet is never opened on its own, so a
+ * Drive failure can no longer fork the account into a second address.
+ * The marker holds no secret (address + time only). */
+const syncedKey = (sub: string) => `lsaix.autowallet.${sub}.synced.v1`;
+export interface SyncedMarker { address: string; syncedAt: number; }
+export function readSyncedMarker(sub: string): SyncedMarker | null {
+  try {
+    const raw = localStorage.getItem(syncedKey(sub));
+    if (!raw) return null;
+    const m = JSON.parse(raw) as SyncedMarker;
+    return /^0x[0-9a-fA-F]{40}$/.test(m.address ?? '') && Number.isFinite(m.syncedAt) ? m : null;
+  } catch { return null; }
+}
+export function markAutoWalletSynced(sub: string, address: string): void {
+  localStorage.setItem(syncedKey(sub), JSON.stringify({ address, syncedAt: Date.now() }));
 }
 
-/** Open (or create) the automatic wallet bound to a Google account. */
-export async function openAutoWallet(sub: string): Promise<PrivateKeyAccount> {
-  const existing = await readAutoWallet(sub);
-  if (existing) return existing.account;
-  return (await createAutoWallet(sub)).account;
+/** Preserve a divergent local wallet before the canonical vault wallet
+ *  replaces it, encrypted under the same non-extractable device key.
+ *  Never overwrites an earlier preserved wallet for the same address. */
+export async function preserveAutoWalletBackup(sub: string, wallet: AutoWallet): Promise<void> {
+  const key = `lsaix.autowallet.${sub}.backup.${wallet.account.address.toLowerCase()}`;
+  if (localStorage.getItem(key)) return;
+  const device = await deviceKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: iv as BufferSource }, device, new TextEncoder().encode(wallet.privateKey));
+  localStorage.setItem(key, JSON.stringify({ iv: b64(iv), ct: b64(ct) }));
 }
 
 /**

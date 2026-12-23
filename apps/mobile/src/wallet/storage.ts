@@ -205,12 +205,13 @@ export async function deleteWallet(): Promise<void> {
 }
 
 /* ---------------- Google-provisioned wallet (no الرمز السري) ----------------
- * Sign-in is Google-only. The first time a Google account signs in on this
- * device a fresh mnemonic wallet is created automatically, encrypted under
- * a random device key, and stored in SecureStore keyed by a hash of the
- * Google `sub` id. Signing in again with the same account reopens the same
- * wallet; a different account gets its own. Sign-out only drops the session
- * from memory — the encrypted wallet stays for the next sign-in. */
+ * Sign-in is Google-only. The canonical wallet is decided by the Drive
+ * vault sync (auth/walletVault.ts) and only then stored here, encrypted
+ * under a random device key in SecureStore keyed by a hash of the Google
+ * `sub` id, together with its synced marker. Nothing in this module
+ * creates a wallet on its own: a local wallet without a matching synced
+ * marker is never opened. Sign-out only drops the session from memory —
+ * the encrypted wallet stays for the next sign-in. */
 const googleKeys = (sub: string) => {
   const h = Array.from(sha256(new TextEncoder().encode(sub)))
     .map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
@@ -218,6 +219,9 @@ const googleKeys = (sub: string) => {
     blob: `lsaix.wallet.google.${h}.blob.v2`,
     meta: `lsaix.wallet.google.${h}.meta.v2`,
     key: `lsaix.wallet.google.${h}.key.v2`,
+    synced: `lsaix.wallet.google.${h}.synced.v1`,
+    backups: `lsaix.wallet.google.${h}.backups.v1`,
+    backup: (address: string) => `lsaix.wallet.google.${h}.backup.${address.toLowerCase()}.v1`,
   };
 };
 export interface ProvisionedWallet {
@@ -231,47 +235,118 @@ export async function readGoogleWallet(sub: string): Promise<ProvisionedWallet |
     SecureStore.getItemAsync(keys.meta),
     SecureStore.getItemAsync(keys.key),
   ]);
-  if (blobRaw && metaRaw && keyRaw) {
-    const meta = JSON.parse(metaRaw) as WalletMeta;
-    const { kind, secret } = parseSecretPayload(
-      decryptWithRawKey(JSON.parse(blobRaw) as RawKeyBlob, b64ToBytes(keyRaw)));
-    const account = accountFromSecret(kind, secret);
-    if (!isAddress(meta.address)
-      || account.address.toLowerCase() !== meta.address.toLowerCase()) {
-      throw new Error('INVALID_BLOB');
-    }
-    return { meta, account, secret, created: false };
+  if (!blobRaw && !metaRaw && !keyRaw) return null;
+  // A partial/corrupt local wallet must surface as an error, never be
+  // silently treated as "no wallet" and overwritten with a new address.
+  if (!blobRaw || !metaRaw || !keyRaw) throw new Error('INVALID_BLOB');
+  const meta = JSON.parse(metaRaw) as WalletMeta;
+  const { kind, secret } = parseSecretPayload(
+    decryptWithRawKey(JSON.parse(blobRaw) as RawKeyBlob, b64ToBytes(keyRaw)));
+  const account = accountFromSecret(kind, secret);
+  if (!isAddress(meta.address) || meta.kind !== kind
+    || account.address.toLowerCase() !== meta.address.toLowerCase()) {
+    throw new Error('INVALID_BLOB');
   }
-  return null;
+  return { meta, account, secret, created: false };
+}
+
+/* ---- Synced marker + divergent-wallet preservation ----
+ * The marker is written ONLY after the Drive vault sync confirms this
+ * exact address is the account's canonical wallet (see
+ * auth/walletVault.ts). A restored session may open the local wallet
+ * only when the marker matches it; an unmarked local wallet is never
+ * opened on its own, so a Drive failure can no longer fork the account
+ * into a second address. The marker holds no secret. */
+export interface SyncedMarker { address: string; syncedAt: number; }
+export async function readSyncedMarker(sub: string): Promise<SyncedMarker | null> {
+  try {
+    const raw = await SecureStore.getItemAsync(googleKeys(sub).synced);
+    if (!raw) return null;
+    const m = JSON.parse(raw) as SyncedMarker;
+    return isAddress(m.address) && Number.isFinite(m.syncedAt) ? m : null;
+  } catch { return null; }
+}
+export async function markGoogleWalletSynced(sub: string, address: string): Promise<void> {
+  await setSecure(googleKeys(sub).synced, JSON.stringify({ address, syncedAt: Date.now() }));
+}
+
+/** Preserve a divergent local wallet before the canonical vault wallet
+ *  replaces it, encrypted under a fresh random device key in
+ *  SecureStore. Never overwrites an earlier preserved wallet. */
+async function preserveGoogleWalletBackup(
+  sub: string, existing: ProvisionedWallet,
+): Promise<void> {
+  const keys = googleKeys(sub);
+  const address = existing.account.address.toLowerCase();
+  if (await SecureStore.getItemAsync(keys.backup(address))) return;
+  const deviceKey = await getRandomBytesAsync(32);
+  const blob = await encryptWithRawKey(
+    JSON.stringify({ kind: existing.meta.kind, secret: existing.secret }), deviceKey);
+  await setSecure(keys.backup(address), JSON.stringify({
+    key: bytesToB64(deviceKey), blob, meta: existing.meta,
+  }));
+  let index: string[] = [];
+  try {
+    const raw = await SecureStore.getItemAsync(keys.backups);
+    const parsed = raw ? JSON.parse(raw) as unknown : [];
+    if (Array.isArray(parsed)) index = parsed.filter((a): a is string => isAddress(a as string));
+  } catch { index = []; }
+  if (!index.includes(address)) {
+    await setSecure(keys.backups, JSON.stringify([...index, address]));
+  }
 }
 
 /** Store a secret (e.g. adopted from the unified Drive vault) as this
  *  account's local wallet, replacing any divergent local-only wallet. */
 export async function saveGoogleWalletSecret(
   sub: string, kind: SecretKind, secret: string,
+  opts?: { synced?: boolean; createdAt?: number },
 ): Promise<ProvisionedWallet> {
   if (!sub) throw new Error('GOOGLE_NO_SUB');
   const keys = googleKeys(sub);
   const account = accountFromSecret(kind, secret);
+  // Preserve a divergent existing wallet instead of destroying it when
+  // the canonical vault wallet replaces it. An unreadable existing
+  // wallet cannot be preserved; the vault sync has already confirmed
+  // the canonical secret in Drive before calling this.
+  const existing = await readGoogleWallet(sub).catch(() => null);
+  if (existing
+    && existing.account.address.toLowerCase() !== account.address.toLowerCase()) {
+    await preserveGoogleWalletBackup(sub, existing);
+  }
   const deviceKey = await getRandomBytesAsync(32);
   const blob = await encryptWithRawKey(JSON.stringify({ kind, secret }), deviceKey);
-  const meta: WalletMeta = { address: account.address, kind, createdAt: Date.now() };
-  await Promise.all([
-    setSecure(keys.key, bytesToB64(deviceKey)),
-    setSecure(keys.blob, JSON.stringify(blob)),
-    setSecure(keys.meta, JSON.stringify(meta)),
-  ]);
+  const meta: WalletMeta = {
+    address: account.address, kind,
+    createdAt: opts?.createdAt && Number.isFinite(opts.createdAt) ? opts.createdAt : Date.now(),
+  };
+  await setSecure(keys.key, bytesToB64(deviceKey));
+  await setSecure(keys.blob, JSON.stringify(blob));
+  await setSecure(keys.meta, JSON.stringify(meta));
+  // The marker may only claim sync for the wallet just confirmed by
+  // Drive; saving anything else clears a stale marker for another
+  // address so a restored session cannot open it unsynced.
+  if (opts?.synced) await markGoogleWalletSynced(sub, account.address);
+  else {
+    const marker = await readSyncedMarker(sub);
+    if (marker && marker.address.toLowerCase() !== account.address.toLowerCase()) {
+      await SecureStore.deleteItemAsync(keys.synced);
+    }
+  }
   return { meta, account, secret, created: false };
 }
 
-export async function provisionGoogleWallet(sub: string): Promise<ProvisionedWallet> {
-  const existing = await readGoogleWallet(sub);
-  if (existing) return existing;
-  const created = await saveGoogleWalletSecret(sub, 'mnemonic', newMnemonic());
-  return { ...created, created: true };
-}
 export async function deleteGoogleWallet(sub: string): Promise<void> {
   const keys = googleKeys(sub);
+  let index: string[] = [];
+  try {
+    const raw = await SecureStore.getItemAsync(keys.backups);
+    const parsed = raw ? JSON.parse(raw) as unknown : [];
+    if (Array.isArray(parsed)) index = parsed.filter((a): a is string => isAddress(a as string));
+  } catch { index = []; }
+  for (const address of index) await SecureStore.deleteItemAsync(keys.backup(address));
+  await SecureStore.deleteItemAsync(keys.backups);
+  await SecureStore.deleteItemAsync(keys.synced);
   await SecureStore.deleteItemAsync(keys.blob);
   await SecureStore.deleteItemAsync(keys.meta);
   await SecureStore.deleteItemAsync(keys.key);

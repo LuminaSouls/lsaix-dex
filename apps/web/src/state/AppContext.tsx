@@ -16,8 +16,8 @@ import {
   type ModRecord, type EscrowCase,
 } from '../lib/onchain';
 import { setAutoAccount, personalSignAuto } from '../lib/wallet';
-import { openAutoWallet, exportAutoWalletPrivateKey } from '../lib/autowallet';
-import { openUnifiedWallet } from '../lib/walletVault';
+import { exportAutoWalletPrivateKey } from '../lib/autowallet';
+import { openUnifiedWallet, openSyncedWallet } from '../lib/walletVault';
 import {
   googleConfigured, loadGoogleProfile, loadWalletLinks, saveWalletLinks,
   linkMessage, unlinkMessage, googleSignOut as gisSignOut, ensureDriveAccess, getDriveToken, resetDriveAttempt,
@@ -184,6 +184,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (has('InsufficientLiquidity', 'LIQUIDITY_TOO_LOW')) return t('liquidityTooLow');
     if (has('InsufficientOutputAmount', 'SLIPPAGE', 'Expired', 'ExcessiveInputAmount')) return t('swapBalanceChanged');
     if (has('NO_ROUTE', 'PairNotFound', 'SoulFeePairMissing')) return t('noRoute');
+    if (has('WALLET_SYNC_SIGNIN_REQUIRED', 'GOOGLE_DRIVE_SCOPE_DENIED', 'GOOGLE_CANCELLED')) return t('googleSignInSettings');
+    if (has('WALLET_SYNC_FAILED', 'DRIVE_', 'INVALID_VAULT')) return t('networkError');
     if (has('NO_WALLET', 'NO_ACCOUNT', 'WALLET_LOCKED')) return t('noWallet');
     if (has('OWNER_ONLY', 'OwnableUnauthorizedAccount', 'ADMIN_ONLY')) return t('ownerOnly');
     if (has('BANNED', 'Banned')) return t('bannedTitle');
@@ -224,37 +226,77 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // no Connect Wallet. `connect` (kept for page call-sites) just ensures
   // the automatic wallet is open, prompting Google sign-in via Settings.
   const [googleProfile, setGoogleProfileState] = useState<GoogleProfile | null>(() => loadGoogleProfile());
+  // Which account's synced wallet is currently open, the profile object
+  // that arrived via a fresh sign-in, and a generation guard so a stale
+  // async sync can never reopen a wallet after sign-out/account switch.
+  const openWalletRef = useRef<{ sub: string; address: Address } | null>(null);
+  const freshProfileRef = useRef<GoogleProfile | null>(null);
+  const walletGenRef = useRef(0);
+  const toastRef = useRef(toast); toastRef.current = toast;
+  const errTextRef = useRef(errText); errTextRef.current = errText;
   const openWalletFor = useCallback(async (prof: GoogleProfile | null, freshSignIn = false) => {
-    if (!prof) { setAutoAccount(null); setAddress(null); setChainId(null); return; }
-    // Unified wallet: same Google account = same wallet web + app, via
-    // the Drive appData vault. Falls back to this browser's wallet only
-    // when Drive consent/token is unavailable (offline/blocked popup).
-    let account;
-    try {
-      const token = getDriveToken() ?? await ensureDriveAccess(!freshSignIn);
-      account = await openUnifiedWallet(prof.sub, token);
-    } catch {
-      account = await openAutoWallet(prof.sub);
+    const gen = ++walletGenRef.current;
+    if (!prof) {
+      openWalletRef.current = null;
+      setAutoAccount(null); setAddress(null); setChainId(null);
+      return;
     }
-    setAutoAccount(account);
-    setAddress(account.address);
-    setChainId(11155111);
+    try {
+      // Unified wallet: same Google account = same wallet web + app.
+      // Fresh sign-in always re-syncs against the Drive vault, even for
+      // the same account. A restored session opens only the previously
+      // synced local wallet. There is NO unsynced local fallback: on
+      // Drive failure nothing is opened/created and the error is shown
+      // so the user can retry (connect / sign in again).
+      const account = freshSignIn
+        ? await openUnifiedWallet(prof.sub, getDriveToken() ?? await ensureDriveAccess(false))
+        : await openSyncedWallet(prof.sub);
+      if (gen !== walletGenRef.current) return;
+      openWalletRef.current = { sub: prof.sub, address: account.address };
+      setAutoAccount(account);
+      setAddress(account.address);
+      setChainId(11155111);
+    } catch (e) {
+      // Keep an already-open synced wallet for this same account (a
+      // failed re-sync must not kick the user out of a synced wallet);
+      // otherwise clear everything so no divergent wallet stays open.
+      if (gen === walletGenRef.current && openWalletRef.current?.sub !== prof.sub) {
+        openWalletRef.current = null;
+        setAutoAccount(null); setAddress(null); setChainId(null);
+      }
+      throw e;
+    }
   }, []);
-  useEffect(() => { void openWalletFor(googleProfile).catch(() => undefined); }, [googleProfile, openWalletFor]);
+  useEffect(() => {
+    // The fresh sign-in path already syncs this exact profile object;
+    // the restored-session path must not race it or reopen unsynced.
+    if (googleProfile && googleProfile === freshProfileRef.current) return;
+    void openWalletFor(googleProfile).catch((e) => {
+      if (googleProfile) toastRef.current(errTextRef.current(e), 'err');
+    });
+  }, [googleProfile, openWalletFor]);
   const setGoogleProfile = useCallback((prof: GoogleProfile | null) => {
-    if (prof) { resetDriveAttempt(); void openWalletFor(prof, true).catch(() => undefined); }
+    if (prof) {
+      freshProfileRef.current = prof;
+      resetDriveAttempt();
+      void openWalletFor(prof, true).catch((e) => toastRef.current(errTextRef.current(e), 'err'));
+    } else freshProfileRef.current = null;
     setGoogleProfileState(prof);
   }, [openWalletFor]);
   const connect = useCallback(async () => {
     if (address) return;
     if (!googleProfile) { toast(t('googleSignInSettings'), 'info'); go('settings'); return; }
     setConnecting(true);
-    try { await openWalletFor(googleProfile); }
+    // User-gesture retry: interactive Drive consent + full vault sync.
+    try { await openWalletFor(googleProfile, true); }
     catch (e) { toast(errText(e), 'err'); }
     finally { setConnecting(false); }
   }, [address, googleProfile, openWalletFor, t, toast, errText, go]);
   const disconnect = useCallback(() => {
-    // Lock the automatic wallet in memory (encrypted copy stays on device).
+    // Lock the automatic wallet in memory (encrypted copy stays on device)
+    // and invalidate any in-flight sync so it cannot reopen afterwards.
+    walletGenRef.current += 1;
+    openWalletRef.current = null;
     setAutoAccount(null); setAddress(null); setChainId(null); setOnchainBalances(null); setOnchainPoints(null); setOnchainPools(null); setOnchainStaking(null);
   }, []);
   const switchChain = useCallback(async () => { /* pinned to Sepolia */ }, []);
@@ -402,7 +444,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUserProfile(saveUserProfile(accountKey, p));
   }, [accountKey]);
   const revealPrivateKey = useCallback(async (): Promise<string> => {
-    if (!googleProfile) throw new Error('NO_WALLET');
+    // Only the open, synced wallet's key may be revealed — never an
+    // unsynced local wallet left over from a failed Drive sync.
+    if (!googleProfile || openWalletRef.current?.sub !== googleProfile.sub) {
+      throw new Error('WALLET_SYNC_SIGNIN_REQUIRED');
+    }
     return exportAutoWalletPrivateKey(googleProfile.sub);
   }, [googleProfile]);
   const value = useMemo<AppCtx>(() => ({
