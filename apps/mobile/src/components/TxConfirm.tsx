@@ -4,6 +4,7 @@ import { useApp } from '../state/AppContext';
 import { GhostButton, GoldButton, Row, Sub, Title, localizeError, s } from './ui';
 import { colors } from '../theme';
 import { waitTx } from '../chain/client';
+import { shortAddr } from '../utils/format';
 
 /**
  * Wallet-style (MetaMask-like) transaction confirmation sheet. Every
@@ -69,11 +70,16 @@ export function useTxConfirm() {
     }
   };
 
-  const row = (label: string, value: string, gold?: boolean) => (
-    <Row key={label}>
-      <Text style={s.label}>{label}</Text>
-      <Text style={[s.value, gold ? { color: colors.gold } : null]}>{value}</Text>
-    </Row>
+  const row = (label: string, value: string, gold?: boolean, last?: boolean) => (
+    <View key={label} style={{
+      flexDirection: app.rtl ? 'row-reverse' : 'row', alignItems: 'baseline',
+      justifyContent: 'space-between', gap: 14, paddingVertical: 8,
+      borderBottomWidth: last ? 0 : 1, borderBottomColor: colors.borderSoft,
+    }}>
+      <Text style={[s.label, { flex: 1 }]}>{label}</Text>
+      <Text style={[s.value, { flexShrink: 1, maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' },
+        gold ? { color: colors.gold } : null]}>{value}</Text>
+    </View>
   );
 
   const element = (<>
@@ -86,12 +92,12 @@ export function useTxConfirm() {
             <Title>{req?.title ?? ''}</Title>
             <Sub>Sepolia Testnet · {app.demoMode ? t.simulated : 'Ethereum Sepolia'}</Sub>
           </View>
-          <View style={{ backgroundColor: colors.surface, borderRadius: 20, padding: 16, gap: 10 }}>
-            {row(t.txFrom, app.address ?? '—')}
-            {req?.to ? row(t.txTo ?? 'To', req.to) : null}
-            {req?.rows.map(([label, value]) => row(label, value))}
+          <View style={{ backgroundColor: colors.surface, borderRadius: 16, paddingVertical: 4, paddingHorizontal: 14 }}>
+            {row(t.txFrom, shortAddr(app.address))}
+            {req?.to ? row(t.txTo ?? 'To', shortAddr(req.to)) : null}
+            {req?.rows.map(([label, value], i) => row(label, value, false, i === req.rows.length - 1))}
           </View>
-          <View style={{ gap: 8 }}>
+          <View style={{ paddingHorizontal: 2 }}>
             {req && row(t.platformFeeSoul, req.platformFeeSoul ?? '0 SOUL', true)}
             {req && row(t.faucetEstFee, req.networkFee)}
             {req?.total && (
@@ -101,8 +107,10 @@ export function useTxConfirm() {
             )}
           </View>
           </ScrollView>
-          <GoldButton label={t.confirm} onPress={() => void execute()} />
-          <GhostButton label={t.reject} onPress={close} />
+          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 10 }}>
+            <View style={{ flex: 1, minWidth: 0 }}><GhostButton label={t.reject} onPress={close} /></View>
+            <View style={{ flex: 1, minWidth: 0 }}><GoldButton label={t.confirm} onPress={() => void execute()} /></View>
+          </View>
         </Pressable>
       </Pressable>
     </Modal>

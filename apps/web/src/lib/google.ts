@@ -95,7 +95,7 @@ export const unlinkMessage = (p: GoogleProfile, a: Address): string =>
 
 /** Render the official GIS button into `el`; resolves via callback. */
 export async function renderGoogleButton(
-  el: HTMLElement, onProfile: (p: GoogleProfile) => void, onError: (e: Error) => void,
+  el: HTMLElement, onProfile: (p: GoogleProfile) => void, onError: (e: Error) => void, locale?: string,
 ): Promise<void> {
   if (!googleConfigured()) throw new Error('GOOGLE_SETUP_NEEDED');
   await loadGis();
@@ -115,7 +115,11 @@ export async function renderGoogleButton(
       } catch (e) { onError(e instanceof Error ? e : new Error('GOOGLE_FAILED')); }
     },
   });
-  window.google!.accounts.id.renderButton(el, { theme: 'filled_black', size: 'large', shape: 'pill' });
+  window.google!.accounts.id.renderButton(el, {
+    theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with',
+    logo_alignment: 'left', width: Math.max(240, Math.min(400, el.clientWidth || 360)),
+    ...(locale ? { locale } : {}),
+  });
 }
 
 export function googleSignOut(): void {

@@ -3,7 +3,7 @@ import { LOGO_IMAGE, OFFICIAL_LINKS } from './config';
 
 import type { MsgKey } from './i18n';
 import { AppProvider, useApp, type Route } from './state/AppContext';
-import { DemoBadge, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './components/ui';
+import { DemoBadge, GoogleG, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './components/ui';
 import { shortAddr } from './lib/format';
 import { HomePage, TradePage } from './pages/HomeTrade';
 // Code splitting: only Home/Swap ship in the initial bundle. Every other
@@ -95,7 +95,7 @@ function Shell() {
               </button>
             ) : (
               <button className="btn primary sm" onClick={() => go('settings')}>
-                G&nbsp;{t('googleSignIn')}
+                <GoogleG /> {t('googleSignIn')}
               </button>
             )}
             <HamburgerButton onClick={() => setDrawerOpen(true)} />

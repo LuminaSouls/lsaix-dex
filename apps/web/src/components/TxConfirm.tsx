@@ -67,13 +67,13 @@ export function useTxConfirm() {
   const element = (<>
     {req ? (
     <div className="modal-back" onClick={close}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={req.title} onClick={(e) => e.stopPropagation()}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ color: 'var(--gold)', fontSize: 26 }}>♛</div>
-          <h2 style={{ margin: '4px 0' }}>{req.title}</h2>
+      <div className="modal tx-modal" role="dialog" aria-modal="true" aria-label={req.title} onClick={(e) => e.stopPropagation()}>
+        <div className="tx-head">
+          <div className="tx-crown" aria-hidden>♛</div>
+          <h2>{req.title}</h2>
           <p className="xs muted">Sepolia Testnet · {deployed ? 'Ethereum Sepolia' : t('demoBadge')}</p>
         </div>
-        <div className="swap-box">
+        <div className="tx-group">
           <div className="kv"><span className="k">{t('txFrom')}</span>
             <span className="v mono" dir="ltr" title={address ?? undefined}>{address ? shortAddr(address) : '—'}</span></div>
           {req.to && <div className="kv"><span className="k">{t('txTo')}</span><span className="v mono" dir="ltr" title={req.to}>{shortAddr(req.to)}</span></div>}
@@ -82,20 +82,21 @@ export function useTxConfirm() {
               <span className="v num">{value}</span></div>
           ))}
         </div>
-        <div style={{ height: 10 }} />
-        <div className="kv"><span className="k">{t('platformFeeSoul')}</span>
-          <span className="v num" style={{ color: 'var(--gold)' }}>{req.platformFeeSoul ?? '0 SOUL'}</span></div>
-        <div className="kv"><span className="k">{t('faucetEstFee')}</span>
-          <span className="v num">{req.networkFee}</span></div>
-        {req.total && (
-          <div className="kv" style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-            <span className="k"><b>{t('txTotal')} ({t('exclNetworkFee')})</b></span>
-            <span className="v num" style={{ color: 'var(--gold)' }}><b>{req.total}</b></span></div>
-        )}
-        <div style={{ height: 12 }} />
-        <button className="btn primary big block" onClick={() => void execute()}>{t('confirm')}</button>
-        <div style={{ height: 8 }} />
-        <button className="btn ghost block" onClick={close}>{t('reject')}</button>
+        <div className="tx-fees">
+          <div className="kv"><span className="k">{t('platformFeeSoul')}</span>
+            <span className="v num" style={{ color: 'var(--gold)' }}>{req.platformFeeSoul ?? '0 SOUL'}</span></div>
+          <div className="kv"><span className="k">{t('faucetEstFee')}</span>
+            <span className="v num">{req.networkFee}</span></div>
+          {req.total && (
+            <div className="kv tx-total">
+              <span className="k"><b>{t('txTotal')} ({t('exclNetworkFee')})</b></span>
+              <span className="v num" style={{ color: 'var(--gold)' }}><b>{req.total}</b></span></div>
+          )}
+        </div>
+        <div className="tx-actions">
+          <button className="btn ghost" onClick={close}>{t('reject')}</button>
+          <button className="btn primary" onClick={() => void execute()}>{t('confirm')}</button>
+        </div>
       </div>
     </div>
     ) : null}
