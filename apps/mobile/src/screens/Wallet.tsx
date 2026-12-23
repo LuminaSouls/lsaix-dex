@@ -6,7 +6,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, SepoliaFaucetButtons, Sub, TestnetBadge, Title, TokenBadge, TokenPicker, localizeError, s } from '../components/ui';
+import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, NavIcon, Row, Screen, SepoliaFaucetButtons, Sub, TestnetBadge, Title, TokenBadge, localizeError, s } from '../components/ui';
 import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, type TokenSymbol } from '../config/tokens';
 import { fmt, parseAmount, shortAddr } from '../utils/format';
 import { FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH } from '../chain/demo';
@@ -20,22 +20,27 @@ export default function Wallet() {
   const tx = useTxConfirm();
   const navigation = useNavigation();
   // Drawer deep-link: { section: 'portfolio'|'history'|'faucet', nonce }
-  const route = useRoute<{ key: string; name: string; params?: { section?: string; nonce?: number } }>();
+  const route = useRoute<{ key: string; name: string; params?: { section?: 'portfolio' | 'history' | 'faucet' | 'send' | 'receive'; nonce?: number } }>();
   const scrollRef = useRef<{ scrollTo: (o: { y: number; animated?: boolean }) => void } | null>(null);
   const offsets = useRef<Record<string, number>>({});
   useEffect(() => {
     const sec = route.params?.section;
     if (!sec) return undefined;
+    if (sec === 'send' || sec === 'receive') setWalletPanel(sec);
     const id = setTimeout(() => {
       const y = offsets.current[sec];
       if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
     }, 350);
     return () => clearTimeout(id);
   }, [route.params?.section, route.params?.nonce]);
+  const ar = app.lang === 'ar';
+  const [walletPanel, setWalletPanel] = useState<'send' | 'receive' | null>(null);
   const [sendSym, setSendSym] = useState<TokenSymbol>('SOUL');
   const [to, setTo] = useState(''); const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const [faucetReadyAt, setFaucetReadyAt] = useState(0);
+  const [faucetCooldownSec, setFaucetCooldownSec] = useState(86400);
+  const faucetAddressRef = useRef<string | null>(null);
   const [faucetList, setFaucetList] = useState<{ symbol: string; amount: string }[]>(FAUCET_AMOUNTS);
   useEffect(() => {
     if (app.demoMode) { setFaucetList(FAUCET_AMOUNTS); return; }
@@ -48,9 +53,19 @@ export default function Wallet() {
   }, [app.demoMode]);
   const locked = app.chainId === 1;
   useEffect(() => {
+    if (faucetAddressRef.current !== app.address) {
+      faucetAddressRef.current = app.address;
+      setFaucetReadyAt(0);
+    }
     if (app.demoMode && app.demo) setFaucetReadyAt(app.demo.lastFaucetAt ? app.demo.lastFaucetAt + FAUCET_COOLDOWN_MS : 0);
     else if (app.address) faucetStatus(app.address).then((st) => {
-      if (st && st.lastClaimSec > 0n) setFaucetReadyAt(Number(st.lastClaimSec + st.cooldownSec) * 1000);
+      if (!st) return;
+      setFaucetCooldownSec(Number(st.cooldownSec));
+      if (st.lastClaimSec > 0n) {
+        const ready = Number(st.lastClaimSec + st.cooldownSec) * 1000;
+        // Never let a lagging RPC read erase the just-claimed countdown.
+        setFaucetReadyAt((prev) => Math.max(prev, ready));
+      }
     }).catch(() => undefined);
   }, [app.demoMode, app.demo, app.address, app.activity.length]);
   const [nowTick, setNowTick] = useState(Date.now());
@@ -102,6 +117,10 @@ export default function Wallet() {
       platformFeeSoul: null,
       networkFee: feeText,
       action: app.doFaucet,
+      closeOnSuccess: true,
+      // Show the next-claim countdown immediately when the sheet closes;
+      // the on-chain status read refreshes the exact ready time.
+      after: () => setFaucetReadyAt(Date.now() + faucetCooldownSec * 1000),
     });
   };
   return (
@@ -109,20 +128,90 @@ export default function Wallet() {
       <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>{t.wallet}</Title>
         <TestnetBadge compact /><DemoBanner /><MainnetBanner /><ErrorText text={err ?? app.error} />
-        <Card>
-          <Title>{t.receive}</Title>
-          <Row><Text style={s.label}>{t.address}</Text><Text style={s.value}>{app.guest ? t.guest : shortAddr(app.address)}</Text></Row>
-          {app.address && !app.guest && (
-            <View style={{ alignItems: 'center', gap: 8 }}>
-              <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 16 }}>
-                <QRCode value={app.address} size={180} color="#160a2e" backgroundColor="#ffffff" />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {([
+            { key: 'send', icon: 'send', label: t.send, active: walletPanel === 'send',
+              onPress: () => setWalletPanel((v) => v === 'send' ? null : 'send') },
+            { key: 'receive', icon: 'receive', label: t.receive, active: walletPanel === 'receive',
+              onPress: () => setWalletPanel((v) => v === 'receive' ? null : 'receive') },
+            { key: 'swap', icon: 'swap', label: t.swap, active: false,
+              onPress: () => (navigation.navigate as (n: string) => void)('Trade') },
+            { key: 'stake', icon: 'stake', label: t.stake, active: false,
+              onPress: () => (navigation.navigate as (n: string) => void)('Stake') },
+          ] as const).map((a) => (
+            <Pressable key={a.key} onPress={a.onPress} accessibilityRole="button"
+              accessibilityLabel={a.label} accessibilityState={{ selected: a.active }}
+              style={({ pressed }) => ({
+                flex: 1, minHeight: 76, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 4,
+                alignItems: 'center', justifyContent: 'center', gap: 6,
+                backgroundColor: a.active ? colors.gold : colors.card,
+                borderColor: a.active ? colors.gold : 'rgba(155,107,255,0.38)', borderWidth: 1,
+                opacity: pressed ? 0.82 : 1,
+              })}>
+              <NavIcon name={a.icon} size={25} color={a.active ? colors.goldText : colors.gold} />
+              <Text numberOfLines={1} adjustsFontSizeToFit
+                style={{ color: a.active ? colors.goldText : colors.text, fontWeight: '900', fontSize: 14 }}>
+                {a.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {walletPanel === 'receive' && (
+          <Card>
+            <Title>{t.receive}</Title>
+            <Row><Text style={s.label}>{t.address}</Text><Text style={s.value}>{app.guest ? t.guest : shortAddr(app.address)}</Text></Row>
+            {app.address && !app.guest && (
+              <View style={{ alignItems: 'center', gap: 8 }}>
+                <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 16 }}>
+                  <QRCode value={app.address} size={180} color="#160a2e" backgroundColor="#ffffff" />
+                </View>
+                <Text selectable style={{ color: colors.muted, fontSize: 12 }}>{app.address}</Text>
               </View>
-              <Text selectable style={{ color: colors.muted, fontSize: 12 }}>{app.address}</Text>
-            </View>
-          )}
-          {app.address && !app.guest && <GhostButton label={t.copy} onPress={() => void Clipboard.setStringAsync(app.address!).then(() => Alert.alert(t.copied))} />}
-          <GhostButton label={t.refresh} onPress={() => void app.refresh()} />
-        </Card>
+            )}
+            {app.address && !app.guest && <GhostButton label={t.copy} onPress={() => void Clipboard.setStringAsync(app.address!).then(() => Alert.alert(t.copied))} />}
+            <GhostButton label={t.refresh} onPress={() => void app.refresh()} />
+          </Card>
+        )}
+        {walletPanel === 'send' && (
+          <Card>
+            <Title>{t.send}</Title>
+            <Text style={s.label}>{t.selectToken}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
+              {app.tokens.map((tok) => {
+                const selected = sendSym === tok.symbol;
+                return (
+                  <Pressable key={tok.symbol} onPress={() => setSendSym(tok.symbol)}
+                    accessibilityRole="button" accessibilityLabel={`${tok.symbol} ${tok.name}`}
+                    accessibilityState={{ selected }}
+                    style={({ pressed }) => ({
+                      minWidth: 112, borderRadius: 18, padding: 10, gap: 6,
+                      backgroundColor: selected ? 'rgba(245,196,81,0.16)' : colors.bg2,
+                      borderColor: selected ? colors.gold : 'rgba(155,107,255,0.38)',
+                      borderWidth: selected ? 2 : 1, opacity: pressed ? 0.82 : 1,
+                    })}>
+                    <TokenBadge symbol={tok.symbol} />
+                    <Text numberOfLines={1} style={s.label}>{tok.name}</Text>
+                    <Text numberOfLines={1} style={s.value}>
+                      {fmt(app.balances[tok.symbol] ?? 0n, tok.decimals, 6)} {tok.symbol}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <Field value={to} onChangeText={setTo} placeholder={t.recipient} autoCapitalize="none" autoCorrect={false} maxLength={42} />
+            <Field value={amount} onChangeText={setAmount} placeholder={t.amount} keyboardType="decimal-pad" />
+            <GoldButton busy={busy} disabled={locked} label={`${t.send} ${sendSym}`} onPress={() => {
+              if (!isAddress(to.trim())) return setErr(t.recipient);
+              tx.confirm({ title: `${t.send} ${sendSym}`,
+                rows: [[t.recipient, shortAddr(to.trim())], [t.amount, `${amount || '0'} ${sendSym}`]],
+                platformFeeSoul: null,
+                networkFee: app.demoMode ? '~0.0002 Sepolia ETH' : t.gasPaidInEth,
+                total: `${amount || '0'} ${sendSym}`,
+                action: () => app.doSend(sendSym, to.trim() as Address, parseAmount(amount, tokenBySymbol(sendSym).decimals)) });
+            }} />
+          </Card>
+        )}
         <Card>
           <Title>{t.balance}{app.demoMode ? ` (${t.simulated})` : ''}</Title>
           {app.tokens.map((tok) => (
@@ -187,21 +276,6 @@ export default function Wallet() {
             onPress={() => void confirmFaucet()} />
         </Card>
         </View>
-        <Card>
-          <Title>{t.send}</Title>
-          <TokenPicker value={sendSym} onChange={setSendSym} />
-          <Field value={to} onChangeText={setTo} placeholder={t.recipient} autoCapitalize="none" autoCorrect={false} maxLength={42} />
-          <Field value={amount} onChangeText={setAmount} placeholder={t.amount} keyboardType="decimal-pad" />
-          <GoldButton busy={busy} disabled={locked} label={t.send} onPress={() => {
-            if (!isAddress(to.trim())) return setErr(t.recipient);
-            tx.confirm({ title: `${t.send} ${sendSym}`,
-              rows: [[t.recipient, shortAddr(to.trim())], [t.amount, `${amount || '0'} ${sendSym}`]],
-              platformFeeSoul: null,
-              networkFee: app.demoMode ? '~0.0002 Sepolia ETH' : t.gasPaidInEth,
-              total: `${amount || '0'} ${sendSym}`,
-              action: () => app.doSend(sendSym, to.trim() as Address, parseAmount(amount, tokenBySymbol(sendSym).decimals)) });
-          }} />
-        </Card>
         <View onLayout={(e) => { offsets.current.history = e.nativeEvent.layout.y; }}>
         <Card>
           <Title>{t.activity}</Title>

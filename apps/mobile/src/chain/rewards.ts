@@ -2,8 +2,8 @@
  * Sepolia only: every write asserts the trading chain (mainnet locked). */
 import { keccak256, toBytes, type Address, type Hash, type Hex, type LocalAccount } from 'viem';
 import { assertTradingChain } from '../config/chains';
-import { CONTRACTS, ZERO, DEPLOYMENT_BLOCK } from '../config/contracts';
-import { pointsAbi, stakingAbi, checkinAbi, faucetAbi, factoryAbi, pairAbi, routerAbi, erc20Abi } from '../abi';
+import { ACTIVE_FAUCET, CONTRACTS, ZERO, DEPLOYMENT_BLOCK, faucetIsV2 } from '../config/contracts';
+import { pointsAbi, stakingAbi, checkinAbi, faucetAbi, faucetV2Abi, factoryAbi, pairAbi, routerAbi, erc20Abi } from '../abi';
 import { publicClient, walletClient, ensureAllowance, waitTx } from './client';
 import { tokenByAddress } from '../config/tokens';
 
@@ -260,7 +260,7 @@ export async function fetchAdminStats(): Promise<AdminStats> {
     CONTRACTS.staking !== ZERO ? read(CONTRACTS.staking, SA, 'totalStaked').catch(() => 0n) : 0n,
     CONTRACTS.staking !== ZERO ? read(CONTRACTS.staking, SA, 'rewardsPoolBalance').catch(() => 0n) : 0n,
     CONTRACTS.checkin !== ZERO ? read(CONTRACTS.checkin, CA, 'totalCheckInsAll').catch(() => 0n) : 0n,
-    CONTRACTS.faucet !== ZERO ? read(CONTRACTS.faucet, faucetAbi, 'paused').catch(() => null) : null,
+    ACTIVE_FAUCET !== ZERO ? read(ACTIVE_FAUCET, faucetIsV2 ? faucetV2Abi : faucetAbi, 'paused').catch(() => null) : null,
     CONTRACTS.factory !== ZERO ? read(CONTRACTS.factory, factoryAbi, 'feeTo').catch(() => '') : '',
     CONTRACTS.router !== ZERO ? read(CONTRACTS.router, routerAbi, 'feeBps').then(Number).catch(() => 250) : 250,
   ]);
@@ -299,11 +299,16 @@ export const deactivateCodeOnChain = (a: LocalAccount, hash: string) => write(a,
 export const awardPointsOnChain = (a: LocalAccount, user: Address, amount: number, reason = 'manual') =>
   write(a, CONTRACTS.points, PA, 'awardPoints', [user, BigInt(amount), reason]);
 export const faucetPauseOnChain = (a: LocalAccount, pause: boolean) =>
-  write(a, CONTRACTS.faucet, faucetAbi, pause ? 'pause' : 'unpause');
-export const faucetSetAmountsOnChain = (a: LocalAccount, soulWei: bigint, usdcRaw: bigint) =>
-  write(a, CONTRACTS.faucet, faucetAbi, 'setAmounts', [soulWei, usdcRaw]);
+  write(a, ACTIVE_FAUCET, faucetIsV2 ? faucetV2Abi : faucetAbi, pause ? 'pause' : 'unpause');
+export async function faucetSetAmountsOnChain(a: LocalAccount, soulWei: bigint, usdcRaw: bigint): Promise<Hash> {
+  if (!faucetIsV2) return write(a, ACTIVE_FAUCET, faucetAbi, 'setAmounts', [soulWei, usdcRaw]);
+  // FaucetV2: SOUL stays funded mode; tUSDC is mint-on-claim.
+  const h1 = await write(a, ACTIVE_FAUCET, faucetV2Abi, 'setToken', [CONTRACTS.soul, soulWei, false]);
+  if ((await waitTx(h1)) !== 'success') throw new Error('TX_REVERTED');
+  return write(a, ACTIVE_FAUCET, faucetV2Abi, 'setToken', [CONTRACTS.tusdc, usdcRaw, true]);
+}
 export const faucetSetCooldownOnChain = (a: LocalAccount, cooldownSec: number) =>
-  write(a, CONTRACTS.faucet, faucetAbi, 'setCooldown', [BigInt(cooldownSec)]);
+  write(a, ACTIVE_FAUCET, faucetIsV2 ? faucetV2Abi : faucetAbi, 'setCooldown', [BigInt(cooldownSec)]);
 export const setFeeToOnChain = (a: LocalAccount, feeTo: Address) =>
   write(a, CONTRACTS.factory, factoryAbi, 'setFeeTo', [feeTo]);
 export const setFeeBpsOnChain = (a: LocalAccount, bps: number) => {

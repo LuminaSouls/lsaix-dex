@@ -150,6 +150,10 @@ export function TradePage() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [chainQuote, setChainQuote] = useState<bigint | null>(null);
   const [chainFeeSoul, setChainFeeSoul] = useState<bigint>(0n);
+  const [chainImpact, setChainImpact] = useState(0);
+  const [chainReserveIn, setChainReserveIn] = useState<bigint>(0n);
+  const [chainRecommendedMax, setChainRecommendedMax] = useState<bigint>(0n);
+  const [chainHardMax, setChainHardMax] = useState<bigint>(0n);
   const [quoting, setQuoting] = useState(false);
   const [quoteErr, setQuoteErr] = useState(false);
   const tx = useTxConfirm();
@@ -164,12 +168,12 @@ export function TradePage() {
   useEffect(() => {
     if (!deployed) return;
     readFeeBps().then((v) => setFeeBps(Number(v))).catch(() => undefined);
-    setChainQuote(null); setChainFeeSoul(0n); setQuoteErr(false);
+    setChainQuote(null); setChainFeeSoul(0n); setChainImpact(0); setChainReserveIn(0n); setChainRecommendedMax(0n); setChainHardMax(0n); setQuoteErr(false);
     if (amountIn <= 0n) { setQuoting(false); return; }
     setQuoting(true);
     let live = true;
     const id = setTimeout(() => {
-      quoteOnchain(from, to, amountIn).then((q) => { if (live) { setChainQuote(q.amountOut); setChainFeeSoul(q.feeSoul); setQuoting(false); } })
+      quoteOnchain(from, to, amountIn).then((q) => { if (live) { setChainQuote(q.amountOut); setChainFeeSoul(q.feeSoul); setChainImpact(q.priceImpactPct); setChainReserveIn(q.reserveIn); setChainRecommendedMax(q.recommendedMaxIn); setChainHardMax(q.hardMaxIn); setQuoting(false); } })
         .catch(() => { if (live) { setChainQuote(null); setQuoteErr(true); setQuoting(false); } });
     }, 350);
     return () => { live = false; clearTimeout(id); };
@@ -180,6 +184,12 @@ export function TradePage() {
   const needSoulFee = from !== 'SOUL' && to !== 'SOUL' && feeSoul > soulBal && amountIn > 0n;
   const minOut = amountOut ? (amountOut * BigInt(Math.round((100 - slippage) * 100))) / 10000n : 0n;
   const insufficient = amountIn > fromBal;
+  const priceImpact = deployed ? chainImpact : (quote?.priceImpactPct ?? 0);
+  const reserveIn = deployed ? chainReserveIn : 0n;
+  const recommendedMax = deployed ? chainRecommendedMax : 0n;
+  const hardMax = deployed ? chainHardMax : 0n;
+  const tooLargeForLiquidity = hardMax > 0n && amountIn > hardMax;
+  const highImpact = priceImpact > 5;
   const wrongChain = !!address && chainId !== null && chainId !== 11155111;
 
   const doSwap = async (): Promise<string | void> => {
@@ -215,7 +225,8 @@ export function TradePage() {
         [t('youReceive'), `${fmtRaw(amountOut, to, 6)} ${to}`],
         [t('minReceived'), `${fmtRaw(minOut, to, 6)} ${to}`],
         [t('route'), quote ? quote.route.join(' → ') : `${from} → ${to}`],
-        [t('fee'), from === 'SOUL' ? 'deducted from input' : to === 'SOUL' ? 'deducted from output (receive is net)' : 'charged additionally in SOUL'],
+        [t('priceImpact'), `${priceImpact.toFixed(2)}%`],
+        ...(recommendedMax > 0n ? [[t('recommendedMax'), `${fmtRaw(recommendedMax, from, 6)} ${from}`] as [string, string]] : []),
       ],
       platformFeeSoul: `${(feeBps / 100).toFixed(2)}% · ${fmtRaw(feeSoul, 'SOUL', 6)} SOUL`,
       networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
@@ -280,6 +291,15 @@ export function TradePage() {
             {amountIn > 0n && quoting && <div className="notice info">{t('loading')}</div>}
             {amountIn > 0n && !quoting && quoteErr && <div className="notice danger">{errText(new Error('NO_ROUTE'))}</div>}
             {amountIn > 0n && !quoting && !quoteErr && !amountOut && <div className="notice">{t('noRoute')}</div>}
+            {amountIn > 0n && !quoting && amountOut !== null && amountOut > 0n && (tooLargeForLiquidity || highImpact || priceImpact > 1) && (
+              <div className={`notice${tooLargeForLiquidity || highImpact ? ' danger' : ' info'}`}>
+                {tooLargeForLiquidity ? t('liquidityTooLow') : highImpact ? t('highPriceImpact') : t('priceImpact')}
+                {' '}<span className="num">{priceImpact.toFixed(2)}%</span>
+                {reserveIn > 0n && <> · {t('poolLiquidity')}: <span className="num">{fmtRaw(reserveIn, from, 6)} {from}</span></>}
+                {recommendedMax > 0n && <> · {t('recommendedMax')}: <span className="num">{fmtRaw(recommendedMax, from, 6)} {from}</span>{' '}
+                  <button className="btn sm" onClick={() => setAmount(fmtRaw(recommendedMax, from, 8).replace(/,/g, ''))}>{t('max')}</button></>}
+              </div>
+            )}
             <button className="details-toggle" aria-expanded={detailsOpen}
               onClick={() => setDetailsOpen((v) => !v)}>
               <span className="num">{amountOut && amountIn > 0n
@@ -293,7 +313,11 @@ export function TradePage() {
               <div className="kv"><span className="k">{t('fee')} ({(feeBps / 100).toFixed(2)}%)</span>
                 <span className="v num">{fmtRaw(feeSoul, 'SOUL', 6)} SOUL · {t('feeToProject')}</span></div>
               <div className="kv"><span className="k">{t('priceImpact')}</span>
-                <span className="v num">{quote ? `${quote.priceImpactPct.toFixed(2)}%` : '—'}</span></div>
+                <span className="v num">{amountIn > 0n ? `${priceImpact.toFixed(2)}%` : '—'}</span></div>
+              {reserveIn > 0n && <div className="kv"><span className="k">{t('poolLiquidity')}</span>
+                <span className="v num">{fmtRaw(reserveIn, from, 6)} {from}</span></div>}
+              {recommendedMax > 0n && <div className="kv"><span className="k">{t('maxByLiquidity')}</span>
+                <span className="v num">{fmtRaw(hardMax, from, 6)} {from}</span></div>}
               <div className="kv"><span className="k">{t('minReceived')}</span>
                 <span className="v num">{amountOut ? `${fmtRaw(minOut, to, 6)} ${to}` : '—'}</span></div>
               <div className="kv"><span className="k">{t('ownerWallet')}</span>
@@ -305,9 +329,9 @@ export function TradePage() {
                 <button className="btn sm" onClick={() => { setFrom('ETH'); setTo('SOUL'); }}>{t('buySoul')}</button>
               </div>
             )}
-            <button className="btn primary big block" disabled={busy || quoting || amountIn <= 0n || !amountOut || insufficient || needSoulFee}
+            <button className="btn primary big block" disabled={busy || quoting || amountIn <= 0n || !amountOut || insufficient || needSoulFee || tooLargeForLiquidity}
               onClick={openConfirm}>
-              {busy ? t('swapping') : quoting ? t('loading') : insufficient ? t('insufficient') : amountIn <= 0n ? t('enterAmount') : t('reviewSwap')}
+              {busy ? t('swapping') : quoting ? t('loading') : tooLargeForLiquidity ? t('liquidityTooLow') : insufficient ? t('insufficient') : amountIn <= 0n ? t('enterAmount') : t('reviewSwap')}
             </button>
             {!deployed && <p className="xs muted" style={{ marginTop: 8 }}>{t('demoSwapNote')}</p>}
           </div>

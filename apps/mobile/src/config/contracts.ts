@@ -31,6 +31,10 @@ export const CONTRACTS = {
   factory: envAddr(process.env.EXPO_PUBLIC_FACTORY_ADDRESS || DEPLOYED.factory),
   router: envAddr(process.env.EXPO_PUBLIC_ROUTER_ADDRESS || DEPLOYED.router),
   faucet: envAddr(process.env.EXPO_PUBLIC_FAUCET_ADDRESS || DEPLOYED.faucet),
+  // FaucetV2 (mint-on-claim). Zero until the owner deploys it from
+  // deploy/faucet-v2.html; set EXPO_PUBLIC_FAUCET_V2_ADDRESS (and the new
+  // mintable token addresses) after deployment, or bake the address in here.
+  faucetV2: envAddr(process.env.EXPO_PUBLIC_FAUCET_V2_ADDRESS),
   soul: envAddr(process.env.EXPO_PUBLIC_SOUL_ADDRESS || DEPLOYED.soul),
   tusdc: envAddr(process.env.EXPO_PUBLIC_TUSDC_ADDRESS || DEPLOYED.tusdc),
   weth: envAddr(process.env.EXPO_PUBLIC_WETH_ADDRESS || DEPLOYED.weth),
@@ -57,6 +61,9 @@ export const launchpadDeployed = CONTRACTS.launchpad !== ZERO && CONTRACTS.token
 export const moderationDeployed = CONTRACTS.moderation !== ZERO;
 export const escrowDeployed = CONTRACTS.escrow !== ZERO;
 export const badgesDeployed = CONTRACTS.badges !== ZERO;
+/** Active faucet: FaucetV2 when configured, otherwise the legacy faucet. */
+export const ACTIVE_FAUCET: Address = CONTRACTS.faucetV2 !== ZERO ? CONTRACTS.faucetV2 : CONTRACTS.faucet;
+export const faucetIsV2 = CONTRACTS.faucetV2 !== ZERO;
 /**
  * Project owner / deployer wallet (public address only — never a key or seed).
  * Configurable via EXPO_PUBLIC_OWNER_ADDRESS; the Admin screen unlocks only when

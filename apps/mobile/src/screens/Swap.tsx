@@ -22,6 +22,10 @@ export default function Swap() {
   const [err, setErr] = useState<string | null>(null);
   const [chainOut, setChainOut] = useState<bigint>(0n);
   const [chainFeeSoul, setChainFeeSoul] = useState<bigint>(0n);
+  const [chainImpact, setChainImpact] = useState(0);
+  const [chainReserveIn, setChainReserveIn] = useState<bigint>(0n);
+  const [chainRecommendedMax, setChainRecommendedMax] = useState<bigint>(0n);
+  const [chainHardMax, setChainHardMax] = useState<bigint>(0n);
   const tx = useTxConfirm();
   const [chainRoute, setChainRoute] = useState<string[]>([]);
   const [quoting, setQuoting] = useState(false);
@@ -39,16 +43,21 @@ export default function Swap() {
   // ETH in demo trades against WETH pools 1:1 for quoting purposes.
   useEffect(() => {
     setApproved(app.demoMode || from === 'ETH');
-    setChainOut(0n); setChainFeeSoul(0n); setChainRoute([]); setErr(null);
+    setChainOut(0n); setChainFeeSoul(0n); setChainImpact(0); setChainReserveIn(0n); setChainRecommendedMax(0n); setChainHardMax(0n); setChainRoute([]); setErr(null);
     if (app.demoMode || amountIn === 0n) { setQuoting(false); return; }
     setQuoting(true);
     let live = true;
-    onChainQuote(from, to, amountIn).then((q) => { if (live) { setChainOut(q.amountOut); setChainRoute(q.route); setChainFeeSoul(q.feeSoul); setErr(null); setQuoting(false); } }).catch((e) => { if (live) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); setQuoting(false); } });
+    onChainQuote(from, to, amountIn).then((q) => { if (live) { setChainOut(q.amountOut); setChainRoute(q.route); setChainFeeSoul(q.feeSoul); setChainImpact(q.priceImpactPct); setChainReserveIn(q.reserveIn); setChainRecommendedMax(q.recommendedMaxIn); setChainHardMax(q.hardMaxIn); setErr(null); setQuoting(false); } }).catch((e) => { if (live) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); setQuoting(false); } });
     return () => { live = false; };
   }, [app.demoMode, from, to, amountIn]);
   const amountOut = app.demoMode ? (demoQ?.amountOut ?? 0n) : chainOut;
   const minOut = amountOut * BigInt(Math.round((100 - slippage) * 100)) / 10000n;
-  const impact = demoQ?.priceImpactPct;
+  const impact = app.demoMode ? demoQ?.priceImpactPct : chainImpact;
+  const reserveIn = app.demoMode ? 0n : chainReserveIn;
+  const recommendedMax = app.demoMode ? 0n : chainRecommendedMax;
+  const hardMax = app.demoMode ? 0n : chainHardMax;
+  const tooLargeForLiquidity = hardMax > 0n && amountIn > hardMax;
+  const highImpact = (impact ?? 0) > 5;
   const price = amountIn > 0n && amountOut > 0n
     ? (Number(amountOut) / 10 ** tokenBySymbol(to).decimals) / (Number(amountIn) / 10 ** tokenBySymbol(from).decimals) : 0;
   const route = app.demoMode ? (demoQ?.route ?? [from, to]) : (chainRoute.length ? chainRoute : [from, to]);
@@ -80,7 +89,7 @@ export default function Swap() {
   const chartSeries = app.demoMode ? simulatedSeries(`${from}/${to}`, midPrice) : syncSeries;
   const locked = app.chainId === 1;
   const insufficient = amountIn > balance;
-  const canSwap = !locked && !quoting && amountIn > 0n && amountOut > 0n && !insufficient && approved && !needSoulFee;
+  const canSwap = !locked && !quoting && amountIn > 0n && amountOut > 0n && !insufficient && approved && !needSoulFee && !tooLargeForLiquidity;
   const executeSwap = () => {
     tx.confirm({
       title: t.confirmSwap,
@@ -89,7 +98,8 @@ export default function Swap() {
         [t.youReceive, `${fmt(amountOut, tokenBySymbol(to).decimals)} ${to}`],
         [t.minReceived, `${fmt(minOut, tokenBySymbol(to).decimals)} ${to}`],
         [t.route, route.join(' → ')],
-        [t.fee, from === 'SOUL' ? 'deducted from input' : to === 'SOUL' ? 'deducted from output (receive is net)' : 'charged additionally in SOUL'],
+        [t.impact, `${(impact ?? 0).toFixed(2)}%`],
+        ...(recommendedMax > 0n ? [[t.recommendedMax, `${fmt(recommendedMax, tokenBySymbol(from).decimals)} ${from}`] as [string, string]] : []),
       ],
       platformFeeSoul: `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeSoul, 18, 6)} SOUL`,
       networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
@@ -189,6 +199,20 @@ export default function Swap() {
               </Row>
             ))}
             {amountIn > 0n && amountOut === 0n && !app.demoMode && <Sub>{t.noRoute}</Sub>}
+            {amountIn > 0n && amountOut > 0n && (tooLargeForLiquidity || highImpact || (impact ?? 0) > 1) && (
+              <View style={{ gap: 6 }}>
+                <Text style={{ color: tooLargeForLiquidity || highImpact ? colors.danger : colors.muted, fontWeight: '800', lineHeight: 20 }}>
+                  {tooLargeForLiquidity ? t.liquidityTooLow : highImpact ? t.highPriceImpact : t.impact}
+                  {' '}{(impact ?? 0).toFixed(2)}%
+                  {reserveIn > 0n ? ` · ${t.poolLiquidity}: ${fmt(reserveIn, tokenBySymbol(from).decimals)} ${from}` : ''}
+                  {recommendedMax > 0n ? ` · ${t.recommendedMax}: ${fmt(recommendedMax, tokenBySymbol(from).decimals)} ${from}` : ''}
+                </Text>
+                {recommendedMax > 0n && (
+                  <GhostButton label={`${t.max}: ${fmt(recommendedMax, tokenBySymbol(from).decimals)} ${from}`}
+                    onPress={() => setAmount(fmt(recommendedMax, tokenBySymbol(from).decimals, tokenBySymbol(from).decimals))} />
+                )}
+              </View>
+            )}
             {/* Rate line + collapsible details */}
             <Pressable onPress={() => setDetailsOpen((v) => !v)} accessibilityRole="button"
               style={{ paddingVertical: 8 }}>
@@ -232,7 +256,7 @@ export default function Swap() {
             <GoldButton
               busy={busy}
               disabled={!canSwap}
-              label={locked ? t.mainnetLocked : quoting ? t.loading : insufficient ? t.insufficient : amountIn === 0n ? t.enterAmount : t.reviewSwap}
+              label={locked ? t.mainnetLocked : quoting ? t.loading : tooLargeForLiquidity ? t.liquidityTooLow : insufficient ? t.insufficient : amountIn === 0n ? t.enterAmount : t.reviewSwap}
               onPress={executeSwap}
             />
             {app.demoMode && <Sub>{t.demo}</Sub>}

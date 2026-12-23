@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
@@ -10,7 +10,7 @@ import {
   demoLeaderboard, rankEntries, eligibleBelowTop500, drawRandomWinners, listHashOf,
   seedCommitmentOf, toCsv, LB_CONFIG_KEY, DEFAULT_LB_CONFIG, type LeaderboardConfig,
 } from '../chain/leaderboard';
-import { publicClient } from '../chain/client';
+import { fetchFaucetInventory, publicClient, refillFaucetOnChain, type FaucetInventoryItem } from '../chain/client';
 import * as Crypto from 'expo-crypto';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
@@ -33,6 +33,116 @@ async function generateCode(): Promise<string> {
   const group = (offset: number) => Array.from({ length: 4 }, (_, i) => CODE_ALPHABET[bytes[offset + i]! % CODE_ALPHABET.length]).join('');
   return `LS-${group(0)}-${group(4)}-${group(8)}`;
 }
+const FAUCET_REFILL_KEY = 'lsaix.faucetRefill';
+interface FaucetRefillSettings { enabled: boolean; thresholdClaims: number; targetClaims: number; }
+
+/** Faucet monitor: mint-on-claim tokens never run dry; funded SOUL is
+ *  checked automatically, the admin is alerted when low, and the refill
+ *  from the project wallet is prepared for signing. */
+function FaucetAdminMonitor() {
+  const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
+  const [settings, setSettings] = useState<FaucetRefillSettings>({ enabled: true, thresholdClaims: 200, targetClaims: 1000 });
+  const [inventory, setInventory] = useState<FaucetInventoryItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const alertedRef = useRef('');
+  const autoOpenedRef = useRef('');
+  useEffect(() => {
+    AsyncStorage.getItem(FAUCET_REFILL_KEY).then((r) => {
+      if (!r) return;
+      const v = JSON.parse(r) as Partial<FaucetRefillSettings>;
+      setSettings({
+        enabled: v.enabled !== false,
+        thresholdClaims: Math.min(1000000, Math.max(1, Number(v.thresholdClaims) || 200)),
+        targetClaims: Math.min(10000000, Math.max(1, Number(v.targetClaims) || 1000)),
+      });
+    }).catch(() => undefined);
+  }, []);
+  const save = (next: FaucetRefillSettings) => {
+    setSettings(next);
+    AsyncStorage.setItem(FAUCET_REFILL_KEY, JSON.stringify(next)).catch(() => undefined);
+  };
+  const refresh = useCallback(async () => {
+    if (app.demoMode) return;
+    setInventory(await fetchFaucetInventory().catch(() => [] as FaucetInventoryItem[]));
+  }, [app.demoMode]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    if (app.demoMode || !settings.enabled) return undefined;
+    const id = setInterval(() => { void refresh(); }, 60000);
+    return () => clearInterval(id);
+  }, [app.demoMode, settings.enabled, refresh]);
+  const low = inventory.filter((x) => x.claimsLeft !== null && x.claimsLeft < BigInt(settings.thresholdClaims));
+  const refillItems = inventory
+    .filter((x) => x.claimsLeft !== null && x.claimsLeft < BigInt(settings.targetClaims))
+    .map((x) => {
+      const want = BigInt(settings.targetClaims) * x.amount - x.faucetBalance;
+      return { ...x, refill: want > x.ownerBalance ? x.ownerBalance : want };
+    })
+    .filter((x) => x.refill > 0n);
+  const openRefill = useCallback(() => {
+    if (!app.account || refillItems.length === 0) return;
+    const account = app.account;
+    tx.confirm({
+      title: t.faucetRefill,
+      rows: refillItems.map((x) => [x.symbol, `${fmt(x.refill, tokenBySymbol(x.symbol).decimals, 6)} ${x.symbol}`] as [string, string]),
+      platformFeeSoul: null,
+      networkFee: t.gasPaidInEth,
+      action: async () => {
+        setBusy(true);
+        try {
+          await refillFaucetOnChain(account, refillItems.map((x) => ({ token: x.token, amount: x.refill })));
+          void refresh();
+        } finally { setBusy(false); }
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inventory, settings.targetClaims, app.account, t]);
+  useEffect(() => {
+    if (!settings.enabled || low.length === 0) return;
+    const key = low.map((x) => `${x.symbol}:${x.claimsLeft}`).join(',');
+    if (alertedRef.current !== key) {
+      alertedRef.current = key;
+      Alert.alert(t.faucetRefillSettings,
+        `${t.faucetLowBalance} ${low.map((x) => `${x.symbol}: ${x.claimsLeft} ${t.faucetClaimsLeft}`).join(' · ')}`);
+    }
+    if (app.isOwner && autoOpenedRef.current !== key) {
+      autoOpenedRef.current = key;
+      openRefill();
+    }
+  }, [settings.enabled, low, app.isOwner, t, openRefill]);
+  if (app.demoMode) return null;
+  return (
+    <Card>
+      <Title>{t.faucetRefillSettings}</Title>
+      <Sub>{t.faucetRefillNote}</Sub>
+      {low.length > 0 && <Text style={{ color: colors.danger, fontWeight: '800' }}>⚠️ {t.faucetLowBalance}</Text>}
+      {inventory.map((x) => (
+        <Row key={x.token}>
+          <Text style={s.label}>{x.symbol} · {fmt(x.amount, tokenBySymbol(x.symbol).decimals, 6)}</Text>
+          <Text style={s.value}>{x.claimsLeft === null ? t.faucetUnlimited : `${x.claimsLeft.toString()} ${t.faucetClaimsLeft}`}</Text>
+        </Row>
+      ))}
+      {inventory.length === 0 && <Sub>{t.loading}</Sub>}
+      <Row>
+        <Text style={[s.label, { flex: 1 }]}>{t.faucetAutoRefill}</Text>
+        <Switch value={settings.enabled} onValueChange={(v) => save({ ...settings, enabled: v })} />
+      </Row>
+      <Row>
+        <View style={{ flex: 1 }}><Text style={s.label}>{t.faucetThresholdClaims}</Text>
+          <Field value={String(settings.thresholdClaims)} keyboardType="number-pad"
+            onChangeText={(v) => save({ ...settings, thresholdClaims: Math.min(1000000, Math.max(1, parseInt(v.replace(/\D/g, ''), 10) || 1)) })} /></View>
+        <View style={{ flex: 1 }}><Text style={s.label}>{t.faucetTargetClaims}</Text>
+          <Field value={String(settings.targetClaims)} keyboardType="number-pad"
+            onChangeText={(v) => save({ ...settings, targetClaims: Math.min(10000000, Math.max(1, parseInt(v.replace(/\D/g, ''), 10) || 1)) })} /></View>
+      </Row>
+      <GoldButton busy={busy} disabled={!app.isOwner || refillItems.length === 0} label={t.faucetRefill} onPress={openRefill} />
+      {!app.isOwner && <Sub>{t.faucetOwnerSignNote} {shortAddr(app.ownerAddress)}</Sub>}
+      {tx.element}
+    </Card>
+  );
+}
+
 export default function Admin() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
@@ -265,6 +375,8 @@ export default function Admin() {
           <GoldButton busy={busy} disabled={locked || !isAddress(feeTo.trim())} label={t.setFeeTo}
             onPress={() => run(() => app.doSetFeeTo(feeTo.trim() as Address), () => setFeeTo(''), t.setFeeTo, [[t.address, feeTo.trim()]])} />
         </Card>
+
+        <FaucetAdminMonitor />
 
         <Card>
           <Title>🎁 {t.createCodeTitle}</Title>

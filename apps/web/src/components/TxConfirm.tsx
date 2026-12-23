@@ -19,6 +19,9 @@ export interface TxRequest {
   /** Returns tx hash when on-chain. */
   action: () => Promise<string | void>;
   after?: () => void;
+  /** Close the modal automatically after a successful action instead of
+   *  leaving the success state open (daily check-in / faucet claims). */
+  closeOnSuccess?: boolean;
 }
 
 type Status = 'confirm' | 'pending' | 'success' | 'failed';
@@ -40,6 +43,12 @@ export function useTxConfirm() {
       const h = await req.action();
       if (typeof h === 'string' && h.startsWith('0x')) setHash(h);
       req.after?.();
+      if (req.closeOnSuccess) {
+        setReq(null);
+        setStatus('confirm');
+        setHash(null);
+        return;
+      }
       setStatus('success');
     } catch (e) {
       setStatus('failed');

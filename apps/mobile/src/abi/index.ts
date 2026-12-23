@@ -43,6 +43,13 @@ export const routerAbi = [
   { type: 'function', name: 'soul', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
   { type: 'error', name: 'InsufficientSoulForFee', inputs: [{ name: 'required', type: 'uint256' }, { name: 'balance', type: 'uint256' }] },
   { type: 'error', name: 'SoulFeePairMissing', inputs: [] },
+  { type: 'error', name: 'TransferFromFailed', inputs: [] },
+  { type: 'error', name: 'TransferFailed', inputs: [] },
+  { type: 'error', name: 'ApproveFailed', inputs: [] },
+  { type: 'error', name: 'InsufficientLiquidity', inputs: [] },
+  { type: 'error', name: 'InsufficientOutputAmount', inputs: [] },
+  { type: 'error', name: 'Expired', inputs: [] },
+  { type: 'error', name: 'Banned', inputs: [] },
   { type: 'function', name: 'feeBps', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   { type: 'function', name: 'setFeeBps', stateMutability: 'nonpayable', inputs: [{ name: '_feeBps', type: 'uint256' }], outputs: [] },
   { type: 'event', name: 'FeeCollected', inputs: [{ name: 'token', type: 'address', indexed: true }, { name: 'amount', type: 'uint256', indexed: false }, { name: 'payer', type: 'address', indexed: true }] },
@@ -52,7 +59,7 @@ export const routerAbi = [
 export const faucetAbi = [
   { type: 'function', name: 'claim', stateMutability: 'nonpayable', inputs: [], outputs: [] },
   { type: 'function', name: 'cooldown', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
-  { type: 'function', name: 'lastClaim', stateMutability: 'view', inputs: [{ name: 'account', type: 'address' }], outputs: [{ type: 'uint256' }] },
+  { type: 'function', name: 'lastClaimAt', stateMutability: 'view', inputs: [{ name: 'account', type: 'address' }], outputs: [{ type: 'uint256' }] },
   { type: 'function', name: 'paused', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] },
   { type: 'function', name: 'pause', stateMutability: 'nonpayable', inputs: [], outputs: [] },
   { type: 'function', name: 'unpause', stateMutability: 'nonpayable', inputs: [], outputs: [] },
@@ -60,6 +67,27 @@ export const faucetAbi = [
   { type: 'function', name: 'setTokenAmount', stateMutability: 'nonpayable', inputs: [{ name: 'token', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'setAmounts', stateMutability: 'nonpayable', inputs: [{ name: 'soulAmount_', type: 'uint256' }, { name: 'usdcAmount_', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'setCooldown', stateMutability: 'nonpayable', inputs: [{ name: 'cooldown_', type: 'uint256' }], outputs: [] },
+] as const;
+
+export const faucetV2Abi = [
+  { type: 'function', name: 'claim', stateMutability: 'nonpayable', inputs: [], outputs: [] },
+  { type: 'function', name: 'tryClaim', stateMutability: 'nonpayable', inputs: [], outputs: [{ type: 'bool' }] },
+  { type: 'function', name: 'cooldown', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
+  { type: 'function', name: 'lastClaimAt', stateMutability: 'view', inputs: [{ name: 'account', type: 'address' }], outputs: [{ type: 'uint256' }] },
+  { type: 'function', name: 'nextClaimAt', stateMutability: 'view', inputs: [{ name: 'account', type: 'address' }], outputs: [{ type: 'uint256' }] },
+  { type: 'function', name: 'paused', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] },
+  { type: 'function', name: 'pause', stateMutability: 'nonpayable', inputs: [], outputs: [] },
+  { type: 'function', name: 'unpause', stateMutability: 'nonpayable', inputs: [], outputs: [] },
+  { type: 'function', name: 'getFaucetTokens', stateMutability: 'view', inputs: [], outputs: [{ type: 'address[]' }, { type: 'uint256[]' }, { type: 'bool[]' }] },
+  { type: 'function', name: 'tokenConfig', stateMutability: 'view', inputs: [{ name: 'token', type: 'address' }], outputs: [{ name: 'amount', type: 'uint256' }, { name: 'mintOnClaim', type: 'bool' }, { name: 'active', type: 'bool' }] },
+  { type: 'function', name: 'isFunded', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] },
+  { type: 'function', name: 'setToken', stateMutability: 'nonpayable', inputs: [{ name: 'token', type: 'address' }, { name: 'amount', type: 'uint256' }, { name: 'mintOnClaim', type: 'bool' }], outputs: [] },
+  { type: 'function', name: 'setCooldown', stateMutability: 'nonpayable', inputs: [{ name: 'cooldown_', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'setModeration', stateMutability: 'nonpayable', inputs: [{ name: 'moderation_', type: 'address' }], outputs: [] },
+  { type: 'error', name: 'CooldownActive', inputs: [{ name: 'nextClaimAt', type: 'uint256' }] },
+  { type: 'error', name: 'InsufficientFaucetBalance', inputs: [{ name: 'token', type: 'address' }] },
+  { type: 'error', name: 'NoTokensConfigured', inputs: [] },
+  { type: 'error', name: 'Banned', inputs: [] },
 ] as const;
 
 /**

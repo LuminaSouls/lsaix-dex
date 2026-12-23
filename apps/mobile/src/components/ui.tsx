@@ -166,7 +166,7 @@ export type NavIconName = 'swap' | 'pools' | 'stake' | 'launch' | 'rewards'
   | 'home' | 'referral' | 'badges' | 'leaderboard' | 'checkin' | 'promo'
   | 'wallet' | 'portfolio' | 'history' | 'faucet' | 'nftmint' | 'about'
   | 'howto' | 'links' | 'transparency' | 'security' | 'settings' | 'admin'
-  | 'help' | 'signout';
+  | 'help' | 'signout' | 'send' | 'receive';
 /** Professional SVG icons (bottom nav + drawer share these exact glyphs),
  *  one consistent stroke style — no emoji/unicode symbols. */
 export function NavIcon({ name, color, size = 23 }: { name: NavIconName; color: string; size?: number }) {
@@ -285,6 +285,14 @@ export function NavIcon({ name, color, size = 23 }: { name: NavIconName; color: 
       {name === 'signout' && <>
         <Path d="M12 3v8" {...p} />
         <Path d="M6.4 6.4a8 8 0 1 0 11.2 0" {...p} />
+      </>}
+      {name === 'send' && <>
+        <Path d="M12 15.5v-11M7.6 8.6 12 4.2l4.4 4.4" {...p} />
+        <Path d="M4.6 15.8v2.8a1.8 1.8 0 0 0 1.8 1.8h11.2a1.8 1.8 0 0 0 1.8-1.8v-2.8" {...p} />
+      </>}
+      {name === 'receive' && <>
+        <Path d="M12 4.5v11M7.6 11.4 12 15.8l4.4-4.4" {...p} />
+        <Path d="M4.6 15.8v2.8a1.8 1.8 0 0 0 1.8 1.8h11.2a1.8 1.8 0 0 0 1.8-1.8v-2.8" {...p} />
       </>}
     </Svg>
   );
@@ -429,27 +437,36 @@ export const s = StyleSheet.create({
   bigAmount: { color: colors.text, fontSize: 26, fontWeight: '800' },
 });
 
-/** Map internal error codes to localized, user-safe messages. */
+/** Map internal error codes / contract errors to a message in the selected
+ *  UI language. Raw RPC/viem payloads are NEVER shown to the user. */
 export function localizeError(t: Dict, msg: string): string {
   if (msg.startsWith('PIN_LOCKED:')) return `${t.pinLocked} ${msg.split(':')[1]} ${t.seconds}`;
+  const has = (...needles: string[]) => needles.some((n) => msg.includes(n));
+  if (has('TransferFromFailed', '0x7939f424', 'ERC20InsufficientAllowance', 'ERC20InsufficientBalance', 'TRANSFER_FROM_FAILED')) return t.transferFromFailed;
+  if (has('ApproveFailed', 'ALLOWANCE_FAILED')) return t.allowanceFailed;
+  if (has('InsufficientSoulForFee', 'NEED_SOUL_FEE')) return t.needSoulFee;
+  if (has('InsufficientFaucetBalance', 'FAUCET_EMPTY')) return t.faucetEmpty;
+  if (has('CooldownActive', 'COOLDOWN')) return t.faucetWait;
+  if (has('InsufficientLiquidity', 'LIQUIDITY_TOO_LOW')) return t.liquidityTooLow;
+  if (has('InsufficientOutputAmount', 'SLIPPAGE', 'Expired', 'ExcessiveInputAmount')) return t.swapBalanceChanged;
+  if (has('NO_ROUTE', 'PairNotFound', 'SoulFeePairMissing')) return t.noRoute;
+  if (has('OWNER_ONLY', 'OwnableUnauthorizedAccount', 'ADMIN_ONLY')) return t.ownerOnly;
+  if (has('MAINNET_LOCKED')) return t.mainnetLocked;
   const map: Record<string, string> = {
     WRONG_PIN: t.wrongPin, PIN_WIPED: t.pinWiped, PIN_TOO_SHORT: t.pinTooShort,
     PIN_TOO_WEAK: t.pinTooWeak, CODE_INVALID_ATTEMPT: t.codeInvalidAttempt,
     CODE_INVALID: t.codeInvalid, CODE_INACTIVE: t.codeInactive, CODE_EXPIRED: t.codeExpired,
     CODE_FULL: t.codeFull, CODE_ALREADY: t.codeAlready, FAUCET_ABUSE: t.faucetAbuse,
-    COOLDOWN: t.faucetWait, NEED_SOUL_FEE: t.needSoulFee, NO_SEPOLIA_ETH: t.needSepoliaEth, BANNED: t.bannedTitle, INVALID_AMOUNT: t.invalidAmount,
-    INVALID_LOGO_URL: t.invalidLogo, ADMIN_ONLY: t.adminLocked,
-    REFERRAL_INVALID: t.referralInvalid ?? 'Invalid referral code',
-    REFERRAL_SELF: t.referralSelf ?? 'You cannot refer yourself',
-    REFERRAL_ALREADY: t.referralAlready ?? 'Referral already registered',
+    NO_SEPOLIA_ETH: t.needSepoliaEth, BANNED: t.bannedTitle, Banned: t.bannedTitle,
+    INVALID_AMOUNT: t.invalidAmount, INVALID_LOGO_URL: t.invalidLogo,
+    REFERRAL_INVALID: t.referralInvalid, REFERRAL_SELF: t.referralSelf,
+    REFERRAL_ALREADY: t.referralAlready,
   };
-  if (msg.includes('InsufficientSoulForFee')) return t.needSoulFee;
   if (map[msg]) return map[msg];
-  if (/insufficient funds|exceeds balance/i.test(msg)) return t.insufficient;
-  if (/user rejected|denied/i.test(msg)) return t.txRejected ?? t.error;
-  if (/network|fetch|timeout|RPC/i.test(msg)) return t.networkError ?? t.error;
-  // Never dump raw RPC/viem payloads into the UI.
-  return msg.length > 140 || msg.includes('{') || msg.includes('0x') ? t.error : msg;
+  if (/user rejected|denied|rejected the request/i.test(msg)) return t.txRejected;
+  if (/insufficient funds|exceeds balance|INSUFFICIENT/i.test(msg)) return t.insufficient;
+  if (/network|fetch|timeout|RPC|HTTP request failed/i.test(msg)) return t.networkError;
+  return t.error;
 }
 export function WarnedBanner() {
   const app = useApp(); const { t } = app;

@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LuminaSouls DEX — نشر FaucetV2 (0.01 SOUL فقط) على Sepolia</title>
+<style>
+  :root{--bg:#120826;--card:#1e0f3d;--gold:#f5c542;--gold2:#ffdf8e;--txt:#f4efff;--mut:#b9a8e8;--ok:#3ddc84;--err:#ff6b6b;--warn:#ffb020}
+  *{box-sizing:border-box} body{margin:0;background:radial-gradient(1000px 600px at 50% -10%,#3b1a7a,var(--bg));color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
+  .wrap{max-width:760px;margin:0 auto}
+  h1{font-size:24px;margin:8px 0 2px;color:var(--gold2)} .sub{color:var(--mut);margin:0 0 16px;font-size:14px;line-height:1.7}
+  .card{background:var(--card);border:1px solid #432a7d;border-radius:16px;padding:16px;margin-bottom:14px}
+  button{background:linear-gradient(180deg,var(--gold2),var(--gold));color:#2a1a00;border:0;border-radius:12px;padding:14px 18px;font-size:16px;font-weight:700;width:100%;cursor:pointer}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:transparent;color:var(--mut);border:1px solid #432a7d;font-weight:400;font-size:13px;padding:9px}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:14px;flex-wrap:wrap}
+  .mono{font-family:ui-monospace,Menlo,monospace;direction:ltr;unicode-bidi:embed;word-break:break-all;font-size:12.5px}
+  .warn{background:#3d2a00;border:1px solid var(--warn);color:#ffe1a8;border-radius:12px;padding:12px;font-size:14px;line-height:1.7;display:none;margin-bottom:12px}
+  .err{background:#3d0a0a;border:1px solid var(--err);color:#ffc9c9;border-radius:12px;padding:12px;font-size:14px;line-height:1.7;display:none;margin-bottom:12px;white-space:pre-wrap}
+  #steps{list-style:none;margin:0;padding:0;font-size:13.5px}
+  #steps li{padding:7px 4px;border-bottom:1px solid #2c1857;display:flex;gap:8px;align-items:baseline}
+  #steps .st{flex:0 0 22px;text-align:center}
+  #steps a{color:var(--gold);direction:ltr;unicode-bidi:embed}
+  #steps .done{color:var(--mut)} #steps .run{color:var(--gold2);font-weight:700} #steps .fail{color:var(--err)}
+  textarea{width:100%;min-height:240px;background:#0d0520;color:#c9f7d4;border:1px solid #432a7d;border-radius:12px;padding:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;direction:ltr}
+  label.chk{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:1.6;margin:10px 0}
+  input[type=text]{width:100%;background:#0d0520;color:var(--txt);border:1px solid #432a7d;border-radius:10px;padding:11px;font-size:15px;direction:ltr}
+  .pill{display:inline-block;border:1px solid var(--gold);color:var(--gold2);border-radius:999px;padding:2px 10px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>✨ نشر FaucetV2 — 0.01 SOUL فقط</h1>
+  <p class="sub">الصنبور الجديد هيدي <b>0.01 SOUL فقط</b> كل 24 ساعة لكل محفظة — <b>لا عملات تانية</b>.
+  SOUL معروضه ثابت ومفيش دالة سكّ في عقده الحالي، فهيتصرف من رصيد تموّله محفظة المشروع هنا،
+  ولوحة الأدمن هتنبّهك عند الانخفاض وتجهّز إعادة التمويل. العقد نفسه يدعم السكّ وقت المطالبة مستقبلًا
+  لو صدر SOUL بصلاحية minter، لكن النشر ده بيضبط SOUL فقط.
+  افتح الصفحة من متصفح محفظة المشروع (MetaMask / OKX) على <b>Ethereum Sepolia</b> فقط.
+  الصفحة <b>لا تطلب أبدًا</b> كلمات الاسترداد أو المفتاح الخاص.</p>
+
+  <div class="card">
+    <div class="row"><span>الشبكة المطلوبة</span><b>Ethereum Sepolia (11155111)</b></div>
+    <div class="row"><span>محفظة المشروع</span><span class="mono">0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6</span></div>
+    <div class="row"><span>المحفظة المتصلة</span><span class="mono" id="acct">—</span></div>
+    <div class="row"><span>الرصيد</span><b id="bal">—</b></div>
+    <div class="row"><span>الحالة</span><span id="netstat" class="pill">غير متصل</span></div>
+  </div>
+
+  <div class="warn" id="warn"></div>
+  <div class="err" id="err"></div>
+  <label class="chk" id="ackwrap" style="display:none"><input type="checkbox" id="ack">
+    <span>أنا فاهم إن المحفظة المتصلة مش محفظة المشروع، وإن ملكية الصنبور هتروح للمحفظة المتصلة دي، وتمويل SOUL هيتخصم منها.</span></label>
+
+  <div class="card">
+    <label style="font-size:14px">تمويل SOUL للصنبور (0.01 لكل مطالبة — 50000 تكفي 5,000,000 مطالبة)</label>
+    <div style="height:6px"></div>
+    <input type="text" id="soulfund" value="50000" inputmode="decimal">
+    <button id="connect">🔗 توصيل المحفظة</button>
+    <div style="height:10px"></div>
+    <button id="deploy" disabled>🚀 انشر FaucetV2 (0.01 SOUL فقط)</button>
+    <p class="sub" style="margin:10px 0 0">4 معاملات فقط: نشر الصنبور، ضبط 0.01 SOUL، تمويل SOUL، وربط الإشراف. وافق على كل واحدة في محفظتك.
+    لو وقفت في النص، ارجع واضغط تاني وهيكمل من مكان ما وقف (التقدم محفوظ على الجهاز ده).</p>
+    <div style="height:10px"></div>
+    <button class="ghost" id="reset">مسح تقدم النشر المحفوظ على الجهاز ده</button>
+  </div>
+
+  <div class="card"><h3 style="margin:0 0 8px">خطوات النشر</h3><ul id="steps"></ul></div>
+
+  <div class="card" id="resultcard" style="display:none">
+    <h3 style="margin:0 0 8px">🎉 العناوين — انسخها وابعتها عشان نوصل الواجهة</h3>
+    <textarea id="result" readonly></textarea>
+    <div style="height:10px"></div>
+    <button id="copy">📋 نسخ JSON العناوين</button>
+  </div>
+</div>
+
+<script id="app">
+"use strict";
+var BYTECODE = /*__BYTECODE__*/{};
+var SELECTORS = /*__SELECTORS__*/{};
+
+var PROJECT_WALLET = "0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6";
+var SEPOLIA = 11155111;
+var EXISTING = {
+  soul: "0x1a0b384566ecfcca6b155e5485f8ea368dce333a",
+  weth: "0x07ec1690f9caa59b525612dc23d8407e3b5db061",
+  factory: "0xcd1b0c2149b666ac0f3fe7d6d8691d567cd61f8a",
+  router: "0xa929cfec0bc4a4d99644c5b6d08536aecb2aebf5",
+  moderation: "0x03bcac6e3204b9f7abd4d44830d959c902db6447"
+};
+function e18(x){ return (BigInt(Math.round(x*1e6)) * 10n**12n).toString(); }
+function parseDec(s, dec){
+  var parts = String(s).trim().split(".");
+  if (!/^\d+$/.test(parts[0]) || (parts[1] && !/^\d+$/.test(parts[1]))) throw new Error("مبلغ غير صالح: " + s);
+  var frac = (parts[1] || "").slice(0, dec).padEnd(dec, "0");
+  return (BigInt(parts[0]) * 10n**BigInt(dec) + BigInt(frac || "0")).toString();
+}
+/* ===== Minimal ABI encoder ===== */
+function pad32(hex){ while (hex.length < 64) hex = "0" + hex; return hex; }
+function encWord(type, v){
+  if (type === "address") return pad32(String(v).toLowerCase().replace(/^0x/, ""));
+  if (type === "bool") return pad32(v ? "1" : "0");
+  if (/^uint/.test(type)) return pad32(BigInt(v).toString(16));
+  throw new Error("unsupported type " + type);
+}
+function encString(s){
+  var bytes = new TextEncoder().encode(s), hex = "";
+  bytes.forEach(function(b){ hex += b.toString(16).padStart(2, "0"); });
+  while (hex.length % 64) hex += "0";
+  return pad32(bytes.length.toString(16)) + hex;
+}
+function encode(types, values){
+  var head = "", tail = "", offset = types.length * 32;
+  for (var i = 0; i < types.length; i++){
+    if (types[i] === "string"){
+      var t = encString(values[i]);
+      head += pad32(offset.toString(16)); tail += t; offset += t.length / 2;
+    } else head += encWord(types[i], values[i]);
+  }
+  return head + tail;
+}
+function callData(sig, types, values){
+  var sel = SELECTORS[sig];
+  if (!sel) throw new Error("missing selector " + sig);
+  return sel + encode(types, values);
+}
+function deployData(name, types, values){
+  var bc = BYTECODE[name];
+  if (!bc) throw new Error("missing bytecode " + name);
+  return bc + (types && types.length ? encode(types, values) : "");
+}
+
+function buildSteps(me, soulFund){
+  var S = [], A = function(k){ return function(c){ return c.addr[k]; }; };
+  function dep(id, label, name, types, vals, saveAs){
+    S.push({ id:id, label:label, deploy:name, saveAs:saveAs,
+      data:function(c){ return deployData(name, types, vals.map(function(v){ return typeof v === "function" ? v(c) : v; })); } });
+  }
+  function call(id, label, to, sig, types, vals, value){
+    S.push({ id:id, label:label, to:to, value:value || "0",
+      data:function(c){ return callData(sig, types, vals.map(function(v){ return typeof v === "function" ? v(c) : v; })); } });
+  }
+  dep("dep-faucetv2", "نشر FaucetV2 (انتظار 24 ساعة)", "FaucetV2",
+    ["address","uint256"], [me, "86400"], "faucetV2");
+  call("cfg-soul", "ضبط المطالبة: 0.01 SOUL فقط (من رصيد ممول)", A("faucetV2"),
+    "setToken(address,uint256,bool)", ["address","uint256","bool"], [EXISTING.soul, e18(0.01), false]);
+  if (BigInt(soulFund) > 0n) {
+    call("fund-soul", "تمويل الصنبور بـSOUL من محفظة المشروع", EXISTING.soul,
+      "transfer(address,uint256)", ["address","uint256"], [A("faucetV2"), soulFund]);
+  }
+  call("mod-faucetv2", "تفعيل الإشراف على الصنبور", A("faucetV2"),
+    "setModeration(address)", ["address"], [EXISTING.moderation]);
+  return S;
+}
+
+/* ===== Wallet plumbing ===== */
+var eth = window.ethereum;
+var account = null;
+var LS_KEY = "lsaix.faucetv2.deploy.v1";
+function loadState(){ try { return JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch(e){ return {}; } }
+function saveState(s){ try { localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch(e){} }
+var state = loadState(); // { addr:{}, done:{} }
+if (!state.addr) state.addr = {};
+if (!state.done) state.done = {};
+
+function $(id){ return document.getElementById(id); }
+function showErr(m){ var e = $("err"); e.textContent = m; e.style.display = m ? "block" : "none"; }
+function rpc(method, params){ return eth.request({ method: method, params: params || [] }); }
+function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+async function refreshWallet(){
+  if (!eth) { showErr("مفيش محفظة في المتصفح ده. افتح الصفحة من متصفح MetaMask أو OKX."); return; }
+  var accounts = await rpc("eth_accounts");
+  account = accounts && accounts[0] ? accounts[0] : null;
+  $("acct").textContent = account || "—";
+  var chainId = parseInt(await rpc("eth_chainId"), 16);
+  var okNet = chainId === SEPOLIA;
+  $("netstat").textContent = !account ? "غير متصل" : okNet ? "Sepolia ✓" : "شبكة غلط (" + chainId + ")";
+  if (account) {
+    var bal = BigInt(await rpc("eth_getBalance", [account, "latest"]));
+    $("bal").textContent = (Number(bal) / 1e18).toFixed(4) + " Sepolia ETH";
+  }
+  var isProject = account && account.toLowerCase() === PROJECT_WALLET;
+  var warn = $("warn");
+  if (account && !isProject) {
+    warn.textContent = "⚠️ المحفظة المتصلة مش محفظة المشروع. الملكية وتمويل SOUL هيبقوا من المحفظة دي.";
+    warn.style.display = "block"; $("ackwrap").style.display = "flex";
+  } else { warn.style.display = "none"; $("ackwrap").style.display = "none"; }
+  $("deploy").disabled = !(account && okNet && (isProject || $("ack").checked));
+}
+$("ack").addEventListener("change", refreshWallet);
+$("connect").addEventListener("click", async function(){
+  showErr("");
+  try {
+    await rpc("eth_requestAccounts");
+    try { await rpc("wallet_switchEthereumChain", [{ chainId: "0xaa36a7" }]); }
+    catch(e) {
+      if (e && e.code === 4902) {
+        await rpc("wallet_addEthereumChain", [{ chainId: "0xaa36a7", chainName: "Ethereum Sepolia",
+          nativeCurrency: { name: "Sepolia ETH", symbol: "ETH", decimals: 18 },
+          rpcUrls: ["https://ethereum-sepolia-rpc.publicnode.com"],
+          blockExplorerUrls: ["https://sepolia.etherscan.io"] }]);
+      } else throw e;
+    }
+    await refreshWallet();
+  } catch(e){ showErr("فشل التوصيل: " + (e && e.message ? e.message : e)); }
+});
+if (eth && eth.on) { eth.on("accountsChanged", refreshWallet); eth.on("chainChanged", refreshWallet); }
+
+function renderSteps(steps){
+  var ul = $("steps"); ul.innerHTML = "";
+  steps.forEach(function(s){
+    var li = document.createElement("li");
+    var done = state.done[s.id];
+    li.className = done ? "done" : (s.running ? "run" : (s.failed ? "fail" : ""));
+    var icon = done ? "✅" : s.running ? "⏳" : s.failed ? "❌" : "•";
+    var extra = "";
+    if (done && done.hash) extra = ' <a target="_blank" rel="noopener" href="https://sepolia.etherscan.io/tx/' + done.hash + '">tx↗</a>';
+    if (s.saveAs && state.addr[s.saveAs]) extra += ' <span class="mono">' + state.addr[s.saveAs] + "</span>";
+    li.innerHTML = '<span class="st">' + icon + "</span><span>" + s.label + extra + "</span>";
+    ul.appendChild(li);
+  });
+}
+
+async function waitReceipt(hash){
+  for (var i = 0; i < 120; i++) {
+    var r = await rpc("eth_getTransactionReceipt", [hash]);
+    if (r) {
+      if (r.status === "0x0") throw new Error("المعاملة فشلت على الشبكة (revert): " + hash);
+      return r;
+    }
+    await sleep(2500);
+  }
+  throw new Error("انتهت مهلة انتظار تأكيد المعاملة: " + hash);
+}
+
+$("deploy").addEventListener("click", async function(){
+  showErr("");
+  $("deploy").disabled = true;
+  try {
+    var soulFund = parseDec($("soulfund").value, 18);
+    var steps = buildSteps(account, soulFund);
+    renderSteps(steps);
+    for (var i = 0; i < steps.length; i++) {
+      var s = steps[i];
+      if (state.done[s.id]) continue;
+      s.running = true; renderSteps(steps);
+      try {
+        var tx = { from: account, data: s.data(state), value: "0x" + BigInt(s.value || "0").toString(16) };
+        if (!s.deploy) tx.to = typeof s.to === "function" ? s.to(state) : s.to;
+        var hash = await rpc("eth_sendTransaction", [tx]);
+        var receipt = await waitReceipt(hash);
+        if (s.saveAs) {
+          if (!receipt.contractAddress) throw new Error("مفيش عنوان عقد في الإيصال: " + s.label);
+          state.addr[s.saveAs] = receipt.contractAddress;
+        }
+        state.done[s.id] = { hash: hash };
+        saveState(state);
+      } catch(e) {
+        s.running = false; s.failed = true; renderSteps(steps);
+        throw new Error("وقفت عند: " + s.label + "\n" + (e && e.message ? e.message : e) +
+          "\nصلّح السبب واضغط «انشر» تاني وهيكمل من هنا.");
+      }
+      s.running = false; renderSteps(steps);
+    }
+    var result = {
+      network: "sepolia", chainId: SEPOLIA, deployer: account,
+      faucetV2: state.addr.faucetV2,
+      claim: { SOUL: "0.01 (funded) — SOUL only, no other tokens" },
+      cooldownSeconds: 86400,
+      soulFunded: $("soulfund").value,
+      env: { VITE_FAUCET_V2_ADDRESS: state.addr.faucetV2 }
+    };
+    $("result").value = JSON.stringify(result, null, 2);
+    $("resultcard").style.display = "block";
+    $("resultcard").scrollIntoView({ behavior: "smooth" });
+  } catch(e){ showErr(e && e.message ? e.message : String(e)); }
+  await refreshWallet();
+});
+$("copy").addEventListener("click", function(){
+  var ta = $("result"); ta.select();
+  if (navigator.clipboard) navigator.clipboard.writeText(ta.value);
+  else document.execCommand("copy");
+});
+$("reset").addEventListener("click", function(){
+  if (!confirm("مسح تقدم النشر المحفوظ؟ العقود المنشورة فعلًا مش هتتمسح من الشبكة.")) return;
+  state = { addr: {}, done: {} }; saveState(state);
+  $("steps").innerHTML = ""; $("resultcard").style.display = "none";
+});
+refreshWallet().catch(function(e){ showErr(String(e && e.message ? e.message : e)); });
+</script>
+</body>
+</html>

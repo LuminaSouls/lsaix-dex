@@ -154,49 +154,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
   const errText = useCallback((e: unknown): string => {
-    const msg = e instanceof Error ? e.message : String(e);
-    const map: Record<string, [string, string]> = {
-      INSUFFICIENT: ['رصيد غير كافٍ', 'Insufficient balance'],
-      INSUFFICIENT_TOKENS: ['رصيد العملة غير كافٍ للإيداع في البيع المسبق', 'Insufficient token balance for presale escrow'],
-      SLIPPAGE: ['تجاوز الانزلاق المسموح — حاول مجددًا', 'Slippage exceeded — try again'],
-      NO_ROUTE: ['لا يوجد مسار سيولة', 'No liquidity route'],
-      NO_WALLET: ['سجّل الدخول بجوجل أولًا عشان محفظتك التلقائية تتفتح', 'Sign in with Google first so your automatic wallet opens'],
-      NEED_SOUL_FEE: ['محتاج SOUL لرسوم المنصة عشان تكمل المعاملة دي', 'You need SOUL for the platform fee to complete this transaction'],
-      COOLDOWN: ['الصنبور في فترة انتظار (24 ساعة)', 'Faucet cooling down (24 hours)'],
-      FAUCET_PAUSED: ['الصنبور متوقف مؤقتًا', 'Faucet is paused'],
-      ALREADY_CHECKED_IN: ['سجلت دخولك اليوم بالفعل', 'Already checked in today'],
-      CODE_INVALID: ['الكود غير صحيح', 'Invalid code'],
-      CODE_INVALID_ATTEMPT: ['كود غير صالح — سُجّلت المحاولة', 'Invalid code — attempt recorded'],
-      FAUCET_ABUSE: ['طلبات صنبور كثيرة — انتظر', 'Too many faucet requests — wait'],
-      BANNED: ['حسابك محظور', 'Your account is banned'],
-      CODE_INACTIVE: ['الكود معطّل', 'Code is inactive'],
-      CODE_EXPIRED: ['انتهت صلاحية الكود', 'Code expired'],
-      CODE_ALREADY: ['استخدمت هذا الكود من قبل', 'You already redeemed this code'],
-      CODE_FULL: ['اكتمل عدد مستخدمي الكود', 'Code fully redeemed'],
-      CODE_EXISTS: ['الكود موجود بالفعل', 'Code already exists'],
-      ALREADY_APPROVED: ['تم اعتماد متابعتك من قبل', 'Follow already approved'],
-      NO_LP: ['لا توجد سيولة لسحبها', 'No liquidity to remove'],
-      NO_POSITION: ['لا يوجد مركز تخزين', 'No staking position'],
-      NOT_LIVE: ['البيع المسبق ليس مباشرًا الآن', 'Presale is not live'],
-      BELOW_MIN: ['أقل من الحد الأدنى للمساهمة', 'Below minimum contribution'],
-      ABOVE_MAX: ['أعلى من الحد الأقصى للمساهمة', 'Above maximum contribution'],
-      HARD_CAP: ['سيتجاوز الحد الأقصى للبيع', 'Would exceed hard cap'],
-      CANNOT_FINALIZE: ['لا يمكن الإنهاء الآن', 'Cannot finalize now'],
-      NOT_FINALIZED: ['لم يتم إنهاء البيع بعد', 'Presale not finalized yet'],
-      NOTHING_TO_CLAIM: ['لا شيء لاستلامه', 'Nothing to claim'],
-      NO_REFUND: ['الاسترداد غير متاح', 'Refund not available'],
-      NOTHING_TO_REFUND: ['لا شيء لاسترداده', 'Nothing to refund'],
-      CANNOT_CANCEL: ['لا يمكن الإلغاء', 'Cannot cancel'],
-      SYMBOL_TAKEN: ['الرمز مستخدم بالفعل', 'Symbol already taken'],
-      NO_TOKEN: ['اختر عملة موجودة أولًا', 'Create/select a token first'],
-    };
-    if (msg.includes('MAINNET_LOCKED')) return lang === 'ar' ? 'مقفل: التداول على Sepolia فقط، والشبكة الرئيسية للقراءة فقط.' : 'Locked: trading is Sepolia-only; mainnet is read-only.';
-    if (msg.includes('InsufficientSoulForFee')) return lang === 'ar' ? 'محتاج SOUL لرسوم المنصة عشان تكمل المعاملة دي' : 'You need SOUL for the platform fee to complete this transaction';
-    const hit = map[msg];
-    if (hit) return lang === 'ar' ? hit[0] : hit[1];
-    return msg.length > 220 ? msg.slice(0, 220) + '…' : msg;
-  }, [lang]);
-
+    // Collect nested viem/RPC messages so contract error names/selectors
+    // buried in `cause` still map to a message in the selected UI language.
+    // Raw payloads are NEVER shown to the user.
+    const parts: string[] = [];
+    let cur: unknown = e;
+    for (let i = 0; i < 5 && cur; i++) {
+      if (cur instanceof Error) { parts.push(cur.message); cur = (cur as { cause?: unknown }).cause; }
+      else { parts.push(String(cur)); break; }
+    }
+    const msg = parts.join(' | ');
+    const has = (...needles: string[]) => needles.some((n) => msg.includes(n));
+    if (has('MAINNET_LOCKED')) return t('mainnetLocked');
+    if (has('TransferFromFailed', '0x7939f424', 'ERC20InsufficientAllowance', 'ERC20InsufficientBalance', 'TRANSFER_FROM_FAILED')) return t('transferFromFailed');
+    if (has('ApproveFailed', 'ALLOWANCE_FAILED')) return t('allowanceFailed');
+    if (has('InsufficientSoulForFee', 'NEED_SOUL_FEE')) return t('needSoulFee');
+    if (has('InsufficientFaucetBalance', 'FAUCET_EMPTY')) return t('faucetEmpty');
+    if (has('CooldownActive', 'COOLDOWN')) return t('faucetCooldown');
+    if (has('InsufficientLiquidity', 'LIQUIDITY_TOO_LOW')) return t('liquidityTooLow');
+    if (has('InsufficientOutputAmount', 'SLIPPAGE', 'Expired', 'ExcessiveInputAmount')) return t('swapBalanceChanged');
+    if (has('NO_ROUTE', 'PairNotFound', 'SoulFeePairMissing')) return t('noRoute');
+    if (has('NO_WALLET', 'NO_ACCOUNT', 'WALLET_LOCKED')) return t('noWallet');
+    if (has('OWNER_ONLY', 'OwnableUnauthorizedAccount', 'ADMIN_ONLY')) return t('ownerOnly');
+    if (has('BANNED', 'Banned')) return t('bannedTitle');
+    if (has('ALREADY_CHECKED_IN')) return t('checkedInToday');
+    if (has('CODE_INVALID_ATTEMPT', 'CODE_INVALID')) return t('codeInvalidAttempt');
+    if (has('FAUCET_ABUSE')) return t('faucetAbuse');
+    if (/user rejected|denied|rejected the request/i.test(msg)) return t('txRejected');
+    if (/insufficient funds|exceeds balance|INSUFFICIENT/i.test(msg)) return t('insufficient');
+    if (/network|fetch|timeout|RPC|HTTP request failed/i.test(msg)) return t('networkError');
+    return t('error');
+  }, [t]);
   const refreshOnchain = useCallback(async () => {
     if (!isDeployed || !address) return;
     try {
@@ -225,12 +213,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setGoogleProfile = useCallback((prof: GoogleProfile | null) => { setGoogleProfileState(prof); }, []);
   const connect = useCallback(async () => {
     if (address) return;
-    if (!googleProfile) { toast(lang === 'ar' ? 'سجّل الدخول بجوجل من الإعدادات عشان محفظتك تتفتح' : 'Sign in with Google in Settings so your wallet opens', 'info'); go('settings'); return; }
+    if (!googleProfile) { toast(t('googleSignInSettings'), 'info'); go('settings'); return; }
     setConnecting(true);
     try { await openWalletFor(googleProfile); }
     catch (e) { toast(errText(e), 'err'); }
     finally { setConnecting(false); }
-  }, [address, googleProfile, openWalletFor, lang, toast, errText, go]);
+  }, [address, googleProfile, openWalletFor, t, toast, errText, go]);
   const disconnect = useCallback(() => {
     // Lock the automatic wallet in memory (encrypted copy stays on device).
     setAutoAccount(null); setAddress(null); setChainId(null); setOnchainBalances(null);

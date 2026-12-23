@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LuminaSouls DEX — نشر FaucetV2 (0.01 SOUL فقط) على Sepolia</title>
+<style>
+  :root{--bg:#120826;--card:#1e0f3d;--gold:#f5c542;--gold2:#ffdf8e;--txt:#f4efff;--mut:#b9a8e8;--ok:#3ddc84;--err:#ff6b6b;--warn:#ffb020}
+  *{box-sizing:border-box} body{margin:0;background:radial-gradient(1000px 600px at 50% -10%,#3b1a7a,var(--bg));color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
+  .wrap{max-width:760px;margin:0 auto}
+  h1{font-size:24px;margin:8px 0 2px;color:var(--gold2)} .sub{color:var(--mut);margin:0 0 16px;font-size:14px;line-height:1.7}
+  .card{background:var(--card);border:1px solid #432a7d;border-radius:16px;padding:16px;margin-bottom:14px}
+  button{background:linear-gradient(180deg,var(--gold2),var(--gold));color:#2a1a00;border:0;border-radius:12px;padding:14px 18px;font-size:16px;font-weight:700;width:100%;cursor:pointer}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:transparent;color:var(--mut);border:1px solid #432a7d;font-weight:400;font-size:13px;padding:9px}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:14px;flex-wrap:wrap}
+  .mono{font-family:ui-monospace,Menlo,monospace;direction:ltr;unicode-bidi:embed;word-break:break-all;font-size:12.5px}
+  .warn{background:#3d2a00;border:1px solid var(--warn);color:#ffe1a8;border-radius:12px;padding:12px;font-size:14px;line-height:1.7;display:none;margin-bottom:12px}
+  .err{background:#3d0a0a;border:1px solid var(--err);color:#ffc9c9;border-radius:12px;padding:12px;font-size:14px;line-height:1.7;display:none;margin-bottom:12px;white-space:pre-wrap}
+  #steps{list-style:none;margin:0;padding:0;font-size:13.5px}
+  #steps li{padding:7px 4px;border-bottom:1px solid #2c1857;display:flex;gap:8px;align-items:baseline}
+  #steps .st{flex:0 0 22px;text-align:center}
+  #steps a{color:var(--gold);direction:ltr;unicode-bidi:embed}
+  #steps .done{color:var(--mut)} #steps .run{color:var(--gold2);font-weight:700} #steps .fail{color:var(--err)}
+  textarea{width:100%;min-height:240px;background:#0d0520;color:#c9f7d4;border:1px solid #432a7d;border-radius:12px;padding:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;direction:ltr}
+  label.chk{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:1.6;margin:10px 0}
+  input[type=text]{width:100%;background:#0d0520;color:var(--txt);border:1px solid #432a7d;border-radius:10px;padding:11px;font-size:15px;direction:ltr}
+  .pill{display:inline-block;border:1px solid var(--gold);color:var(--gold2);border-radius:999px;padding:2px 10px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>✨ نشر FaucetV2 — 0.01 SOUL فقط</h1>
+  <p class="sub">الصنبور الجديد هيدي <b>0.01 SOUL فقط</b> كل 24 ساعة لكل محفظة — <b>لا عملات تانية</b>.
+  SOUL معروضه ثابت ومفيش دالة سكّ في عقده الحالي، فهيتصرف من رصيد تموّله محفظة المشروع هنا،
+  ولوحة الأدمن هتنبّهك عند الانخفاض وتجهّز إعادة التمويل. العقد نفسه يدعم السكّ وقت المطالبة مستقبلًا
+  لو صدر SOUL بصلاحية minter، لكن النشر ده بيضبط SOUL فقط.
+  افتح الصفحة من متصفح محفظة المشروع (MetaMask / OKX) على <b>Ethereum Sepolia</b> فقط.
+  الصفحة <b>لا تطلب أبدًا</b> كلمات الاسترداد أو المفتاح الخاص.</p>
+
+  <div class="card">
+    <div class="row"><span>الشبكة المطلوبة</span><b>Ethereum Sepolia (11155111)</b></div>
+    <div class="row"><span>محفظة المشروع</span><span class="mono">0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6</span></div>
+    <div class="row"><span>المحفظة المتصلة</span><span class="mono" id="acct">—</span></div>
+    <div class="row"><span>الرصيد</span><b id="bal">—</b></div>
+    <div class="row"><span>الحالة</span><span id="netstat" class="pill">غير متصل</span></div>
+  </div>
+
+  <div class="warn" id="warn"></div>
+  <div class="err" id="err"></div>
+  <label class="chk" id="ackwrap" style="display:none"><input type="checkbox" id="ack">
+    <span>أنا فاهم إن المحفظة المتصلة مش محفظة المشروع، وإن ملكية الصنبور هتروح للمحفظة المتصلة دي، وتمويل SOUL هيتخصم منها.</span></label>
+
+  <div class="card">
+    <label style="font-size:14px">تمويل SOUL للصنبور (0.01 لكل مطالبة — 50000 تكفي 5,000,000 مطالبة)</label>
+    <div style="height:6px"></div>
+    <input type="text" id="soulfund" value="50000" inputmode="decimal">
+    <button id="connect">🔗 توصيل المحفظة</button>
+    <div style="height:10px"></div>
+    <button id="deploy" disabled>🚀 انشر FaucetV2 (0.01 SOUL فقط)</button>
+    <p class="sub" style="margin:10px 0 0">4 معاملات فقط: نشر الصنبور، ضبط 0.01 SOUL، تمويل SOUL، وربط الإشراف. وافق على كل واحدة في محفظتك.
+    لو وقفت في النص، ارجع واضغط تاني وهيكمل من مكان ما وقف (التقدم محفوظ على الجهاز ده).</p>
+    <div style="height:10px"></div>
+    <button class="ghost" id="reset">مسح تقدم النشر المحفوظ على الجهاز ده</button>
+  </div>
+
+  <div class="card"><h3 style="margin:0 0 8px">خطوات النشر</h3><ul id="steps"></ul></div>
+
+  <div class="card" id="resultcard" style="display:none">
+    <h3 style="margin:0 0 8px">🎉 العناوين — انسخها وابعتها عشان نوصل الواجهة</h3>
+    <textarea id="result" readonly></textarea>
+    <div style="height:10px"></div>
+    <button id="copy">📋 نسخ JSON العناوين</button>
+  </div>
+</div>
+
+<script id="app">
+"use strict";
+var BYTECODE = {"FaucetV2":"0x608060405234801561001057600080fd5b506040516116df3803806116df83398101604081905261002f9161010c565b816001600160a01b03811661005e57604051631e4fbdf760e01b81526000600482015260240160405180910390fd5b610067816100bc565b5060017f9b779b17422d0df92223018b32b4d1fa46e071723d6817e2486d003becc55f00556001600160a01b0382166100b35760405163d92e233d60e01b815260040160405180910390fd5b60015550610146565b600080546001600160a01b038381166001600160a01b0319831681178455604051919092169283917f8be0079c531659141344cd1fd0a4f28419497f9722a3daafe3b4186f6b6457e09190a35050565b6000806040838503121561011f57600080fd5b82516001600160a01b038116811461013657600080fd5b6020939093015192949293505050565b61158a806101556000396000f3fe608060405234801561001057600080fd5b50600436106101425760003560e01c80637c654303116100b8578063cea9d26f1161007c578063cea9d26f14610270578063de5f56b714610283578063e0aa15b914610296578063ec2c12b91461029e578063f2fde38b146102b1578063fe136c4e146102c457600080fd5b80637c654303146102085780637f48e938146102105780638456cb59146102305780638da5cb5b14610238578063aaa075981461025d57600080fd5b80634fc3f41a1161010a5780634fc3f41a146101b65780635c975abb146101c95780636785f337146101e7578063715018a6146101ef578063732ca552146101f7578063787a08a6146101ff57600080fd5b806303822d3b1461014757806311a163e91461017a5780633f4ba83a1461018d578063443db9d4146101975780634e71d92d146101ae575b600080fd5b6101676101553660046112f7565b60036020526000908152604090205481565b6040519081526020015b60405180910390f35b6101676101883660046112f7565b61033e565b610195610392565b005b61019f6103a4565b60405161017193929190611350565b610195610571565b6101956101c43660046113e7565b6107c6565b600054600160a01b900460ff165b6040519015158152602001610171565b610167600a81565b610195610809565b6101d761081b565b61016760015481565b6101d76109e6565b61016761021e3660046112f7565b60046020526000908152604090205481565b6101956109f5565b6000546001600160a01b03165b6040516001600160a01b039091168152602001610171565b600254610245906001600160a01b031681565b61019561027e366004611400565b610a05565b6101956102913660046112f7565b610a9a565b600554610167565b6101956102ac36600461144a565b610aec565b6101956102bf3660046112f7565b610c42565b6103216102d23660046112f7565b6001600160a01b03166000908152600660209081526040918290208251606081018452815480825260019092015460ff8082161515948301859052610100909104161515930183905292909190565b604080519384529115156020840152151590820152606001610171565b6001600160a01b0381166000908152600360205260408120548082036103675750600092915050565b60006001548261037791906114a0565b905080421015610387578061038a565b60005b949350505050565b61039a610c80565b6103a2610cad565b565b606080606060058054806020026020016040519081016040528092919081815260200182805480156103ff57602002820191906000526020600020905b81546001600160a01b031681526001909101906020018083116103e1575b50505050509250825167ffffffffffffffff811115610420576104206114b9565b604051908082528060200260200182016040528015610449578160200160208202803683370190505b509150825167ffffffffffffffff811115610466576104666114b9565b60405190808252806020026020018201604052801561048f578160200160208202803683370190505b50905060005b835181101561056b576000600660008684815181106104b6576104b66114cf565b6020908102919091018101516001600160a01b0316825281810192909252604090810160002081516060810183528154815260019091015460ff8082161515948301949094526101009004909216151590820181905290915061051a57600061051d565b80515b84838151811061052f5761052f6114cf565b6020026020010181815250508060200151838381518110610552576105526114cf565b9115156020928302919091019091015250600101610495565b50909192565b610579610d02565b610581610d2d565b61058a33610d49565b156105a857604051637064572b60e01b815260040160405180910390fd5b3360009081526003602052604090205480158015906105d257506001546105cf90826114a0565b42105b15610609576001546105e490826114a0565b60405163c1ab61a160e01b815260040161060091815260200190565b60405180910390fd5b610611610dd3565b60000361063157604051633f78561160e01b815260040160405180910390fd5b60005b6005548110156107a55760006006600060058481548110610657576106576114cf565b60009182526020808320909101546001600160a01b0316835282810193909352604091820190208151606081018352815481526001919091015460ff8082161515948301949094526101009004909216158015918301829052919250906106c057508060200151155b80156107545750805160058054849081106106dd576106dd6114cf565b6000918252602090912001546040516370a0823160e01b81523060048201526001600160a01b03909116906370a0823190602401602060405180830381865afa15801561072e573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061075291906114e5565b105b1561079c576005828154811061076c5761076c6114cf565b60009182526020909120015460405162631bb360e91b81526001600160a01b039091166004820152602401610600565b50600101610634565b506107ae610e48565b506103a2600160008051602061153583398151915255565b6107ce610c80565b60018190556040518181527f583d8b24c5439ab7d810e51e37e8db41ba66f1168fd7b752ceae0c7681c5272c9060200160405180910390a150565b610811610c80565b6103a26000610ff7565b6000610825610d2d565b61082e33610d49565b806108425750600054600160a01b900460ff165b1561084f575060006109cc565b336000908152600360205260409020548015801590610879575060015461087690826114a0565b42105b1561099657336000908152600460205260408120546108999060016114a0565b336000818152600460205260409081902083905551919250907f1f7c0536618203127f65e4cdbb0aee9aa45458bad1d55dc6d6849c80408eb001906108e19084815260200190565b60405180910390a2600a811015801561090457506002546001600160a01b031615155b1561098b5760025460408051633f08e8e360e11b81523360048201526024810191909152601160448201527066617563657420636c61696d207370616d60781b60648201526001600160a01b0390911690637e11d1c690608401600060405180830381600087803b15801561097857600080fd5b505af1925050508015610989575060015b505b6000925050506109cc565b61099e610dd3565b15806109af57506109ad611047565b155b156109be5760009150506109cc565b6109c6610e48565b60019150505b6109e3600160008051602061153583398151915255565b90565b60006109f0611047565b905090565b6109fd610c80565b6103a261118e565b610a0d610c80565b6001600160a01b038216610a345760405163d92e233d60e01b815260040160405180910390fd5b610a486001600160a01b03841683836111d1565b816001600160a01b0316836001600160a01b03167f3af790fafda720819b2fc6e15090606e81154e0ac9a92d38ecad006d99d20ecc83604051610a8d91815260200190565b60405180910390a3505050565b610aa2610c80565b600280546001600160a01b0319166001600160a01b0383169081179091556040517fdbf77d2c9b610e3334cbceaee0967e0e0f2aeea24eae877958ec0c8bccfc646c90600090a250565b610af4610c80565b6001600160a01b038316610b1b5760405163d92e233d60e01b815260040160405180910390fd5b6001600160a01b0383166000908152600760205260408120549003610b9557600580546001810182557f036b6384b5eca791c62761152d0c79bb0604c104a5fb6f4eb0703f3154bb3db00180546001600160a01b0319166001600160a01b0386169081179091559054600091825260076020526040909120555b604080516060808201835284825283151560208084018281528715158587018181526001600160a01b038b1660008181526006865289902097518855925160019097018054915161ffff1990921697151561ff0019169790971761010091151591909102179095558551888152918201929092529384019290925290917f617cf9eea85e05c4e7dc0764f23727cb85e5a16443f3bf2f640ba8d6d7fa233d910160405180910390a2505050565b610c4a610c80565b6001600160a01b038116610c7457604051631e4fbdf760e01b815260006004820152602401610600565b610c7d81610ff7565b50565b6000546001600160a01b031633146103a25760405163118cdaa760e01b8152336004820152602401610600565b610cb561120b565b6000805460ff60a01b191690557f5db9ee0a495bf2e6ff9c91a7834c1ba4fdd244a5e8aa4e537bd38aeae4b073aa335b6040516001600160a01b03909116815260200160405180910390a1565b600054600160a01b900460ff16156103a25760405163d93c066560e01b815260040160405180910390fd5b610d35611235565b600260008051602061153583398151915255565b6002546000906001600160a01b03168015801590610dcc57506040516397f735d560e01b81526001600160a01b0384811660048301528216906397f735d590602401602060405180830381865afa158015610da8573d6000803e3d6000fd5b505050506040513d601f19601f82011682018060405250810190610dcc91906114fe565b9392505050565b6000805b600554811015610e44576006600060058381548110610df857610df86114cf565b60009182526020808320909101546001600160a01b0316835282019290925260400190206001015460ff6101009091041615610e3c5781610e388161151b565b9250505b600101610dd7565b5090565b3360009081526003602052604081204290555b600554811015610fc957600060058281548110610e7a57610e7a6114cf565b60009182526020808320909101546001600160a01b0316808352600682526040928390208351606081018552815481526001919091015460ff80821615159483019490945261010090049092161515928201839052925090610edd575050610fc1565b806020015115610f4f5780516040516340c10f1960e01b815233600482015260248101919091526001600160a01b038316906340c10f1990604401600060405180830381600087803b158015610f3257600080fd5b505af1158015610f46573d6000803e3d6000fd5b50505050610f67565b8051610f67906001600160a01b0384169033906111d1565b805160208201516040516001600160a01b0385169233927fab131d2a86241ab2aba1961e6707e29ca52221518c61d74ccb7d7ca7b4f0a4a192610fb69291909182521515602082015260400190565b60405180910390a350505b600101610e5b565b5060405133907fb449c24d261a59627b537c8c41c57ab559f4205c56bea745ff61c5521bece21490600090a2565b600080546001600160a01b038381166001600160a01b0319831681178455604051919092169283917f8be0079c531659141344cd1fd0a4f28419497f9722a3daafe3b4186f6b6457e09190a35050565b6000805b600554811015611186576000600660006005848154811061106e5761106e6114cf565b60009182526020808320909101546001600160a01b0316835282810193909352604091820190208151606081018352815481526001919091015460ff808216151594830194909452610100900490921615801591830191909152909150806110d7575080602001515b156110e2575061117e565b805160058054849081106110f8576110f86114cf565b6000918252602090912001546040516370a0823160e01b81523060048201526001600160a01b03909116906370a0823190602401602060405180830381865afa158015611149573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061116d91906114e5565b101561117c5760009250505090565b505b60010161104b565b506001905090565b611196610d02565b6000805460ff60a01b1916600160a01b1790557f62e78cea01bee320cd4e420270b5ea74000d11b0c9f74754ebdbfc544b05a258610ce53390565b6111de838383600161126e565b61120657604051635274afe760e01b81526001600160a01b0384166004820152602401610600565b505050565b600054600160a01b900460ff166103a257604051638dfc202b60e01b815260040160405180910390fd5b611250600060026000805160206115358339815191526112d4565b156103a257604051633ee5aeb560e01b815260040160405180910390fd5b60405163a9059cbb60e01b60008181526001600160a01b038616600452602485905291602083604481808b5af1925060016000511483166112c85783831516156112bb573d6000823e3d81fd5b6000873b113d1516831692505b60405250949350505050565b5414919050565b80356001600160a01b03811681146112f257600080fd5b919050565b60006020828403121561130957600080fd5b610dcc826112db565b60008151808452602080850194506020840160005b83811015611345578151151587529582019590820190600101611327565b509495945050505050565b606080825284519082018190526000906020906080840190828801845b828110156113925781516001600160a01b03168452928401929084019060010161136d565b5050508381038285015285518082528683019183019060005b818110156113c7578351835292840192918401916001016113ab565b505084810360408601526113db8187611312565b98975050505050505050565b6000602082840312156113f957600080fd5b5035919050565b60008060006060848603121561141557600080fd5b61141e846112db565b925061142c602085016112db565b9150604084013590509250925092565b8015158114610c7d57600080fd5b60008060006060848603121561145f57600080fd5b611468846112db565b925060208401359150604084013561147f8161143c565b809150509250925092565b634e487b7160e01b600052601160045260246000fd5b808201808211156114b3576114b361148a565b92915050565b634e487b7160e01b600052604160045260246000fd5b634e487b7160e01b600052603260045260246000fd5b6000602082840312156114f757600080fd5b5051919050565b60006020828403121561151057600080fd5b8151610dcc8161143c565b60006001820161152d5761152d61148a565b506001019056fe9b779b17422d0df92223018b32b4d1fa46e071723d6817e2486d003becc55f00a2646970667358221220baf76d174de3a94592782a92dff8b341d4fb0086d0816e8250fa6605dec9ee5864736f6c63430008180033"};
+var SELECTORS = {"setToken(address,uint256,bool)":"0xec2c12b9","transfer(address,uint256)":"0xa9059cbb","setModeration(address)":"0xde5f56b7"};
+
+var PROJECT_WALLET = "0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6";
+var SEPOLIA = 11155111;
+var EXISTING = {
+  soul: "0x1a0b384566ecfcca6b155e5485f8ea368dce333a",
+  weth: "0x07ec1690f9caa59b525612dc23d8407e3b5db061",
+  factory: "0xcd1b0c2149b666ac0f3fe7d6d8691d567cd61f8a",
+  router: "0xa929cfec0bc4a4d99644c5b6d08536aecb2aebf5",
+  moderation: "0x03bcac6e3204b9f7abd4d44830d959c902db6447"
+};
+function e18(x){ return (BigInt(Math.round(x*1e6)) * 10n**12n).toString(); }
+function parseDec(s, dec){
+  var parts = String(s).trim().split(".");
+  if (!/^\d+$/.test(parts[0]) || (parts[1] && !/^\d+$/.test(parts[1]))) throw new Error("مبلغ غير صالح: " + s);
+  var frac = (parts[1] || "").slice(0, dec).padEnd(dec, "0");
+  return (BigInt(parts[0]) * 10n**BigInt(dec) + BigInt(frac || "0")).toString();
+}
+/* ===== Minimal ABI encoder ===== */
+function pad32(hex){ while (hex.length < 64) hex = "0" + hex; return hex; }
+function encWord(type, v){
+  if (type === "address") return pad32(String(v).toLowerCase().replace(/^0x/, ""));
+  if (type === "bool") return pad32(v ? "1" : "0");
+  if (/^uint/.test(type)) return pad32(BigInt(v).toString(16));
+  throw new Error("unsupported type " + type);
+}
+function encString(s){
+  var bytes = new TextEncoder().encode(s), hex = "";
+  bytes.forEach(function(b){ hex += b.toString(16).padStart(2, "0"); });
+  while (hex.length % 64) hex += "0";
+  return pad32(bytes.length.toString(16)) + hex;
+}
+function encode(types, values){
+  var head = "", tail = "", offset = types.length * 32;
+  for (var i = 0; i < types.length; i++){
+    if (types[i] === "string"){
+      var t = encString(values[i]);
+      head += pad32(offset.toString(16)); tail += t; offset += t.length / 2;
+    } else head += encWord(types[i], values[i]);
+  }
+  return head + tail;
+}
+function callData(sig, types, values){
+  var sel = SELECTORS[sig];
+  if (!sel) throw new Error("missing selector " + sig);
+  return sel + encode(types, values);
+}
+function deployData(name, types, values){
+  var bc = BYTECODE[name];
+  if (!bc) throw new Error("missing bytecode " + name);
+  return bc + (types && types.length ? encode(types, values) : "");
+}
+
+function buildSteps(me, soulFund){
+  var S = [], A = function(k){ return function(c){ return c.addr[k]; }; };
+  function dep(id, label, name, types, vals, saveAs){
+    S.push({ id:id, label:label, deploy:name, saveAs:saveAs,
+      data:function(c){ return deployData(name, types, vals.map(function(v){ return typeof v === "function" ? v(c) : v; })); } });
+  }
+  function call(id, label, to, sig, types, vals, value){
+    S.push({ id:id, label:label, to:to, value:value || "0",
+      data:function(c){ return callData(sig, types, vals.map(function(v){ return typeof v === "function" ? v(c) : v; })); } });
+  }
+  dep("dep-faucetv2", "نشر FaucetV2 (انتظار 24 ساعة)", "FaucetV2",
+    ["address","uint256"], [me, "86400"], "faucetV2");
+  call("cfg-soul", "ضبط المطالبة: 0.01 SOUL فقط (من رصيد ممول)", A("faucetV2"),
+    "setToken(address,uint256,bool)", ["address","uint256","bool"], [EXISTING.soul, e18(0.01), false]);
+  if (BigInt(soulFund) > 0n) {
+    call("fund-soul", "تمويل الصنبور بـSOUL من محفظة المشروع", EXISTING.soul,
+      "transfer(address,uint256)", ["address","uint256"], [A("faucetV2"), soulFund]);
+  }
+  call("mod-faucetv2", "تفعيل الإشراف على الصنبور", A("faucetV2"),
+    "setModeration(address)", ["address"], [EXISTING.moderation]);
+  return S;
+}
+
+/* ===== Wallet plumbing ===== */
+var eth = window.ethereum;
+var account = null;
+var LS_KEY = "lsaix.faucetv2.deploy.v1";
+function loadState(){ try { return JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch(e){ return {}; } }
+function saveState(s){ try { localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch(e){} }
+var state = loadState(); // { addr:{}, done:{} }
+if (!state.addr) state.addr = {};
+if (!state.done) state.done = {};
+
+function $(id){ return document.getElementById(id); }
+function showErr(m){ var e = $("err"); e.textContent = m; e.style.display = m ? "block" : "none"; }
+function rpc(method, params){ return eth.request({ method: method, params: params || [] }); }
+function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+async function refreshWallet(){
+  if (!eth) { showErr("مفيش محفظة في المتصفح ده. افتح الصفحة من متصفح MetaMask أو OKX."); return; }
+  var accounts = await rpc("eth_accounts");
+  account = accounts && accounts[0] ? accounts[0] : null;
+  $("acct").textContent = account || "—";
+  var chainId = parseInt(await rpc("eth_chainId"), 16);
+  var okNet = chainId === SEPOLIA;
+  $("netstat").textContent = !account ? "غير متصل" : okNet ? "Sepolia ✓" : "شبكة غلط (" + chainId + ")";
+  if (account) {
+    var bal = BigInt(await rpc("eth_getBalance", [account, "latest"]));
+    $("bal").textContent = (Number(bal) / 1e18).toFixed(4) + " Sepolia ETH";
+  }
+  var isProject = account && account.toLowerCase() === PROJECT_WALLET;
+  var warn = $("warn");
+  if (account && !isProject) {
+    warn.textContent = "⚠️ المحفظة المتصلة مش محفظة المشروع. الملكية وتمويل SOUL هيبقوا من المحفظة دي.";
+    warn.style.display = "block"; $("ackwrap").style.display = "flex";
+  } else { warn.style.display = "none"; $("ackwrap").style.display = "none"; }
+  $("deploy").disabled = !(account && okNet && (isProject || $("ack").checked));
+}
+$("ack").addEventListener("change", refreshWallet);
+$("connect").addEventListener("click", async function(){
+  showErr("");
+  try {
+    await rpc("eth_requestAccounts");
+    try { await rpc("wallet_switchEthereumChain", [{ chainId: "0xaa36a7" }]); }
+    catch(e) {
+      if (e && e.code === 4902) {
+        await rpc("wallet_addEthereumChain", [{ chainId: "0xaa36a7", chainName: "Ethereum Sepolia",
+          nativeCurrency: { name: "Sepolia ETH", symbol: "ETH", decimals: 18 },
+          rpcUrls: ["https://ethereum-sepolia-rpc.publicnode.com"],
+          blockExplorerUrls: ["https://sepolia.etherscan.io"] }]);
+      } else throw e;
+    }
+    await refreshWallet();
+  } catch(e){ showErr("فشل التوصيل: " + (e && e.message ? e.message : e)); }
+});
+if (eth && eth.on) { eth.on("accountsChanged", refreshWallet); eth.on("chainChanged", refreshWallet); }
+
+function renderSteps(steps){
+  var ul = $("steps"); ul.innerHTML = "";
+  steps.forEach(function(s){
+    var li = document.createElement("li");
+    var done = state.done[s.id];
+    li.className = done ? "done" : (s.running ? "run" : (s.failed ? "fail" : ""));
+    var icon = done ? "✅" : s.running ? "⏳" : s.failed ? "❌" : "•";
+    var extra = "";
+    if (done && done.hash) extra = ' <a target="_blank" rel="noopener" href="https://sepolia.etherscan.io/tx/' + done.hash + '">tx↗</a>';
+    if (s.saveAs && state.addr[s.saveAs]) extra += ' <span class="mono">' + state.addr[s.saveAs] + "</span>";
+    li.innerHTML = '<span class="st">' + icon + "</span><span>" + s.label + extra + "</span>";
+    ul.appendChild(li);
+  });
+}
+
+async function waitReceipt(hash){
+  for (var i = 0; i < 120; i++) {
+    var r = await rpc("eth_getTransactionReceipt", [hash]);
+    if (r) {
+      if (r.status === "0x0") throw new Error("المعاملة فشلت على الشبكة (revert): " + hash);
+      return r;
+    }
+    await sleep(2500);
+  }
+  throw new Error("انتهت مهلة انتظار تأكيد المعاملة: " + hash);
+}
+
+$("deploy").addEventListener("click", async function(){
+  showErr("");
+  $("deploy").disabled = true;
+  try {
+    var soulFund = parseDec($("soulfund").value, 18);
+    var steps = buildSteps(account, soulFund);
+    renderSteps(steps);
+    for (var i = 0; i < steps.length; i++) {
+      var s = steps[i];
+      if (state.done[s.id]) continue;
+      s.running = true; renderSteps(steps);
+      try {
+        var tx = { from: account, data: s.data(state), value: "0x" + BigInt(s.value || "0").toString(16) };
+        if (!s.deploy) tx.to = typeof s.to === "function" ? s.to(state) : s.to;
+        var hash = await rpc("eth_sendTransaction", [tx]);
+        var receipt = await waitReceipt(hash);
+        if (s.saveAs) {
+          if (!receipt.contractAddress) throw new Error("مفيش عنوان عقد في الإيصال: " + s.label);
+          state.addr[s.saveAs] = receipt.contractAddress;
+        }
+        state.done[s.id] = { hash: hash };
+        saveState(state);
+      } catch(e) {
+        s.running = false; s.failed = true; renderSteps(steps);
+        throw new Error("وقفت عند: " + s.label + "\n" + (e && e.message ? e.message : e) +
+          "\nصلّح السبب واضغط «انشر» تاني وهيكمل من هنا.");
+      }
+      s.running = false; renderSteps(steps);
+    }
+    var result = {
+      network: "sepolia", chainId: SEPOLIA, deployer: account,
+      faucetV2: state.addr.faucetV2,
+      claim: { SOUL: "0.01 (funded) — SOUL only, no other tokens" },
+      cooldownSeconds: 86400,
+      soulFunded: $("soulfund").value,
+      env: { VITE_FAUCET_V2_ADDRESS: state.addr.faucetV2 }
+    };
+    $("result").value = JSON.stringify(result, null, 2);
+    $("resultcard").style.display = "block";
+    $("resultcard").scrollIntoView({ behavior: "smooth" });
+  } catch(e){ showErr(e && e.message ? e.message : String(e)); }
+  await refreshWallet();
+});
+$("copy").addEventListener("click", function(){
+  var ta = $("result"); ta.select();
+  if (navigator.clipboard) navigator.clipboard.writeText(ta.value);
+  else document.execCommand("copy");
+});
+$("reset").addEventListener("click", function(){
+  if (!confirm("مسح تقدم النشر المحفوظ؟ العقود المنشورة فعلًا مش هتتمسح من الشبكة.")) return;
+  state = { addr: {}, done: {} }; saveState(state);
+  $("steps").innerHTML = ""; $("resultcard").style.display = "none";
+});
+refreshWallet().catch(function(e){ showErr(String(e && e.message ? e.message : e)); });
+</script>
+</body>
+</html>

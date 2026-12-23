@@ -71,6 +71,10 @@ export const CONTRACTS = {
   factory: envAddr(env.VITE_FACTORY_ADDRESS || DEPLOYED.factory),
   router: envAddr(env.VITE_ROUTER_ADDRESS || DEPLOYED.router),
   faucet: envAddr(env.VITE_FAUCET_ADDRESS || DEPLOYED.faucet),
+  // FaucetV2 (mint-on-claim). Zero until the owner deploys it from
+  // deploy/faucet-v2.html; set VITE_FAUCET_V2_ADDRESS (and the new mintable
+  // token addresses) after deployment, or bake the address in here.
+  faucetV2: envAddr(env.VITE_FAUCET_V2_ADDRESS),
   soul: envAddr(env.VITE_SOUL_ADDRESS || DEPLOYED.soul),
   weth: envAddr(env.VITE_WETH_ADDRESS || DEPLOYED.weth),
   tusdc: envAddr(env.VITE_TUSDC_ADDRESS || DEPLOYED.tusdc),
@@ -95,7 +99,10 @@ export const rewardsDeployed = CONTRACTS.points !== ZERO;
 export const stakingDeployed = CONTRACTS.staking !== ZERO;
 export const checkinDeployed = CONTRACTS.checkin !== ZERO;
 export const launchpadDeployed = CONTRACTS.launchpad !== ZERO && CONTRACTS.tokenFactory !== ZERO;
-export const faucetDeployed = CONTRACTS.faucet !== ZERO;
+export const faucetDeployed = CONTRACTS.faucet !== ZERO || CONTRACTS.faucetV2 !== ZERO;
+/** Active faucet: FaucetV2 when configured, otherwise the legacy faucet. */
+export const ACTIVE_FAUCET: Address = CONTRACTS.faucetV2 !== ZERO ? CONTRACTS.faucetV2 : CONTRACTS.faucet;
+export const faucetIsV2 = CONTRACTS.faucetV2 !== ZERO;
 export const moderationDeployed = CONTRACTS.moderation !== ZERO;
 export const escrowDeployed = CONTRACTS.escrow !== ZERO;
 export const badgesDeployed = CONTRACTS.badges !== ZERO;

@@ -18,7 +18,7 @@ import {
 import { demoModRecordOf, demoTotalStaked } from '../lib/demo';
 import { readModRecord } from '../lib/onchain';
 import { renderGoogleButton } from '../lib/google';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { LANGS } from '../i18n';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
@@ -28,7 +28,7 @@ import {
   demoFaucet, demoReviewSocial, demoValueTusdc,
 } from '../lib/demo';
 import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, parseAmount, shortAddr, timeAgo } from '../lib/format';
-import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, sendOnchain, setFeeBpsOnchain } from '../lib/onchain';
+import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, sendOnchain, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
 import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
 import { qrMatrix } from '../lib/qr';
 import { ReferralAdmin } from '../components/Referral';
@@ -41,6 +41,10 @@ export function WalletPage() {
   const { t, demo, setDemo, deployed, address, chainId, connect, disconnect, connecting, toast, errText, addTx, lang, resetDemo, refreshOnchain, onchainBalances, go } = app;
   const tx = useTxConfirm();
   const [busy, setBusy] = useState(false);
+  const [walletPanel, setWalletPanel] = useState<'send' | 'receive' | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [faucetReadyAt, setFaucetReadyAt] = useState(0);
+  const [faucetCooldownSec, setFaucetCooldownSec] = useState(86400);
   const ar = lang === 'ar';
   // Refresh real balances every time the wallet page opens (and when the
   // account changes); until they land, balances are "loading", never demo.
@@ -57,7 +61,26 @@ export function WalletPage() {
     return { tok, b, val, price };
   }).sort((x, y) => y.val - x.val);
   const total = rows.reduce((a, r) => a + r.val, 0);
-  const cooldownLeft = FAUCET_COOLDOWN_MS - (Date.now() - demo.lastFaucetAt);
+  const loadFaucetStatus = useCallback(async () => {
+    if (!deployed || !address) return;
+    const st = await readFaucetStatus(address).catch(() => null);
+    if (!st) return;
+    setFaucetCooldownSec(Number(st.cooldownSec));
+    // Never let a lagging RPC read erase the just-claimed countdown.
+    setFaucetReadyAt((prev) => Math.max(prev, st.readyAtMs));
+  }, [deployed, address]);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  useEffect(() => {
+    setFaucetReadyAt(0);
+    void loadFaucetStatus();
+  }, [loadFaucetStatus]);
+  const cooldownLeft = deployed
+    ? faucetReadyAt - now
+    : demo.lastFaucetAt > 0 ? FAUCET_COOLDOWN_MS - (now - demo.lastFaucetAt) : 0;
+  const cooldownText = `${String(Math.floor(Math.max(0, cooldownLeft) / 3600000)).padStart(2, '0')}:${String(Math.floor(Math.max(0, cooldownLeft) / 60000) % 60).padStart(2, '0')}:${String(Math.floor(Math.max(0, cooldownLeft) / 1000) % 60).padStart(2, '0')}`;
   // Faucet gating uses ONLY the confirmed real Sepolia ETH balance: never
   // the demo ledger, and never while balances are still loading.
   const realEth = deployed ? onchainBalances?.ETH : undefined;
@@ -96,13 +119,13 @@ export function WalletPage() {
           if (deployed) {
             if (!address) { await connect(); return; }
             const h = await sendOnchain(sym, to, amount);
-            addTx(`${ar ? 'إرسال' : 'Send'} ${fmtRaw(amount, sym, 6)} ${sym} → ${shortAddr(to)}`, h);
+            addTx(`${t('send')} ${fmtRaw(amount, sym, 6)} ${sym} → ${shortAddr(to)}`, h);
             toast(t('txSent'), 'ok'); setSendAmt(''); void refreshOnchain();
             return h;
           }
           setDemo({ ...demo, balances: { ...demo.balances,
             [sym]: (BigInt(demo.balances[sym] ?? '0') - amount).toString() } });
-          addTx(`${ar ? 'إرسال' : 'Send'} ${fmtRaw(amount, sym, 6)} ${sym} → ${shortAddr(to)} (${t('demoBadge')})`);
+          addTx(`${t('send')} ${fmtRaw(amount, sym, 6)} ${sym} → ${shortAddr(to)} (${t('demoBadge')})`);
           toast(t('success'), 'ok'); setSendAmt('');
         } finally { setBusy(false); }
       },
@@ -134,12 +157,21 @@ export function WalletPage() {
       rows: FAUCET_AMOUNTS.map((f) => [f.symbol, `+${f.amount} ${f.symbol}`] as [string, string]),
       platformFeeSoul: null,
       networkFee: `~${FAUCET_EST_FEE_ETH} Sepolia ETH`,
+      closeOnSuccess: true,
+      after: () => {
+        // Countdown appears as soon as the form closes; the contract read
+        // then replaces this estimate with the exact ready time.
+        setFaucetReadyAt(Date.now() + faucetCooldownSec * 1000);
+        void loadFaucetStatus();
+      },
       action: async () => {
         setBusy(true);
         try {
           if (deployed) {
-            if (!address) { await connect(); return; }
-            const h = await claimFaucetOnchain(); addTx(t('claimFaucet'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
+            if (!address) { await connect(); throw new Error('NO_WALLET'); }
+            const h = await claimFaucetOnchain();
+            await waitForTx(h);
+            addTx(t('claimFaucet'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
           }
           setDemo(demoFaucet(demo));
           addTx(`${t('claimFaucet')} (${t('demoBadge')})`);
@@ -160,11 +192,118 @@ export function WalletPage() {
         <Stat k={t('myPoints')} v={fmtNum(demo.rewards.points, 0)} />
         <Stat k={t('network')} v={chainId === 1 ? 'Mainnet 🔒' : 'Sepolia'} />
       </div>
+      <div className="wallet-quick-actions" role="group" aria-label={t('walletActions')}>
+        <button type="button" className={`wallet-action${walletPanel === 'send' ? ' active' : ''}`}
+          aria-pressed={walletPanel === 'send'}
+          onClick={() => setWalletPanel((v) => v === 'send' ? null : 'send')}>
+          <NavIcon name="send" size={25} /><span>{t('send')}</span>
+        </button>
+        <button type="button" className={`wallet-action${walletPanel === 'receive' ? ' active' : ''}`}
+          aria-pressed={walletPanel === 'receive'}
+          onClick={() => setWalletPanel((v) => v === 'receive' ? null : 'receive')}>
+          <NavIcon name="receive" size={25} /><span>{t('receive')}</span>
+        </button>
+        <button type="button" className="wallet-action" onClick={() => go('trade')}>
+          <NavIcon name="swap" size={25} /><span>{t('swap')}</span>
+        </button>
+        <button type="button" className="wallet-action" onClick={() => go('stake')}>
+          <NavIcon name="stake" size={25} /><span>{t('navStake')}</span>
+        </button>
+      </div>
+      {walletPanel === 'send' && (
+      <div className="card" id="sec-send">
+        <h3><span className="row" style={{ gap: 8 }}>
+          <NavIcon name="send" size={20} />{t('send')}</span></h3>
+        <div className="field"><span>{t('chooseToken')}</span>
+          <div className="token-choice-grid">
+            {tokenList.map((tok) => (
+              <button key={tok.symbol} type="button"
+                className={`token-choice${sendTok.symbol === tok.symbol ? ' selected' : ''}`}
+                aria-pressed={sendTok.symbol === tok.symbol}
+                onClick={() => setSendSym(tok.symbol)}>
+                <TokenIcon sym={tok.symbol} size={30} />
+                <span className="grow"><b>{tok.symbol}</b><br />
+                  <span className="xs muted">{tok.name}</span></span>
+                <span className="num small">{balancesLoaded ? fmtRaw(bal(tok.symbol), tok.symbol, 6) : '…'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="field"><span>{ar ? 'عنوان المستلم (Sepolia)' : 'Recipient address (Sepolia)'}</span>
+          <input className="input mono" dir="ltr" maxLength={42} placeholder="0x…"
+            value={sendTo} onChange={(e) => setSendTo(e.target.value)} /></label>
+        {sendToTrim !== '' && !isAddressLike(sendToTrim) && (
+          <p className="small danger">{ar ? 'العنوان غير صالح — لازم 0x وبعده 40 حرفًا سداسيًا.' : 'Invalid address — must be 0x followed by 40 hex characters.'}</p>)}
+        {sendSelf && <p className="small danger">{ar ? 'ده عنوان محفظتك نفسه.' : 'That is your own wallet address.'}</p>}
+        <label className="field"><span>{ar ? 'المبلغ' : 'Amount'} · {ar ? 'المتاح' : 'Available'}:{' '}
+          <b className="num">{balancesLoaded ? `${fmtRaw(sendBalance, sendTok.symbol, 6)} ${sendTok.symbol}` : '…'}</b></span>
+          <span className="row">
+            <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
+              value={sendAmt} onChange={(e) => setSendAmt(e.target.value)} />
+            <button className="btn sm" disabled={!balancesLoaded || sendBalance === 0n} onClick={() => {
+              const maxRaw = deployed && sendTok.symbol === 'ETH'
+                ? (sendBalance > 500000000000000n ? sendBalance - 500000000000000n : 0n)
+                : sendBalance;
+              setSendAmt(formatUnits(maxRaw, sendTok.decimals));
+            }}>MAX</button>
+          </span></label>
+        {sendRaw > sendBalance && balancesLoaded && (
+          <p className="small danger">{ar ? 'المبلغ أكبر من رصيدك.' : 'Amount exceeds your balance.'}</p>)}
+        {sendEthAll && sendRaw <= sendBalance && (
+          <p className="small danger">{ar ? 'سيب شوية ETH لرسوم الشبكة — ما ينفعش تبعت الرصيد كله.' : 'Keep some ETH for the network fee — you cannot send the full balance.'}</p>)}
+        {deployed && !address ? (
+          <button className="btn primary big block" onClick={() => go('settings')}>
+            G&nbsp;{t('googleSignIn')}</button>
+        ) : (
+          <button className="btn primary big block" disabled={!sendValid} onClick={doSend}>
+            {ar ? `إرسال ${sendTok.symbol}` : `Send ${sendTok.symbol}`}</button>
+        )}
+        <p className="xs muted">{ar
+          ? 'الإرسال على Sepolia Testnet فقط، والعملات تجريبية بلا قيمة حقيقية. راجع العنوان كويس — المعاملة ما بتتلغيش.'
+          : 'Sepolia testnet only; tokens have no real value. Double-check the address — transfers cannot be undone.'}</p>
+      </div>
+      )}
+      {walletPanel === 'receive' && (
+      <div className="card" id="sec-receive">
+        <h3><span className="row" style={{ gap: 8 }}>
+          <NavIcon name="receive" size={20} />{t('receive')}</span></h3>
+        {address ? (
+          <>
+            {qr && (
+              <div style={{ display: 'grid', placeItems: 'center', margin: '4px 0 10px' }}>
+                <svg width={184} height={184} viewBox="-4 -4 37 37" role="img"
+                  aria-label={ar ? 'رمز QR لعنوان محفظتك' : 'QR code of your wallet address'}
+                  style={{ background: '#fff', borderRadius: 12, padding: 0 }}>
+                  <rect x={-4} y={-4} width={37} height={37} fill="#fff" />
+                  <path fill="#111" d={qr.flatMap((row, y) => row.map((dark, x) =>
+                    dark ? `M${x} ${y}h1v1h-1z` : '')).join('')} />
+                </svg>
+              </div>
+            )}
+            <p className="mono small" dir="ltr" style={{ overflowWrap: 'anywhere', textAlign: 'center' }}>{address}</p>
+            <button className="btn primary block" onClick={() => {
+              void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok');
+            }}>{t('copyAddress')}</button>
+            <p className="xs muted">{ar
+              ? 'شارك العنوان ده لاستلام عملات Sepolia التجريبية فقط. ما تبعتش أموالًا حقيقية على الشبكة الرئيسية لهذا العنوان من هنا.'
+              : 'Share this address to receive Sepolia test tokens only. Do not send real mainnet funds to it from here.'}</p>
+          </>
+        ) : (
+          <>
+            <p className="small muted">{ar
+              ? 'سجّل الدخول بجوجل عشان محفظتك التلقائية تتفتح ويظهر عنوانك ورمز QR.'
+              : 'Sign in with Google so your automatic wallet opens and your address + QR appear.'}</p>
+            <button className="btn primary big block" onClick={() => go('settings')}>
+              G&nbsp;{t('googleSignIn')}</button>
+          </>
+        )}
+      </div>
+      )}
       <div className="trade-layout">
         <div className="card" id="sec-portfolio">
           <h2>{t('portfolio')}</h2>
           <div className="table-wrap"><table className="tbl">
-            <thead><tr><th>{t('asset')}</th><th>{t('balance')}</th><th>{t('price')}</th><th>{t('value')}</th><th aria-label={ar ? 'إرسال' : 'Send'} /></tr></thead>
+            <thead><tr><th>{t('asset')}</th><th>{t('balance')}</th><th>{t('price')}</th><th>{t('value')}</th><th aria-label={t('send')} /></tr></thead>
             <tbody>
               {rows.map(({ tok, b, val, price }) => (
                 <tr key={tok.symbol}>
@@ -174,9 +313,9 @@ export function WalletPage() {
                   <td className="num">{fmtUsdCompact(price)}</td>
                   <td className="num">{balancesLoaded ? fmtUsdCompact(val) : '…'}</td>
                   <td><button className="btn sm" disabled={!balancesLoaded || b === 0n}
-                    onClick={() => { setSendSym(tok.symbol);
-                      document.getElementById('sec-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
-                    {ar ? 'إرسال' : 'Send'}</button></td>
+                    onClick={() => { setSendSym(tok.symbol); setWalletPanel('send');
+                      setTimeout(() => document.getElementById('sec-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0); }}>
+                    {t('send')}</button></td>
                 </tr>
               ))}
             </tbody></table></div>
@@ -218,88 +357,6 @@ export function WalletPage() {
               </>
             )}
           </div>
-          <div className="card" id="sec-send">
-            <h3><span className="row" style={{ gap: 8 }}>
-              <NavIcon name="send" size={20} />{ar ? 'إرسال' : 'Send'}</span></h3>
-            <label className="field"><span>{ar ? 'العملة' : 'Token'}</span>
-              <span className="row">
-                <TokenIcon sym={sendTok.symbol} size={30} />
-                <select className="input grow" value={sendTok.symbol} aria-label={ar ? 'العملة' : 'Token'}
-                  onChange={(e) => setSendSym(e.target.value)}>
-                  {tokenList.map((tok) => (
-                    <option key={tok.symbol} value={tok.symbol}>
-                      {tok.symbol} — {balancesLoaded ? fmtRaw(bal(tok.symbol), tok.symbol, 6) : '…'}
-                    </option>
-                  ))}
-                </select>
-              </span></label>
-            <label className="field"><span>{ar ? 'عنوان المستلم (Sepolia)' : 'Recipient address (Sepolia)'}</span>
-              <input className="input mono" dir="ltr" maxLength={42} placeholder="0x…"
-                value={sendTo} onChange={(e) => setSendTo(e.target.value)} /></label>
-            {sendToTrim !== '' && !isAddressLike(sendToTrim) && (
-              <p className="small danger">{ar ? 'العنوان غير صالح — لازم 0x وبعده 40 حرفًا سداسيًا.' : 'Invalid address — must be 0x followed by 40 hex characters.'}</p>)}
-            {sendSelf && <p className="small danger">{ar ? 'ده عنوان محفظتك نفسه.' : 'That is your own wallet address.'}</p>}
-            <label className="field"><span>{ar ? 'المبلغ' : 'Amount'} · {ar ? 'المتاح' : 'Available'}:{' '}
-              <b className="num">{balancesLoaded ? `${fmtRaw(sendBalance, sendTok.symbol, 6)} ${sendTok.symbol}` : '…'}</b></span>
-              <span className="row">
-                <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
-                  value={sendAmt} onChange={(e) => setSendAmt(e.target.value)} />
-                <button className="btn sm" disabled={!balancesLoaded || sendBalance === 0n} onClick={() => {
-                  const maxRaw = deployed && sendTok.symbol === 'ETH'
-                    ? (sendBalance > 500000000000000n ? sendBalance - 500000000000000n : 0n)
-                    : sendBalance;
-                  setSendAmt(formatUnits(maxRaw, sendTok.decimals));
-                }}>MAX</button>
-              </span></label>
-            {sendRaw > sendBalance && balancesLoaded && (
-              <p className="small danger">{ar ? 'المبلغ أكبر من رصيدك.' : 'Amount exceeds your balance.'}</p>)}
-            {sendEthAll && sendRaw <= sendBalance && (
-              <p className="small danger">{ar ? 'سيب شوية ETH لرسوم الشبكة — ما ينفعش تبعت الرصيد كله.' : 'Keep some ETH for the network fee — you cannot send the full balance.'}</p>)}
-            {deployed && !address ? (
-              <button className="btn primary big block" onClick={() => go('settings')}>
-                G&nbsp;{t('googleSignIn')}</button>
-            ) : (
-              <button className="btn primary big block" disabled={!sendValid} onClick={doSend}>
-                {ar ? `إرسال ${sendTok.symbol}` : `Send ${sendTok.symbol}`}</button>
-            )}
-            <p className="xs muted">{ar
-              ? 'الإرسال على Sepolia Testnet فقط، والعملات تجريبية بلا قيمة حقيقية. راجع العنوان كويس — المعاملة ما بتتلغيش.'
-              : 'Sepolia testnet only; tokens have no real value. Double-check the address — transfers cannot be undone.'}</p>
-          </div>
-          <div className="card" id="sec-receive">
-            <h3><span className="row" style={{ gap: 8 }}>
-              <NavIcon name="receive" size={20} />{ar ? 'استلام' : 'Receive'}</span></h3>
-            {address ? (
-              <>
-                {qr && (
-                  <div style={{ display: 'grid', placeItems: 'center', margin: '4px 0 10px' }}>
-                    <svg width={184} height={184} viewBox="-4 -4 37 37" role="img"
-                      aria-label={ar ? 'رمز QR لعنوان محفظتك' : 'QR code of your wallet address'}
-                      style={{ background: '#fff', borderRadius: 12, padding: 0 }}>
-                      <rect x={-4} y={-4} width={37} height={37} fill="#fff" />
-                      <path fill="#111" d={qr.flatMap((row, y) => row.map((dark, x) =>
-                        dark ? `M${x} ${y}h1v1h-1z` : '')).join('')} />
-                    </svg>
-                  </div>
-                )}
-                <p className="mono small" dir="ltr" style={{ overflowWrap: 'anywhere', textAlign: 'center' }}>{address}</p>
-                <button className="btn primary block" onClick={() => {
-                  void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok');
-                }}>{t('copyAddress')}</button>
-                <p className="xs muted">{ar
-                  ? 'شارك العنوان ده لاستلام عملات Sepolia التجريبية فقط. ما تبعتش أموالًا حقيقية على الشبكة الرئيسية لهذا العنوان من هنا.'
-                  : 'Share this address to receive Sepolia test tokens only. Do not send real mainnet funds to it from here.'}</p>
-              </>
-            ) : (
-              <>
-                <p className="small muted">{ar
-                  ? 'سجّل الدخول بجوجل عشان محفظتك التلقائية تتفتح ويظهر عنوانك ورمز QR.'
-                  : 'Sign in with Google so your automatic wallet opens and your address + QR appear.'}</p>
-                <button className="btn primary big block" onClick={() => go('settings')}>
-                  G&nbsp;{t('googleSignIn')}</button>
-              </>
-            )}
-          </div>
           <div className="card" id="sec-faucet">
             <h3><span className="row" style={{ gap: 8 }}><NavIcon name="faucet" size={20} />{t('faucet')}</span></h3>
             <p className="small muted">{t('faucetNote')} · {t('faucetEvery24')} · {t('faucetEstFee')}: ~{FAUCET_EST_FEE_ETH} Sepolia ETH</p>
@@ -330,9 +387,10 @@ export function WalletPage() {
                 <a key={f.url} className="btn sm" href={f.url} target="_blank" rel="noopener noreferrer">{f.name} ↗</a>
               ))}
             </div>
-            <button className="btn violet big block" disabled={busy || ethConfirmedZero || (!deployed && cooldownLeft > 0)} onClick={() => void claim()}>
-              {!deployed && cooldownLeft > 0
-                ? `${t('faucetCooldown')} (${Math.floor(cooldownLeft / 3600000)}h ${Math.floor(cooldownLeft / 60000) % 60}m)` : t('claimFaucet')}
+            <button className="btn violet big block" disabled={busy || ethConfirmedZero || cooldownLeft > 0} onClick={() => void claim()}>
+              {cooldownLeft > 0
+                ? <>⏳ {t('faucetCooldown')} <span className="num" dir="ltr">{cooldownText}</span></>
+                : t('claimFaucet')}
             </button>
             {deployed && address && (
               <button className="btn ghost block" style={{ marginTop: 8 }}
@@ -540,6 +598,132 @@ export function BannedPage() {
   );
 }
 
+const FAUCET_REFILL_KEY = 'lsaix.faucetRefill';
+interface FaucetRefillSettings { enabled: boolean; thresholdClaims: number; targetClaims: number; }
+const loadFaucetRefillSettings = (): FaucetRefillSettings => {
+  try {
+    const v = JSON.parse(localStorage.getItem(FAUCET_REFILL_KEY) ?? '{}') as Partial<FaucetRefillSettings>;
+    return {
+      enabled: v.enabled !== false,
+      thresholdClaims: Math.min(1000000, Math.max(1, Number(v.thresholdClaims) || 200)),
+      targetClaims: Math.min(10000000, Math.max(1, Number(v.targetClaims) || 1000)),
+    };
+  } catch { return { enabled: true, thresholdClaims: 200, targetClaims: 1000 }; }
+};
+
+/** Admin faucet monitor: mint-on-claim tokens never run dry; funded tokens
+ *  (SOUL) are checked automatically, the admin is alerted when low, and the
+ *  refill from the project wallet is prepared (signing stays with the
+ *  project wallet — nobody else's funds can be moved). */
+function FaucetAdminMonitor() {
+  const app = useApp();
+  const { t, deployed, isOwner, toast, errText, addTx } = app;
+  const tx = useTxConfirm();
+  const [settings, setSettings] = useState<FaucetRefillSettings>(loadFaucetRefillSettings);
+  const [inventory, setInventory] = useState<FaucetInventoryItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const alertedRef = useRef('');
+  const autoOpenedRef = useRef('');
+  const save = (next: FaucetRefillSettings) => {
+    setSettings(next);
+    try { localStorage.setItem(FAUCET_REFILL_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  };
+  const refresh = useCallback(async () => {
+    if (!deployed) return;
+    const inv = await readFaucetInventory().catch(() => [] as FaucetInventoryItem[]);
+    setInventory(inv);
+  }, [deployed]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    if (!deployed || !settings.enabled) return undefined;
+    const id = setInterval(() => { void refresh(); }, 60000);
+    return () => clearInterval(id);
+  }, [deployed, settings.enabled, refresh]);
+  const low = inventory.filter((x) => x.claimsLeft !== null && x.claimsLeft < BigInt(settings.thresholdClaims));
+  const refillItems = inventory
+    .filter((x) => x.claimsLeft !== null && x.claimsLeft < BigInt(settings.targetClaims))
+    .map((x) => {
+      const want = BigInt(settings.targetClaims) * x.amount - x.faucetBalance;
+      return { ...x, refill: want > x.ownerBalance ? x.ownerBalance : want };
+    })
+    .filter((x) => x.refill > 0n);
+  const openRefill = useCallback(() => {
+    if (!refillItems.length) return;
+    tx.confirm({
+      title: t('faucetRefill'),
+      rows: refillItems.map((x) => [x.symbol, `${fmtRaw(x.refill, x.symbol, 6)} ${x.symbol}`] as [string, string]),
+      platformFeeSoul: null,
+      networkFee: t('gasPaidInEth'),
+      action: async () => {
+        setBusy(true);
+        try {
+          const h = await refillFaucetOnchain(refillItems.map((x) => ({ token: x.token, amount: x.refill })));
+          addTx(t('faucetRefill'), h);
+          toast(t('txSent'), 'ok');
+          void refresh();
+          return h;
+        } finally { setBusy(false); }
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inventory, settings.targetClaims, t]);
+  useEffect(() => {
+    if (!settings.enabled || low.length === 0) return;
+    const key = low.map((x) => `${x.symbol}:${x.claimsLeft}`).join(',');
+    if (alertedRef.current !== key) {
+      alertedRef.current = key;
+      toast(`${t('faucetLowBalance')} ${low.map((x) => `${x.symbol}: ${x.claimsLeft} ${t('faucetClaimsLeft')}`).join(' · ')}`, 'err');
+    }
+    // Automatic refill preparation: when the project wallet itself is the
+    // active wallet, open the refill confirmation automatically. Signing
+    // still happens in the confirmation form — funds never move silently.
+    if (isOwner && autoOpenedRef.current !== key) {
+      autoOpenedRef.current = key;
+      openRefill();
+    }
+  }, [settings.enabled, low, isOwner, toast, t, openRefill]);
+  if (!deployed) return null;
+  return (
+    <div className="card glow">
+      <h2>{t('faucetRefillSettings')}</h2>
+      <p className="small muted">{t('faucetRefillNote')}</p>
+      {low.length > 0 && <div className="notice danger">⚠️ {t('faucetLowBalance')}</div>}
+      <div className="list">
+        {inventory.map((x) => (
+          <div key={x.token} className="list-item">
+            <TokenIcon sym={x.symbol} size={26} />
+            <span className="grow"><b>{x.symbol}</b><br />
+              <span className="xs muted">{fmtRaw(x.amount, x.symbol, 6)} / {t('claimFaucet')}</span></span>
+            <span className="num small">{x.claimsLeft === null
+              ? t('faucetUnlimited')
+              : `${x.claimsLeft.toString()} ${t('faucetClaimsLeft')}`}</span>
+          </div>
+        ))}
+        {inventory.length === 0 && <Empty text={t('loading')} />}
+      </div>
+      <label className="row" style={{ marginTop: 12, cursor: 'pointer', minHeight: 44 }}>
+        <input type="checkbox" checked={settings.enabled} style={{ width: 22, height: 22 }}
+          onChange={(e) => save({ ...settings, enabled: e.target.checked })} />
+        <span>{t('faucetAutoRefill')}</span>
+      </label>
+      <div className="grid cols-2">
+        <label className="field"><span>{t('faucetThresholdClaims')}</span>
+          <input className="input" dir="ltr" inputMode="numeric" value={settings.thresholdClaims}
+            onChange={(e) => save({ ...settings, thresholdClaims: Math.min(1000000, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)) })} /></label>
+        <label className="field"><span>{t('faucetTargetClaims')}</span>
+          <input className="input" dir="ltr" inputMode="numeric" value={settings.targetClaims}
+            onChange={(e) => save({ ...settings, targetClaims: Math.min(10000000, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)) })} /></label>
+      </div>
+      <button className="btn primary big block" disabled={busy || !isOwner || refillItems.length === 0} onClick={openRefill}>
+        {t('faucetRefill')}
+      </button>
+      {!isOwner && <p className="xs muted">{t('faucetOwnerSignNote')} {shortAddr(OWNER_ADDRESS)}</p>}
+      {tx.element}
+    </div>
+  );
+}
+
+
 export function AdminPage() {
   const app = useApp();
   const { t, demo, setDemo, deployed, address, connect, isOwner, demoAdmin, setDemoAdmin, adminUnlocked, toast, errText, addTx, lang, go } = app;
@@ -713,6 +897,7 @@ export function AdminPage() {
         </div>
       </div>
       {tx.element}
+      <div style={{ height: 16 }} /><FaucetAdminMonitor />
       <div style={{ height: 16 }} /><ReferralAdmin />
       <div style={{ height: 16 }} /><NftLaunchAdmin />
       <BadgeAdminManager />
@@ -723,10 +908,10 @@ export function AdminPage() {
 }
 
 function NftLaunchAdmin() {
-  const { lang, toast } = useApp();
+  const { lang, toast, t } = useApp();
   const ar = lang === 'ar';
   const [st, setSt] = useState(loadSettings);
-  const save = () => { saveSettings(st); toast(ar ? 'تم حفظ الإعدادات على هذا الجهاز' : 'Settings saved on this device', 'ok'); };
+  const save = () => { saveSettings(st); toast(t('settingsSaved'), 'ok'); };
   const field = (label: string, key: keyof typeof st, numeric = false) => (
     <label className="field"><span>{label}</span>
       <input className="input" dir={numeric || String(key).includes('Url') ? 'ltr' : undefined}

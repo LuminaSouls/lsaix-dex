@@ -48,6 +48,7 @@ export default function Rewards() {
       if (r) setLbCfg({ ...DEFAULT_LB_CONFIG, ...(JSON.parse(r) as LeaderboardConfig) });
     }).catch(() => undefined);
   }, []);
+  const [justCheckedDay, setJustCheckedDay] = useState<number | null>(null);
   const [chain, setChain] = useState<RewardsData | null>(null);
   const [loadingChain, setLoadingChain] = useState(false);
   const [, setTick] = useState(0);
@@ -61,6 +62,7 @@ export default function Rewards() {
     catch (e) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); }
     finally { setLoadingChain(false); }
   }, [onChain, app.address]);
+  useEffect(() => { setJustCheckedDay(null); }, [app.address]);
   useEffect(() => { void load(); }, [load, app.activity.length]);
 
   const demo = app.demo;
@@ -78,7 +80,8 @@ export default function Rewards() {
   const demoCheckin = demo?.rewards.checkin;
   const streak = app.demoMode ? (demoCheckin?.streak ?? 0) : Number(chain?.streak ?? 0n);
   const lastDay = app.demoMode ? (demoCheckin?.lastDay ?? -1) : Number(chain?.lastCheckInDay ?? 0n);
-  const checkedToday = app.demoMode ? lastDay === today : !(chain?.canCheckIn ?? true);
+  const checkedToday = justCheckedDay === today
+    || (app.demoMode ? lastDay === today : !(chain?.canCheckIn ?? true));
   const totalCheckins = app.demoMode ? (demoCheckin?.total ?? 0) : Number(chain?.totalCheckIns ?? 0n);
   const schedule = demo?.rewards.schedule ?? [10, 50, 100] as [number, number, number];
   const effectiveStreak = checkedToday || lastDay === today - 1 ? streak : 0;
@@ -161,7 +164,7 @@ export default function Rewards() {
           <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || checkedToday}
             label={locked ? t.mainnetLocked : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
-            onPress={() => tx.confirm({ title: t.checkinTitle, rows: [[t.nextReward, `+${nextReward} ${t.pts}`]], platformFeeSoul: null, networkFee: netFee, action: app.doCheckIn })} />
+            onPress={() => tx.confirm({ title: t.checkinTitle, rows: [[t.nextReward, `+${nextReward} ${t.pts}`]], platformFeeSoul: null, networkFee: netFee, action: app.doCheckIn, closeOnSuccess: true, after: () => { setJustCheckedDay(today); void load(); } })} />
           <Sub>{app.demoMode ? t.checkinSimNote : t.checkinGasNote}</Sub>
         </Card>
         </View>

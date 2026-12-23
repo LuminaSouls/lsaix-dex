@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { OFFICIAL_LINKS } from '../config';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
@@ -23,7 +23,7 @@ import { fmtDate, fmtNum, fmtRaw, parseAmount, shortAddr, timeAgo } from '../lib
 import {
   checkInOnchain, claimPresaleOnchain, contributeOnchain, createPresaleOnchain, createTokenOnchain,
   finalizePresaleOnchain, readCheckin, readPoints, redeemCodeOnchain,
-  refundPresaleOnchain, submitSocialOnchain,
+  refundPresaleOnchain, submitSocialOnchain, waitForTx,
 } from '../lib/onchain';
 import type { Address } from 'viem';
 import { BadgesGallery } from '../components/Badges';
@@ -304,20 +304,36 @@ export function RewardsPage() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [chainStreak, setChainStreak] = useState<{ streak: bigint; can: boolean } | null>(null);
+  const [justCheckedDay, setJustCheckedDay] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now());
   const [chainVolume, setChainVolume] = useState<bigint | null>(null);
   const r = demo.rewards;
   const points = deployed && onchainPoints !== null ? Number(onchainPoints) : r.points;
   const volume = Number(BigInt(r.volumeTusdc)) / 1e6;
   const progress = ((volume % VOLUME_THRESHOLD_TUSDC) / VOLUME_THRESHOLD_TUSDC) * 100;
   const streak = deployed && chainStreak ? Number(chainStreak.streak) : r.checkin.streak;
-  const checkedToday = deployed && chainStreak ? !chainStreak.can : r.checkin.lastDay === utcDay();
+  const today = utcDay(now);
+  const checkedToday = justCheckedDay === today
+    || (deployed && chainStreak ? !chainStreak.can : r.checkin.lastDay === today);
   const cycleDay = cycleDayOfStreak(streak);
+  const nextCheckinMs = Math.max(0, (today + 1) * 86400000 - now);
+  const nextCheckinText = `${String(Math.floor(nextCheckinMs / 3600000)).padStart(2, '0')}:${String(Math.floor(nextCheckinMs / 60000) % 60).padStart(2, '0')}:${String(Math.floor(nextCheckinMs / 1000) % 60).padStart(2, '0')}`;
+  const refreshCheckin = useCallback(async () => {
+    if (!deployed || !address) return;
+    const v = await readCheckin(address).catch(() => null);
+    if (v) setChainStreak({ streak: v.streak, can: v.canCheckInToday });
+  }, [deployed, address]);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  useEffect(() => { setJustCheckedDay(null); }, [address]);
   useEffect(() => {
     if (deployed && address) {
-      readCheckin(address).then((v) => setChainStreak({ streak: v.streak, can: v.canCheckInToday })).catch(() => undefined);
+      void refreshCheckin();
       readPoints(address).then((v) => setChainVolume(v.volume)).catch(() => undefined);
     }
-  }, [deployed, address]);
+  }, [deployed, address, refreshCheckin]);
   const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
   const run = (title: string, rows: [string, string][], fn: () => Promise<void> | void) => {
     tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
@@ -372,15 +388,21 @@ export function RewardsPage() {
           <button className="btn primary big block" disabled={busy || checkedToday} onClick={() => tx.confirm({
             title: t('dailyCheckin'), rows: [[t('points'), `+${pointsForCycleDay(cycleDayOfStreak(streak + 1), r.schedule)}`]],
             platformFeeSoul: null, networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+            closeOnSuccess: true,
+            after: () => { setJustCheckedDay(utcDay()); void refreshCheckin(); },
             action: async () => {
             if (deployed) {
-              if (!address) { await connect(); return; }
-              const h = await checkInOnchain(); addTx(t('dailyCheckin'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
+              if (!address) { await connect(); throw new Error('NO_WALLET'); }
+              const h = await checkInOnchain();
+              await waitForTx(h);
+              addTx(t('dailyCheckin'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
             }
             const res = demoCheckIn(demo); setDemo(res.state);
             addTx(`${t('dailyCheckin')}: +${res.points} (${t('demoBadge')})`);
             toast(`+${res.points} ${t('points')} · ${t('currentStreak')}: ${res.streak}`, 'ok');
-          } })}>{checkedToday ? `✓ ${t('checkedInToday')}` : t('checkInNow')}</button>
+          } })}>{checkedToday
+            ? <>✓ {t('checkedInToday')} · {t('nextCheckinIn')} <span className="num" dir="ltr">{nextCheckinText}</span></>
+            : t('checkInNow')}</button>
         </div>
         <div className="grid" style={{ gap: 16 }}>
           <div className="card">

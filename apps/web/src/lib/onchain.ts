@@ -2,10 +2,10 @@
  *  Reads via viem public client; writes via the automatic Google wallet after
  *  requireTradingWallet() asserts Sepolia (mainnet hard-locked). */
 import { keccak256, toBytes, type Address, type Hash } from 'viem';
-import { CONTRACTS, DEPLOYMENT_BLOCK, ZERO, tokenBySymbol, type TokenSymbol } from '../config';
+import { ACTIVE_FAUCET, CONTRACTS, DEPLOYMENT_BLOCK, OWNER_ADDRESS, ZERO, faucetIsV2, tokenByAddress, tokenBySymbol, type TokenSymbol } from '../config';
 import { referralReason, referrerFromCode, resolveShortReferralCode, type ReferralRecord } from './referral';
 import {
-  erc20Abi, factoryAbi, pairAbi, routerAbi, faucetAbi, pointsAbi,
+  erc20Abi, factoryAbi, pairAbi, routerAbi, faucetAbi, faucetV2Abi, pointsAbi,
   stakingAbi, checkinAbi, tokenFactoryAbi, launchpadAbi,
   moderationAbi, pointsModerationAbi, stakingModerationAbi,
   launchpadModerationAbi, escrowAbi,
@@ -64,11 +64,34 @@ export async function readAllPairs(): Promise<Address[]> {
   return Promise.all(idx.map((i) => read<Address>(CONTRACTS.factory, factoryAbi as never, 'allPairs', [BigInt(i)])));
 }
 export const readFeeBps = () => read<bigint>(CONTRACTS.router, routerAbi as never, 'feeBps');
-export async function quoteOnchain(from: TokenSymbol, to: TokenSymbol, amountIn: bigint): Promise<{ amountOut: bigint; path: Address[]; feeSoul: bigint }> {
+export interface ChainQuote {
+  amountOut: bigint; path: Address[]; feeSoul: bigint;
+  reserveIn: bigint; reserveOut: bigint;
+  /** Approx. price impact % from pool depth (amountIn vs reserveIn). */
+  priceImpactPct: number;
+  /** Recommended max input = 5% of reserveIn; hard max = 10%. */
+  recommendedMaxIn: bigint; hardMaxIn: bigint;
+}
+export async function quoteOnchain(from: TokenSymbol, to: TokenSymbol, amountIn: bigint): Promise<ChainQuote> {
   const path = [addrOf(from), addrOf(to)];
-  const amounts = await read<readonly bigint[]>(CONTRACTS.router, routerAbi as never, 'getAmountsOut', [amountIn, path]);
-  const feeSoul = await read<bigint>(CONTRACTS.router, routerAbi as never, 'getSoulFeeExactIn', [amountIn, path]).catch(() => 0n);
-  return { amountOut: amounts[amounts.length - 1] ?? 0n, path, feeSoul };
+  const [amounts, feeSoul, pool] = await Promise.all([
+    read<readonly bigint[]>(CONTRACTS.router, routerAbi as never, 'getAmountsOut', [amountIn, path]),
+    read<bigint>(CONTRACTS.router, routerAbi as never, 'getSoulFeeExactIn', [amountIn, path]).catch(() => 0n),
+    readPool(from, to).catch(() => null),
+  ]);
+  let reserveIn = 0n; let reserveOut = 0n;
+  if (pool) {
+    const fromIs0 = pool.token0.toLowerCase() === path[0]!.toLowerCase();
+    reserveIn = fromIs0 ? pool.reserve0 : pool.reserve1;
+    reserveOut = fromIs0 ? pool.reserve1 : pool.reserve0;
+  }
+  const priceImpactPct = reserveIn > 0n
+    ? Number(amountIn * 10000n / (reserveIn + amountIn)) / 100 : 0;
+  return {
+    amountOut: amounts[amounts.length - 1] ?? 0n, path, feeSoul,
+    reserveIn, reserveOut, priceImpactPct,
+    recommendedMaxIn: reserveIn / 20n, hardMaxIn: reserveIn / 10n,
+  };
 }
 export const readPoints = async (user: Address) => {
   const [points, volume] = await Promise.all([
@@ -97,8 +120,60 @@ export const readCheckin = async (user: Address) => {
 };
 export const readLpBalance = (pair: Address, user: Address) =>
   read<bigint>(pair, pairAbi as never, 'balanceOf', [user]);
-export const readFaucetTokens = () =>
-  read<readonly [readonly Address[], readonly bigint[]]>(CONTRACTS.faucet, faucetAbi as never, 'getFaucetTokens');
+const activeFaucetAbi = () => (faucetIsV2 ? faucetV2Abi : faucetAbi) as never;
+export interface FaucetTokenInfo { token: Address; amount: bigint; mintOnClaim: boolean; }
+/** Configured faucet tokens. Legacy faucet tokens are all funded mode;
+ *  FaucetV2 reports mint-on-claim per token (SOUL stays funded). */
+export async function readFaucetTokens(): Promise<FaucetTokenInfo[]> {
+  if (faucetIsV2) {
+    const [tokens, amounts, mintFlags] = await read<readonly [readonly Address[], readonly bigint[], readonly boolean[]]>(
+      ACTIVE_FAUCET, faucetV2Abi as never, 'getFaucetTokens');
+    return tokens.map((token, i) => ({ token, amount: amounts[i] ?? 0n, mintOnClaim: !!mintFlags[i] }));
+  }
+  const [tokens, amounts] = await read<readonly [readonly Address[], readonly bigint[]]>(
+    ACTIVE_FAUCET, faucetAbi as never, 'getFaucetTokens');
+  return tokens.map((token, i) => ({ token, amount: amounts[i] ?? 0n, mintOnClaim: false }));
+}
+export async function readFaucetStatus(user: Address) {
+  const [cooldownSec, lastClaimSec] = await Promise.all([
+    read<bigint>(ACTIVE_FAUCET, activeFaucetAbi(), 'cooldown'),
+    read<bigint>(ACTIVE_FAUCET, activeFaucetAbi(), 'lastClaimAt', [user]),
+  ]);
+  return {
+    cooldownSec,
+    lastClaimSec,
+    readyAtMs: lastClaimSec > 0n ? Number(lastClaimSec + cooldownSec) * 1000 : 0,
+  };
+}
+export interface FaucetInventoryItem extends FaucetTokenInfo {
+  symbol: string; faucetBalance: bigint; ownerBalance: bigint;
+  /** Claims the funded balance can still pay; null = mint-on-claim (unlimited). */
+  claimsLeft: bigint | null;
+}
+/** Faucet inventory for the admin monitor: mint-on-claim tokens never run
+ *  dry; funded tokens (SOUL) report how many claims remain. */
+export async function readFaucetInventory(): Promise<FaucetInventoryItem[]> {
+  const infos = await readFaucetTokens();
+  return Promise.all(infos.filter((x) => x.amount > 0n).map(async (info) => {
+    const [faucetBalance, ownerBalance] = await Promise.all([
+      read<bigint>(info.token, erc20Abi as never, 'balanceOf', [ACTIVE_FAUCET]).catch(() => 0n),
+      read<bigint>(info.token, erc20Abi as never, 'balanceOf', [OWNER_ADDRESS]).catch(() => 0n),
+    ]);
+    return {
+      ...info,
+      symbol: tokenByAddress(info.token)?.symbol ?? info.token.slice(0, 8),
+      faucetBalance, ownerBalance,
+      claimsLeft: info.mintOnClaim ? null : faucetBalance / info.amount,
+    };
+  }));
+}
+/** Wait until a submitted tx is mined; throws when it reverted. Used by
+ *  claims whose confirmation form closes automatically on success, so the
+ *  countdown is only shown after the claim really landed. */
+export async function waitForTx(hash: Hash): Promise<void> {
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') throw new Error('TX_REVERTED');
+}
 export const readPresaleCount = () => read<bigint>(CONTRACTS.launchpad, launchpadAbi as never, 'presaleCount');
 export const readPresale = (id: bigint) =>
   read<readonly unknown[]>(CONTRACTS.launchpad, launchpadAbi as never, 'getPresale', [id]);
@@ -113,16 +188,29 @@ export async function ensureAllowance(sym: TokenSymbol, owner: Address, spender:
   const current = await read<bigint>(addrOf(sym), erc20Abi as never, 'allowance', [owner, spender]);
   if (current >= amount) return null;
   const hash = await approveToken(sym, spender, amount);
-  await publicClient.waitForTransactionReceipt({ hash });
+  await waitForTx(hash); // throws TX_REVERTED if the approval failed
+  // Re-read: a lagging RPC must not let the swap run with stale allowance
+  // (that is exactly what produced TransferFromFailed 0x7939f424).
+  const after = await read<bigint>(addrOf(sym), erc20Abi as never, 'allowance', [owner, spender]);
+  if (after < amount) throw new Error('ALLOWANCE_FAILED');
   return hash;
+}
+async function requireBalance(sym: TokenSymbol, owner: Address, amount: bigint): Promise<void> {
+  const bal = sym === 'ETH'
+    ? await publicClient.getBalance({ address: owner })
+    : await read<bigint>(addrOf(sym), erc20Abi as never, 'balanceOf', [owner]);
+  if (bal < amount) throw new Error('TRANSFER_FROM_FAILED');
 }
 export async function swapOnchain(from: TokenSymbol, to: TokenSymbol, amountIn: bigint, minOut: bigint): Promise<Hash> {
   const account = await requireTradingWallet();
   const path = [addrOf(from), addrOf(to)];
+  // Fresh balance preflight: never send a swap the wallet cannot fund
+  // (stale cached balances caused TransferFromFailed reverts).
+  await requireBalance(from, account, amountIn);
   // Platform fee is collected in SOUL (on top when neither side is SOUL).
   if (from !== 'SOUL' && to !== 'SOUL') {
     const feeSoul = await read<bigint>(CONTRACTS.router, routerAbi as never, 'getSoulFeeExactIn', [amountIn, path]);
-    if (feeSoul > 0n) await ensureAllowance('SOUL', account, CONTRACTS.router, feeSoul);
+    if (feeSoul > 0n) { await requireBalance('SOUL', account, feeSoul); await ensureAllowance('SOUL', account, CONTRACTS.router, feeSoul); }
   }
   if (from === 'ETH') {
     return write(CONTRACTS.router, routerAbi as never, 'swapExactETHForTokens', [minOut, path, account, deadline()], amountIn);
@@ -165,7 +253,22 @@ async function ensureAllowancePair(pair: Address, owner: Address, spender: Addre
   const hash = await write(pair, pairAbi as never, 'approve', [spender, amount]);
   await publicClient.waitForTransactionReceipt({ hash });
 }
-export const claimFaucetOnchain = () => write(CONTRACTS.faucet, faucetAbi as never, 'claim', []);
+export const claimFaucetOnchain = () => write(ACTIVE_FAUCET, activeFaucetAbi(), 'claim', []);
+/** Refill funded faucet tokens (SOUL) from the project wallet. Only the
+ *  project wallet itself can sign this — the admin UI alerts and prepares
+ *  the amounts; nobody else's funds are ever moved. */
+export async function refillFaucetOnchain(items: { token: Address; amount: bigint }[]): Promise<Hash> {
+  const account = await requireTradingWallet();
+  if (account.toLowerCase() !== OWNER_ADDRESS.toLowerCase()) throw new Error('OWNER_ONLY');
+  let last: Hash | null = null;
+  for (const item of items) {
+    if (item.amount <= 0n) continue;
+    last = await write(item.token, erc20Abi as never, 'transfer', [ACTIVE_FAUCET, item.amount]);
+    await waitForTx(last);
+  }
+  if (!last) throw new Error('INVALID_AMOUNT');
+  return last;
+}
 /** Plain wallet send (Wallet page): native Sepolia ETH via sendTransaction,
  *  ERC-20 via transfer. Like write(), never pass `account` as an address
  *  string — the wallet client already carries the local account, so viem
