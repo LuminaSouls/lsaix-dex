@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Animated, Dimensions, Image, Modal, Pressable, ScrollView, Text, View,
+  Alert, Animated, Dimensions, Image, Modal, Pressable, ScrollView, Text, View,
 } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
@@ -121,6 +121,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     { key: 'pools', icon: 'pools', label: t.pools, route: 'Pools', action: () => go('pools', 'Pools') },
     { key: 'stake', icon: 'stake', label: t.stake, route: 'Stake', action: () => go('stake', 'Stake') },
     { key: 'launch', icon: 'launch', label: t.launch, route: 'Launch', action: () => go('launch', 'Launch') },
+    { key: 'futures', icon: 'futures', label: t.futures, route: 'Futures', action: () => go('futures', 'Futures') },
     { key: 'rewards', icon: 'rewards', label: t.rewards, route: 'Rewards', action: () => go('rewards', 'Rewards') },
     { key: 'referral', icon: 'referral', label: app.t.inviteFriend, route: 'Referral', action: () => go('referral', 'More', { screen: 'Referral' }) },
     { key: 'badges', icon: 'badges', label: t.badges, route: 'Rewards', action: () => tabSection('badges', 'Rewards', 'badges') },
@@ -147,14 +148,19 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     { key: 'help', icon: 'help', label: t.helpSupport, route: 'Info', action: () => info('help', 'help') },
     {
       key: 'signout', icon: 'signout', label: t.signOutLock, route: '', danger: true,
-      action: () => close(() => { void app.signOut().catch(() => undefined); }),
+      action: () => close(() => {
+        Alert.alert(t.signOutLock, t.exitWalletWarn, [
+          { text: t.cancel, style: 'cancel' },
+          { text: t.confirm, onPress: () => { void app.signOut().catch(() => undefined); } },
+        ]);
+      }),
     },
   ];
   const groups: [string, DrawerItem[]][] = [
     [t.drawerMain, main], [t.drawerInfo, infoItems], [t.drawerAccount, account],
   ];
   const primaryForRoute: Record<string, string> = {
-    Home: 'home', Trade: 'trade', Pools: 'pools', Stake: 'stake', Launch: 'launch',
+    Home: 'home', Trade: 'trade', Pools: 'pools', Stake: 'stake', Launch: 'launch', Futures: 'futures',
     Rewards: 'rewards', Wallet: 'wallet', About: 'about', Settings: 'settings', Admin: 'admin',
   };
   const isActive = (item: DrawerItem): boolean => {
@@ -163,23 +169,21 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
       && !(lastKey && item.route === currentRoute && lastKey !== item.key);
   };
 
-  const prof = app.googleProfile;
-  // Resolve a saved badge-image path (possibly a dead legacy URL) to the
-  // bundled high-quality artwork; fall back to the Google picture, then ✦.
+  // Profile comes from the local per-wallet profile only (no Google
+  // account): saved badge/uploaded avatar, else the wallet address.
   const savedAvatar = app.userProfile.avatarImage || '';
   const badgeKey = savedAvatar.match(/badge-images\/([a-z0-9-]+)\.webp/i)?.[1]
     || (savedAvatar.includes('badges/first-day') ? 'first-day' : null);
   const avatarCandidates: (number | { uri: string })[] = [];
   if (badgeKey && BADGE_ART[badgeKey]) avatarCandidates.push(BADGE_ART[badgeKey]);
   else if (savedAvatar) avatarCandidates.push({ uri: savedAvatar });
-  if (prof?.picture) avatarCandidates.push({ uri: prof.picture });
   const [avatarIdx, setAvatarIdx] = useState(0);
-  useEffect(() => { setAvatarIdx(0); }, [app.userProfile.avatarImage, prof?.picture]);
+  useEffect(() => { setAvatarIdx(0); }, [app.userProfile.avatarImage]);
   const avatarSource = avatarCandidates[avatarIdx];
-  const profileName = app.userProfile.displayName || prof?.name || (app.address && !app.guest ? shortAddr(app.address) : t.guestProfile);
-  const profileSub = prof?.email
-    ? `${prof.email}${app.address ? ` · ${shortAddr(app.address)}` : ''}`
-    : (app.address ? `${t.walletConnected} · ${shortAddr(app.address)}` : t.guest);
+  const profileName = app.userProfile.displayName
+    || (app.address ? shortAddr(app.address) : t.guestProfile);
+  const profileSub = app.address
+    ? `${t.walletConnected} · ${shortAddr(app.address)}` : t.guest;
 
   if (!mounted && !open) return null;
   return (

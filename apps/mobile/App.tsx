@@ -11,7 +11,7 @@ import { AppProvider, useApp } from './src/state/AppContext';
 import Onboarding from './src/screens/Onboarding';
 import Swap from './src/screens/Swap';
 // Heavy screens are required lazily on first render so cold start only
-// evaluates the sign-in + swap path (fast open, PancakeSwap-style).
+// evaluates the wallet start + swap path (fast open, PancakeSwap-style).
 const lazyScreen = (load: () => { default: React.ComponentType }) => {
   let Comp: React.ComponentType | null = null;
   return function LazyScreen(props: object) {
@@ -24,6 +24,7 @@ const Pools = lazyScreen(() => require('./src/screens/Pools'));
 const Stake = lazyScreen(() => require('./src/screens/Stake'));
 const Launch = lazyScreen(() => require('./src/screens/Launch'));
 const Rewards = lazyScreen(() => require('./src/screens/Rewards'));
+const Futures = lazyScreen(() => require('./src/screens/Futures'));
 const Wallet = lazyScreen(() => require('./src/screens/Wallet'));
 const More = lazyScreen(() => require('./src/screens/More'));
 const About = lazyScreen(() => require('./src/screens/About'));
@@ -63,10 +64,17 @@ function Root() {
   const [currentRoute, setCurrentRoute] = useState('Trade');
   const [lastDrawerKey, setLastDrawerKey] = useState<string | null>(null);
   const routeRef = useRef('Trade');
-  // No blocking spinner: paint the sign-in screen immediately while local
-  // state restores in the background (fast cold start).
-  const needsOnboarding = !app.unlocked; // Google-only sign-in gate
-  if (needsOnboarding) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><Onboarding /></SafeAreaView>;
+  // Opening the app opens the saved local wallet; only show the start
+  // screen once boot finished and no wallet is open (no Google sign-in).
+  if (!app.booted) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: colors.gold, fontSize: 28, fontWeight: '900' }}>✦ LuminaSouls DEX</Text>
+        <Text style={{ color: colors.muted, marginTop: 8 }}>Sepolia Testnet</Text>
+      </SafeAreaView>
+    );
+  }
+  if (!app.unlocked) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><Onboarding /></SafeAreaView>;
   // Banned: platform blocked except appeal + official links (BannedScreen).
   if (app.modRecord?.status === 2) {
     return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><BannedScreen /></SafeAreaView>;
@@ -108,6 +116,7 @@ function Root() {
           <Tab.Screen name="Pools" component={Pools} options={{ title: app.t.pools, tabBarLabel: tabLabel(app.t.pools), tabBarIcon: icon('pools') }} />
           <Tab.Screen name="Stake" component={Stake} options={{ title: app.t.stake, tabBarLabel: tabLabel(app.t.stake), tabBarIcon: icon('stake') }} />
           <Tab.Screen name="Launch" component={Launch} options={{ title: app.t.launch, tabBarLabel: tabLabel(app.t.launch), tabBarIcon: icon('launch') }} />
+          <Tab.Screen name="Futures" component={Futures} options={{ title: app.t.futures, tabBarLabel: tabLabel(app.t.futures), tabBarIcon: icon('futures') }} />
           <Tab.Screen name="Rewards" component={Rewards} options={{ title: app.t.rewards, tabBarLabel: tabLabel(app.t.rewards), tabBarIcon: icon('rewards') }} />
           <Tab.Screen name="Wallet" component={Wallet} options={{ title: app.t.wallet, tabBarButton: () => null, tabBarItemStyle: { display: 'none', flex: 0, width: 0, minWidth: 0, paddingHorizontal: 0, margin: 0 } }} />
           <Tab.Screen name="More" component={MoreStack} options={{ title: app.t.more, tabBarButton: () => null, tabBarItemStyle: { display: 'none', flex: 0, width: 0, minWidth: 0, paddingHorizontal: 0, margin: 0 } }} />

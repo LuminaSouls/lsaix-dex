@@ -1,12 +1,15 @@
 /**
- * Optional encrypted cloud backup to the user's Google Drive appDataFolder.
- * The wallet secret is encrypted ON-DEVICE with the user's الرمز السري/password
- * (PBKDF2-HMAC-SHA256 >=210k + AES-256-GCM, same blob format as the local
- * wallet / exported backup). Only ciphertext + KDF params + public meta are
- * uploaded. Google CANNOT decrypt it; a wrong PIN means no restore. Keep a
- * paper seed backup too. Scope: drive.appdata (app-private folder only).
+ * OPTIONAL encrypted backup to the user's Google Drive appDataFolder.
+ * Never a login and never required: the wallet lives locally from its
+ * recovery phrase; Drive only stores a copy encrypted ON-DEVICE with a
+ * user-chosen backup password (PBKDF2-HMAC-SHA256 + AES-256-GCM).
+ * Google cannot decrypt it; a wrong password means no restore. Keep the
+ * paper phrase backup too. Scope: drive.appdata (app-private folder).
  */
-import { exportBackup, importBackup, type WalletMeta } from '../wallet/storage';
+import {
+  decryptPasswordBackup, exportPasswordBackup,
+  type SecretKind, type WalletMeta,
+} from '../wallet/storage';
 
 const FILE_NAME = 'lsaix-wallet-backup.json';
 const API = 'https://www.googleapis.com/drive/v3';
@@ -24,9 +27,11 @@ export async function findCloudBackup(token: string): Promise<DriveFile | null> 
   return j.files?.[0] ?? null;
 }
 
-/** Upload the existing الرمز السري-encrypted backup blob (never plaintext). */
-export async function uploadCloudBackup(token: string): Promise<{ updated: boolean }> {
-  const payload = await exportBackup(); // ciphertext + KDF params + public meta only
+/** Upload a fresh password-encrypted backup (ciphertext + public meta). */
+export async function uploadCloudBackup(
+  token: string, kind: SecretKind, secret: string, password: string,
+): Promise<{ updated: boolean }> {
+  const payload = await exportPasswordBackup(kind, secret, password);
   const existing = await findCloudBackup(token);
   const boundary = 'lsaix-backup-boundary';
   const metadata = existing ? { name: FILE_NAME } : { name: FILE_NAME, parents: ['appDataFolder'] };
@@ -55,11 +60,19 @@ export async function downloadCloudBackup(token: string): Promise<string | null>
   return text;
 }
 
-/** Restore = download ciphertext, decrypt locally with الرمز السري (throttled). */
-export async function restoreCloudBackup(token: string, pin: string): Promise<WalletMeta> {
+/** Restore = download ciphertext, decrypt locally with the backup
+ *  password (throttled). Returns the secret; the caller saves it as the
+ *  local wallet. A wrong password restores nothing. */
+export async function restoreCloudBackup(
+  token: string, password: string,
+): Promise<{ kind: SecretKind; secret: string; meta: WalletMeta }> {
   const json = await downloadCloudBackup(token);
   if (!json) throw new Error('NO_CLOUD_BACKUP');
-  return importBackup(json, pin); // wrong الرمز السري -> WRONG_PIN, nothing restored
+  const { kind, secret, account } = await decryptPasswordBackup(json, password);
+  return {
+    kind, secret,
+    meta: { address: account.address, kind, createdAt: Date.now() },
+  };
 }
 
 export async function deleteCloudBackup(token: string): Promise<boolean> {

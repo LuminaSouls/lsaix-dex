@@ -63,7 +63,13 @@ export interface DemoState {
   moderation: DemoModeration;
   badges: DemoBadges;
 }
-const KEY = 'lsaix.demo.v3'; // v3: SOUL launch price 1 ETH + fees in SOUL
+/** Demo/simulator state is PER WALLET: balances, points, faucet timer,
+ *  staking positions and history of one wallet must never appear under
+ *  another. The pre-isolation global key is deliberately NOT migrated:
+ *  it has no recorded owner, so adopting it would leak it to whichever
+ *  wallet opened first. */
+export const demoKeyFor = (address?: string | null): string =>
+  `lsaix.demo.v3.${(address ?? 'none').toLowerCase()}`;
 const U = (n: number, sym: TokenSymbol) => (BigInt(Math.round(n * 1e6)) * 10n ** BigInt(tokenBySymbol(sym).decimals - 6)).toString();
 const bigintSqrt = (v: bigint): bigint => {
   if (v <= 0n) return 0n;
@@ -181,9 +187,9 @@ function isPlausibleDemo(p: DemoState): boolean {
     || p.launch.tokens.length > 200 || p.launch.presales.length > 200)) return false;
   return true;
 }
-export async function loadDemo(): Promise<DemoState> {
+export async function loadDemo(address?: string | null): Promise<DemoState> {
   try {
-    const raw = await AsyncStorage.getItem(KEY);
+    const raw = await AsyncStorage.getItem(demoKeyFor(address));
     if (raw && raw.length <= 2_000_000) {
       const parsed = JSON.parse(raw) as DemoState;
       const seed = seedDemo();
@@ -197,10 +203,13 @@ export async function loadDemo(): Promise<DemoState> {
       if (isPlausibleDemo(parsed)) return parsed;
     }
   } catch { /* reseed */ }
-  const s = seedDemo(); await saveDemo(s); return s;
+  const s = seedDemo(); await saveDemo(s, address); return s;
 }
-export const saveDemo = (s: DemoState) => AsyncStorage.setItem(KEY, JSON.stringify(s));
-export const resetDemo = async (): Promise<DemoState> => { const s = seedDemo(); await saveDemo(s); return s; };
+export const saveDemo = (s: DemoState, address?: string | null) =>
+  AsyncStorage.setItem(demoKeyFor(address), JSON.stringify(s));
+export const resetDemo = async (address?: string | null): Promise<DemoState> => {
+  const s = seedDemo(); await saveDemo(s, address); return s;
+};
 
 export const poolKey = (a: TokenSymbol, b: TokenSymbol) => [a, b].sort().join('/');
 export function findPool(s: DemoState, a: TokenSymbol, b: TokenSymbol): DemoPool | undefined {

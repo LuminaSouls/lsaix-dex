@@ -29,41 +29,42 @@ use viem against Sepolia (balances, reserves, `getAmountsOut`, allowance→appro
 swap/add/remove/createPair/faucet/send, receipt polling, local activity history).
 Note: in Demo Mode ETH trades 1:1 against the WETH pools for quoting/settlement.
 
-## Built-in test wallet & crypto
+## Local wallet (no Google sign-in)
 
-- Create: BIP39 mnemonic (viem `generateMnemonic`/`mnemonicToAccount`), shown once,
-  backup confirmation by picking words #2/#6/#10. Import by seed or by private key
-  (test-only warning). Delete wallet in Settings.
-- **Encryption at rest:** only an encrypted blob is kept in `expo-secure-store`.
-  PBKDF2-HMAC-SHA256 (210,000 iterations, 16-byte random salt) derives a 256-bit key
-  from the PIN; AES-256-GCM (12-byte random nonce) encrypts the secret.
-  Primitives: `@noble/hashes` + `@noble/ciphers` (audited, pure JS, RN-compatible);
-  randomness from `expo-crypto` CSPRNG. Wrong PIN fails the GCM tag.
-- Unlock: PIN, plus biometric gate (`expo-local-authentication`) when hardware +
-  enrollment exist and the toggle is on. Viewing the seed requires PIN + biometric.
-- Backup: export the encrypted blob as JSON via share sheet/clipboard; import/restore
-  decrypts with its PIN and re-encrypts with a fresh salt/nonce. Change PIN in Settings.
-- The plaintext secret exists only in memory while unlocked; locking clears it.
+- Start screen: **create** a new wallet, **recover** with a recovery phrase
+  (BIP39 checksum-validated; same phrase = same address via viem
+  `mnemonicToAccount` at `m/44'/60'/0'/0/0`; wrong phrase rejected) or with a
+  private key (test-only warning), or optionally restore the encrypted
+  Google Drive backup. There is **no Google sign-in button** and no account.
+- Create flow: phrase shown with a warning + **copy button** (clipboard
+  warning, auto-clear), then backup verification — tap 3 random shuffled
+  words in the correct position order; creation cannot finish otherwise.
+- **Encryption at rest:** the secret is AES-256-GCM encrypted under a random
+  32-byte device key; ciphertext + key live in `expo-secure-store`
+  (this-device-only, unlocked device required). Opening the app opens the
+  saved wallet. Lock/exit (☰ menu or Settings, with warning) keeps the
+  encrypted wallet on the device; permanent delete (Settings, with warning)
+  removes it — recovery then needs the phrase/private key/Drive backup.
+- Admin is the **owner wallet only** (no email/Google admin path).
+- Activity history is stored per wallet address; each wallet sees only its own.
+- A previously Google-provisioned, Drive-synced wallet already encrypted on
+  the device is migrated once into the local wallet (same address), with no
+  Google authentication involved.
 
-## External wallet / WalletConnect status
+## Futures (local testnet section)
 
-**Stub + MetaMask deep-link (build-safe choice).** The connect screen opens MetaMask
-(`https://metamask.app.link/`) and lets the user paste an external address to track
-balances. Full WalletConnect signing is not bundled: `@walletconnect/modal-react-native`
-needs a WalletConnect Cloud Project ID, extra native deps (AsyncStorage already present,
-plus `@walletconnect/react-native-compat`, `react-native-get-random-values`,
-`@react-native-community/netinfo`, modal packages) and a **development build** (it does
-not run in Expo Go). To enable:
-
-1. Create a project at cloud.reown.com, put its ID in `EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID`.
-2. `npx expo install @walletconnect/modal-react-native @walletconnect/react-native-compat react-native-get-random-values @react-native-community/netinfo`
-3. Import the compat shim first in `index.ts`, wrap the app in `WalletConnectModal`
-   with `projectId` + metadata (name LuminaSouls DEX, scheme `luminasoulsdex`), and
-   replace the stub screen's handler with `useWalletConnectModal().open()`; route
-   signing through the WC provider restricted to Sepolia (11155111) only.
-4. Build with EAS `development`/`preview` profile and test on a real device.
-
-Until then, signing requires the built-in test wallet; external addresses are view-only.
+Bottom-bar + ☰-menu **Futures** section: 20 markets (incl. gold XAU, BTC,
+ETH), test USDT margin, leverage up to 20x, stop loss / take profit,
+liquidation price, PnL, open/close fees (0.05% of notional) behind a
+confirmation form, and a **1000 test USDT faucet every 24h** per wallet with
+countdown. Every **50,000 USDT of cumulative futures volume** (open +
+close notional) grants **10 points once per threshold**, tracked per
+wallet with progress shown in Futures and Rewards; positions, history,
+points and faucet are isolated per wallet (switching wallets leaks
+nothing). **Limit:** no futures contract is deployed on-chain, so this is
+labeled local test state on the device only (`src/futures/`, per-wallet
+AsyncStorage) with simulated reference prices — nothing is sent on-chain
+and there are no real funds.
 
 ## Run / verify
 
@@ -104,13 +105,13 @@ so native components align after the next app restart.
 ## Layout
 
 ```
-App.tsx                 tabs (Trade / Pools / Stake / Launch / Rewards / Wallet / More) + onboarding gate
+App.tsx                 tabs (Trade / Pools / Stake / Launch / Futures / Rewards / Wallet / More) + wallet start gate
 src/config/             chains (Sepolia + mainnet-locked), tokens, contract addresses
 src/abi/                factory / pair / router / erc20 / faucet (Uniswap-v2 style)
 src/wallet/             crypto (PBKDF2+AES-GCM), SecureStore storage, biometric gate
 src/chain/              viem client (on-chain) + demo AMM simulator
 src/state/AppContext    app state, actions, activity history, prefs
-src/screens/            Onboarding, Swap, Pools, Stake, Launch, Rewards, Wallet, More, About, Admin, Settings
+src/screens/            Onboarding, Swap, Pools, Stake, Launch, Futures, Rewards, Wallet, More, About, Admin, Settings
 src/i18n/               ar (default, RTL) + en dictionaries
 assets/                 generated icon / splash (TESTNET) / testnet-badge.png + testnet-promo.jpg
 ```
@@ -292,45 +293,26 @@ boolean meaning. Env vars: `EXPO_PUBLIC_POINTS_ADDRESS`,
 WalletConnect remains a documented stub; external wallets are MetaMask/OKX
 deep-link view-only until a Project ID + dev build are provided.
 
-## Sign in with Google + encrypted cloud backup (setup)
+## Optional encrypted Google Drive backup (setup)
 
-Google sign-in is profile/session convenience only — trading, staking and
-presales always require a wallet signature, and keys never leave the device.
-Until OAuth client IDs are configured the Google button shows a
-"setup needed" state (no fake login).
+Google is **not** a sign-in. Drive is touched only when the user explicitly
+chooses the optional encrypted backup (Settings or start-screen restore):
+scope `https://www.googleapis.com/auth/drive.appdata` only, no profile,
+name or email requested or stored, access token memory-only.
 
-1. Google Cloud Console → create/select project → APIs & Services →
-   enable **Google Drive API** (for optional encrypted backup).
-2. OAuth consent screen: External; scopes `openid`, `email`, `profile`,
-   and `https://www.googleapis.com/auth/drive.appdata` (requested
-   incrementally only when the user enables cloud backup).
-3. Credentials → OAuth client IDs:
-   - **iOS**: bundle ID `xyz.luminasouls.dex` → `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
-   - **Android**: package `xyz.luminasouls.dex` + signing SHA-1 →
-     `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`
-   - **Web** (Expo Go / web fallback): authorized redirect URI
-     `luminasoulsdex://oauthredirect` (and the Expo auth proxy URI for
-     Expo Go) → `EXPO_PUBLIC_GOOGLE_CLIENT_ID`
-4. App scheme is `luminasoulsdex://` (see `app.json`); flow is
-   authorization-code + PKCE in the system browser
-   (expo-auth-session + expo-web-browser).
+The wallet secret is encrypted **on-device** with a user-chosen backup
+password (PBKDF2-HMAC-SHA256 210k + AES-256-GCM) and uploaded to Drive
+`appDataFolder` (`lsaix-wallet-backup.json`, ciphertext + KDF params +
+public meta only). Google cannot decrypt it; wrong password = no restore;
+keep the written recovery phrase too. Restore: choose Drive restore →
+authorize Drive → enter backup password → decrypt locally → saved as the
+local wallet.
 
-Wallet linking: the wallet signs a linking message (personal_sign /
-embedded signMessage); links are stored locally keyed by Google `sub`
-(one Google account → many wallets; one wallet → one Google link, relink
-needs a fresh signature; unlink needs a wallet signature or PIN).
-Server-ready shape: `(sub, email, address, message, signature, linkedAt)`.
-
-Encrypted cloud backup: the seed is encrypted **on-device** with the user
-PIN (PBKDF2-HMAC-SHA256 ≥210k + AES-256-GCM, same blob as local/exported
-backup) and uploaded to Drive `appDataFolder`
-(`lsaix-wallet-backup.json`, ciphertext + KDF params only). Google cannot
-decrypt it; wrong PIN = no restore; keep a paper seed backup. Restore:
-Google sign-in on the new device → detect backup → enter PIN → decrypt
-locally. Access tokens are memory-only, never persisted.
-
-OAuth consent screen identity (company only): app name **LuminaSouls DEX**,
-official logo, homepage `https://dex.luminasouls.xyz`, support email
-`support@luminasouls.xyz`, authorized domain `luminasouls.xyz`. Never use a
-personal email in the consent screen, app UI, or docs; a user's Google
-email appears only in their own private profile.
+OAuth setup: web OAuth client with authorized redirect URI
+`https://dex.luminasouls.xyz/oauth2redirect.html` (bridge page forwards into
+the app deep link `xyz.luminasouls.dex://oauthredirect`);
+`EXPO_PUBLIC_GOOGLE_CLIENT_ID` overrides the baked-in web client ID.
+Consent-screen identity is company only: app name **LuminaSouls DEX**,
+support email `support@luminasouls.xyz`, authorized domain
+`luminasouls.xyz`. Never use a personal email in the consent screen, app
+UI, or docs.

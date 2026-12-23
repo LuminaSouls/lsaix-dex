@@ -1,8 +1,9 @@
 /**
  * End-to-end logic check (demo simulator + admin + auth helpers).
  * Run: npm run check:all   (esbuild bundle, AsyncStorage stubbed)
- * Exercises the same pure functions the app screens call, in admin mode
- * (simulated Google session with the admin email) and as a normal user.
+ * Exercises the same pure functions the app screens call: local wallet
+ * create/restore (no Google sign-in), owner-only admin, demo trading,
+ * and the local testnet futures simulation.
  */
 import { legacyReferralCodeFor, normalizeShortReferralCode, referralCodeFor, referrerFromCode, resolveShortReferralCode, shortReferralCodeMatches, CHECKIN_BADGE_TIERS, REFERRAL_BADGE_TIERS, findCheckinBadge, findReferralBadge, dedupeBadges, hasOwnBadgeSection } from '../src/chain/referral';
 import {
@@ -19,12 +20,25 @@ import {
   demoLeaderboard, rankEntries, tierForRank, drawRandomWinners,
   eligibleBelowTop500, listHashOf, seedCommitmentOf, toCsv, DEFAULT_ELIGIBILITY,
 } from '../src/chain/leaderboard';
-import { isAdminEmail, emailSha256 } from '../src/config/admin';
-import { generateMnemonic, mnemonicToAccount, english } from 'viem/accounts';
-import { sha256 } from '@noble/hashes/sha256';
+import { isAdminWallet, isOwnerAddress, OWNER_ADDRESS } from '../src/config/contracts';
+declare const require: (id: string) => { readFileSync: (path: string, enc: string) => string };
+const { readFileSync } = require('fs');
+import { mnemonicToAccount } from 'viem/accounts';
 import { dict, LANGS } from '../src/i18n';
-import { openUnifiedWallet, openSyncedWallet } from '../src/auth/walletVault';
-import { deleteGoogleWallet, readGoogleWallet } from '../src/wallet/storage';
+import {
+  accountFromSecret, deleteLocalWallet, exportPasswordBackup,
+  decryptPasswordBackup, isValidMnemonic, newMnemonic, readLocalWallet,
+  saveLocalWalletSecret,
+} from '../src/wallet/storage';
+import { isChallengeCorrect, makePhraseChallenge } from '../src/wallet/challenge';
+import {
+  FUTURES_COINS, FUTURES_POINTS_PER_THRESHOLD, FUTURES_VOLUME_PER_POINTS,
+  applyTriggers, claimFuturesFaucet, closePosition,
+  emptyFuturesState, faucetWaitMs, futuresVolumeProgress, liquidationPrice,
+  markPrice, openPosition, pnlAt,
+} from '../src/futures/engine';
+import { loadFuturesState, saveFuturesState } from '../src/futures/store';
+import { demoKeyFor, loadDemo, saveDemo } from '../src/chain/demo';
 
 let pass = 0; let fail = 0;
 const results: string[] = [];
@@ -36,23 +50,87 @@ const assert = (c: boolean, m = 'assertion') => { if (!c) throw new Error(m); };
 const E18 = 10n ** 18n;
 const bal = (s: DemoState, sym: string) => BigInt(s.balances[sym] ?? '0');
 
-/* ---- Auth: admin email hash, wallet provisioning primitives ---- */
-check('admin email recognized by hash (case/space-insensitive)', () => {
-  // The plaintext admin email is intentionally not in the repo; verify the
-  // hash function + a known vector, and that random emails are not admin.
-  assert(emailSha256('  Test@Example.COM ') ===
-    Array.from(sha256(new TextEncoder().encode('test@example.com')))
-      .map((b) => b.toString(16).padStart(2, '0')).join(''));
-  assert(!isAdminEmail('someone@example.com'));
-  assert(!isAdminEmail(null) && !isAdminEmail(''));
+/* ---- Wallet: local create/restore, no Google sign-in, owner-only admin ---- */
+check('admin is owner wallet only (no email/Google admin path)', () => {
+  assert(isOwnerAddress(OWNER_ADDRESS));
+  assert(isOwnerAddress(OWNER_ADDRESS.toLowerCase()));
+  assert(!isOwnerAddress('0x1111111111111111111111111111111111111111'));
+  assert(!isOwnerAddress(null) && !isOwnerAddress(''));
+  // Designated new owner wallet (imported by phrase/private key in-app)
+  // unlocks admin on that device; any other wallet never does.
+  const designated = '0x2222222222222222222222222222222222222222';
+  assert(isAdminWallet(OWNER_ADDRESS, null));
+  assert(isAdminWallet(designated, designated.toLowerCase()));
+  assert(!isAdminWallet(designated, null));
+  assert(!isAdminWallet('0x3333333333333333333333333333333333333333', designated));
+  assert(!isAdminWallet(null, designated));
+  // Settings offers both recovery methods clearly + owner designation,
+  // and never asks for the OKX Google wallet secret.
+  const settings = readFileSync('src/screens/Settings.tsx', 'utf8');
+  assert(settings.includes('t.restorePhrase') && settings.includes('t.restoreKey'));
+  assert(settings.includes('designateOwnerWallet') && settings.includes('t.okxOwnerNote'));
+  const onboarding = readFileSync('src/screens/Onboarding.tsx', 'utf8');
+  assert(onboarding.includes('t.restorePhrase') && onboarding.includes('t.restoreKey'));
 });
-check('auto wallet: fresh mnemonic -> account; same seed -> same address (re-login)', () => {
-  const m = generateMnemonic(english, 128);
-  const a1 = mnemonicToAccount(m).address;
-  const a2 = mnemonicToAccount(m).address;
-  assert(a1 === a2 && /^0x[0-9a-fA-F]{40}$/.test(a1));
-  const other = mnemonicToAccount(generateMnemonic(english, 128)).address;
-  assert(other !== a1, 'different Google account seed must differ');
+check('no Google sign-in button/flow in onboarding, settings or context', () => {
+  for (const f of ['src/screens/Onboarding.tsx', 'src/screens/Settings.tsx',
+    'src/state/AppContext.tsx', 'App.tsx']) {
+    const src = readFileSync(f, 'utf8');
+    assert(!src.includes('GoogleButton'), `${f} still has a Google button`);
+    assert(!src.includes('googleSignIn'), `${f} still references googleSignIn`);
+    assert(!/continue with google/i.test(src), `${f} still has a Google login label`);
+  }
+  const onboarding = readFileSync('src/screens/Onboarding.tsx', 'utf8');
+  assert(onboarding.includes('copyPhrase'), 'copy-phrase button missing');
+  assert(onboarding.includes('makePhraseChallenge'), 'phrase order check missing');
+});
+check('fresh create -> phrase -> restore same address (m/44\'/60\'/0\'/0/0)', () => {
+  const phrase = newMnemonic();
+  assert(phrase.split(' ').length === 12 && isValidMnemonic(phrase));
+  const created = accountFromSecret('mnemonic', phrase).address;
+  const restored = accountFromSecret('mnemonic', `  ${phrase.toUpperCase()}  `).address;
+  assert(created === restored, 'same phrase must restore the same address');
+  assert(created === mnemonicToAccount(phrase, { path: "m/44'/60'/0'/0/0" }).address);
+  const other = accountFromSecret('mnemonic', newMnemonic()).address;
+  assert(other !== created);
+});
+check('wrong recovery phrase is rejected (checksum + unknown word + short)', () => {
+  const words = newMnemonic().split(' ');
+  const wrongChecksum = [...words.slice(0, 11),
+    words[11] === 'abandon' ? 'ability' : 'abandon'].join(' ');
+  for (const bad of [wrongChecksum, words.slice(0, 11).join(' '),
+    [...words.slice(0, 11), 'notaword'].join(' '), '']) {
+    let threw = false;
+    try { accountFromSecret('mnemonic', bad); } catch (e) {
+      threw = e instanceof Error && e.message === 'INVALID_MNEMONIC';
+    }
+    assert(threw, `bad phrase accepted: ${bad.slice(0, 40)}`);
+  }
+});
+check('phrase verify: 3 shuffled words, only correct order completes', () => {
+  const phrase = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+  let seed = 42;
+  const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const ch = makePhraseChallenge(phrase, rng);
+  assert(ch.positions.length === 3 && new Set(ch.positions).size === 3);
+  assert(ch.options.length === 3
+    && [...ch.options].sort().join() === [...ch.expected].sort().join(),
+  'options must be exactly the 3 expected words shuffled');
+  assert(isChallengeCorrect(ch, ch.expected));
+  assert(!isChallengeCorrect(ch, [...ch.expected].reverse())
+    || ch.expected.join() === [...ch.expected].reverse().join());
+  assert(!isChallengeCorrect(ch, ch.expected.slice(0, 2)), 'partial must not complete');
+  assert(!isChallengeCorrect(ch, []));
+});
+check('private key restore: valid key same address, invalid rejected', () => {
+  const phrase = newMnemonic();
+  const acc = mnemonicToAccount(phrase, { path: "m/44'/60'/0'/0/0" });
+  const pk = `0x${Array.from(acc.getHdKey().privateKey as Uint8Array)
+    .map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  assert(accountFromSecret('privateKey', pk).address === acc.address);
+  let threw = false;
+  try { accountFromSecret('privateKey', '0x1234'); } catch { threw = true; }
+  assert(threw);
 });
 
 /* ---- Trading (demo) ---- */
@@ -348,16 +426,164 @@ check('short referral code LS-XXXXXX + legacy decode + registry resolve + self/d
   assert(dupThrew);
 });
 
-check('wallet-creation messages translated in all 12 languages', () => {
+check('wallet + futures messages present in all 12 languages, no Google login title', () => {
   const en = dict('en');
   for (const { id } of LANGS) {
     const d = dict(id);
-    assert(!!d.googlePreparingWallet && !!d.googleProfileOnly && !!d.googleNoWalletYet && !!d.googleWalletReady, id);
-    if (id !== 'en') {
-      assert(d.googlePreparingWallet !== en.googlePreparingWallet, `${id} preparing fell back to English`);
-      assert(d.googleProfileOnly !== en.googleProfileOnly, `${id} profile note fell back to English`);
+    assert(!!d.loginTitle && !!d.loginNote && !!d.createWallet && !!d.restorePhrase
+      && !!d.copyPhrase && !!d.verifyPhraseTitle && !!d.futures && !!d.futuresTitle
+      && !!d.futuresFaucetClaim && !!d.openPosition && !!d.closePosition, id);
+    assert(!/google/i.test(d.loginTitle), `${id} login title still mentions Google`);
+    if (id !== 'en' && id !== 'ar') {
+      assert(d.loginTitle !== en.loginTitle, `${id} login title fell back to English`);
+      assert(d.futuresTitle !== en.futuresTitle, `${id} futures title fell back`);
+      assert(d.copyPhrase !== en.copyPhrase, `${id} copy phrase fell back to English`);
     }
   }
+  // Arabic terminology stays pure: pools = المسبح/المسابح, stake = التخزين.
+  const ar = dict('ar');
+  assert(ar.pools === 'المسبح' && ar.stake === 'التخزين');
+  assert(!JSON.stringify(ar).includes('المجمعات'), 'old pools term leaked');
+});
+
+check('futures: exactly 20 coins incl XAU gold, BTC, ETH', () => {
+  assert(FUTURES_COINS.length === 20);
+  const syms = FUTURES_COINS.map((c) => c.symbol);
+  assert(syms.includes('XAU') && syms.includes('BTC') && syms.includes('ETH'));
+  assert(new Set(syms).size === 20);
+});
+check('futures faucet: 1000 USDT daily with 24h countdown', () => {
+  const t0 = 1_700_000_000_000;
+  let st = claimFuturesFaucet(emptyFuturesState(), t0);
+  assert(st.balance === 1000);
+  assert(faucetWaitMs(st, t0) === 24 * 3600_000);
+  assert(faucetWaitMs(st, t0 + 12 * 3600_000) === 12 * 3600_000);
+  let threw = false;
+  try { claimFuturesFaucet(st, t0 + 3600_000); } catch { threw = true; }
+  assert(threw, 'second claim before 24h must reject');
+  st = claimFuturesFaucet(st, t0 + 24 * 3600_000);
+  assert(st.balance === 2000 && faucetWaitMs(st, t0 + 24 * 3600_000) > 0);
+});
+check('futures open/close: fee, margin, leverage, PnL, liquidation price', () => {
+  const t0 = 1_700_000_000_000;
+  let st = claimFuturesFaucet(emptyFuturesState(), t0);
+  const opened = openPosition(st, {
+    symbol: 'BTC', side: 'long', margin: 100, leverage: 10,
+    stopLoss: null, takeProfit: null,
+  }, t0);
+  st = opened.state;
+  assert(Math.abs(opened.fee - 0.5) < 1e-9, `open fee 0.05% of 1000 = 0.5, got ${opened.fee}`);
+  assert(Math.abs(st.balance - 899.5) < 1e-9);
+  const p = opened.position;
+  assert(p.entryPrice === markPrice('BTC', t0));
+  const liq = liquidationPrice(p);
+  assert(liq < p.entryPrice && Math.abs(liq - p.entryPrice * (1 - 0.1 + 0.005)) < 1e-6);
+  // +10% mark on 10x long 100 margin = +100 PnL before close fee.
+  assert(Math.abs(pnlAt(p, p.entryPrice * 1.1) - 100) < 1e-6);
+  const closed = closePosition(st, p.id, { mark: p.entryPrice * 1.1 });
+  assert(Math.abs(closed.pnl - 100) < 1e-6 && Math.abs(closed.fee - 0.5) < 1e-9);
+  assert(Math.abs(closed.state.balance - (899.5 + 100 + 100 - 0.5)) < 1e-6);
+  assert(closed.state.positions.length === 0);
+  // Short PnL mirrors; insufficient balance and bad leverage reject.
+  const short = openPosition(closed.state, {
+    symbol: 'XAU', side: 'short', margin: 50, leverage: 5,
+    stopLoss: null, takeProfit: null,
+  }, t0);
+  assert(pnlAt(short.position, short.position.entryPrice * 0.9) > 0);
+  for (const bad of [
+    { symbol: 'ETH', side: 'long' as const, margin: 99999, leverage: 2, stopLoss: null, takeProfit: null },
+    { symbol: 'ETH', side: 'long' as const, margin: 10, leverage: 21, stopLoss: null, takeProfit: null },
+    { symbol: 'NOPE', side: 'long' as const, margin: 10, leverage: 2, stopLoss: null, takeProfit: null },
+  ]) {
+    let threw = false;
+    try { openPosition(short.state, bad, t0); } catch { threw = true; }
+    assert(threw);
+  }
+});
+check('futures SL/TP validation + triggers + liquidation cap', () => {
+  const t0 = 1_700_000_000_000;
+  const entry = markPrice('ETH', t0);
+  let st = claimFuturesFaucet(emptyFuturesState(), t0);
+  // SL above entry for a long is invalid; TP below entry too.
+  for (const bad of [
+    { stopLoss: entry * 1.05, takeProfit: null },
+    { stopLoss: null, takeProfit: entry * 0.95 },
+  ]) {
+    let threw = false;
+    try {
+      openPosition(st, { symbol: 'ETH', side: 'long', margin: 10, leverage: 2, ...bad }, t0);
+    } catch { threw = true; }
+    assert(threw, 'invalid SL/TP accepted');
+  }
+  const opened = openPosition(st, {
+    symbol: 'ETH', side: 'long', margin: 100, leverage: 5,
+    stopLoss: entry * 0.98, takeProfit: entry * 1.04,
+  }, t0);
+  st = opened.state;
+  // Force a trigger by moving SL/TP around the current mark via a
+  // later timestamp is nondeterministic; instead close through the
+  // trigger path with an edited position copy in state.
+  const edited = {
+    ...st,
+    positions: st.positions.map((x) => ({ ...x, takeProfit: entry * 0.5 })),
+  };
+  const fired = applyTriggers(edited, t0);
+  assert(fired.fired.length === 1 && fired.fired[0]?.kind === 'takeProfit');
+  assert(fired.state.positions.length === 0);
+  // Liquidation: loss capped at margin (balance never negative).
+  const liqState = {
+    ...st,
+    positions: st.positions.map((x) => ({
+      ...x, stopLoss: null, takeProfit: null, entryPrice: entry * 2,
+    })),
+  };
+  const liq = applyTriggers(liqState, t0);
+  assert(liq.fired[0]?.kind === 'liquidation');
+  assert(liq.state.balance >= 0 && liq.state.balance <= st.balance + 100);
+});
+
+check('futures volume points: 50,000 cumulative = 10, once per threshold', () => {
+  assert(FUTURES_VOLUME_PER_POINTS === 50000 && FUTURES_POINTS_PER_THRESHOLD === 10);
+  const t0 = 1_700_000_000_000;
+  // Fund well beyond one faucet claim for the volume math.
+  let st = { ...emptyFuturesState(), balance: 100000 };
+  // Open 2,500 margin x10 = 25,000 volume: no points yet, half progress.
+  const o1 = openPosition(st, {
+    symbol: 'BTC', side: 'long', margin: 2500, leverage: 10,
+    stopLoss: null, takeProfit: null,
+  }, t0);
+  st = o1.state;
+  assert(o1.pointsGranted === 0 && st.cumulativeVolume === 25000 && st.futuresPoints === 0);
+  let prog = futuresVolumeProgress(st);
+  assert(prog.intoThreshold === 25000 && prog.remaining === 25000
+    && Math.abs(prog.progress01 - 0.5) < 1e-9);
+  // Close adds another 25,000 -> crosses 50,000 -> exactly +10 once.
+  const c1 = closePosition(st, o1.position.id, { mark: o1.position.entryPrice, now: t0 });
+  st = c1.state;
+  assert(c1.pointsGranted === 10 && st.cumulativeVolume === 50000 && st.futuresPoints === 10);
+  // More small trades below the next threshold grant nothing (no dup).
+  const o2 = openPosition(st, {
+    symbol: 'ETH', side: 'long', margin: 100, leverage: 10,
+    stopLoss: null, takeProfit: null,
+  }, t0);
+  const c2 = closePosition(o2.state, o2.position.id,
+    { mark: o2.position.entryPrice, now: t0 });
+  st = c2.state;
+  assert(o2.pointsGranted === 0 && c2.pointsGranted === 0 && st.futuresPoints === 10);
+  prog = futuresVolumeProgress(st);
+  assert(prog.cumulativeVolume === 52000 && prog.intoThreshold === 2000
+    && prog.remaining === 48000);
+  // One big open crossing two thresholds at once grants 20, not more.
+  const o3 = openPosition(st, {
+    symbol: 'XAU', side: 'short', margin: 5000, leverage: 20,
+    stopLoss: null, takeProfit: null,
+  }, t0);
+  st = o3.state;
+  assert(st.cumulativeVolume === 152000 && o3.pointsGranted === 20
+    && st.futuresPoints === 30);
+  // History records open/close/points for this wallet.
+  const kinds = st.history.map((h) => h.kind);
+  assert(kinds.includes('open') && kinds.includes('close') && kinds.includes('points'));
 });
 
 async function checkAsync(name: string, fn: () => Promise<void>) {
@@ -365,61 +591,107 @@ async function checkAsync(name: string, fn: () => Promise<void>) {
   catch (e) { fail++; results.push(`FAIL ${name}: ${e instanceof Error ? e.message : String(e)}`); }
 }
 
-/* Fresh install / brand-new account: no local state, empty Drive.
-   First sign-in creates+uploads the canonical wallet; wiping every
-   local key (fresh install) and signing in again must reopen the
-   SAME address from Drive, and a restored session opens it from the
-   synced marker. A Drive failure for a new account must create and
-   leave behind nothing. */
+/* Fresh install: no saved wallet. Create -> saved encrypted in
+   SecureStore -> reopening reads the same wallet. Wiping local keys
+   (fresh install) and restoring the same phrase reopens the SAME
+   address; a wrong phrase creates/leaves nothing. The optional Drive
+   backup payload decrypts only with its backup password. */
 async function freshInstallChecks() {
   const secure = (globalThis as { __secureStore?: Map<string, string> }).__secureStore;
-  const files = new Map<string, string>();
-  let seq = 0; let failDrive = false;
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = (async (url: string, init?: RequestInit) => {
-    if (failDrive) return new Response('denied', { status: 403 });
-    const u = String(url);
-    if (u.includes('/drive/v3/files?spaces=')) {
-      return Response.json({ files: [...files.keys()].map((id) => ({ id })) });
-    }
-    const dl = u.match(/\/drive\/v3\/files\/([^?]+)\?alt=media/);
-    if (dl) return new Response(files.get(decodeURIComponent(dl[1] as string)) ?? '', { status: files.has(decodeURIComponent(dl[1] as string)) ? 200 : 404 });
-    if (u.includes('/upload/drive/v3/files')) {
-      const body = String(init?.body ?? '');
-      const payload = body.split('\r\n').find((l) => l.startsWith('{"app":"luminasouls-dex"')) ?? '';
-      const patch = u.match(/\/upload\/drive\/v3\/files\/([^?]+)/);
-      const id = patch ? decodeURIComponent(patch[1] as string) : `file-${++seq}`;
-      files.set(id, payload);
-      return Response.json({ id });
-    }
-    return new Response('unexpected', { status: 500 });
-  }) as typeof fetch;
-  try {
-    await checkAsync('fresh install: new account creates canonical wallet, reinstall reopens same address', async () => {
-      secure?.clear(); files.clear();
-      const sub = 'fresh-user-1';
-      const first = await openUnifiedWallet(sub, 'token');
-      assert(files.size === 1, 'exactly one vault file created');
-      secure?.clear(); // fresh install: every local key gone
-      const again = await openUnifiedWallet(sub, 'token');
-      assert(again.account.address === first.account.address, 'same address after reinstall');
-      const restored = await openSyncedWallet(sub);
-      assert(restored.account.address === first.account.address, 'restored session opens synced wallet');
-    });
-    await checkAsync('fresh install: Drive failure creates/leaves no divergent local wallet', async () => {
-      secure?.clear(); files.clear(); failDrive = true;
-      let threw = false;
-      try { await openUnifiedWallet('fresh-user-2', 'token'); } catch { threw = true; }
-      assert(threw, 'sync failure must throw');
-      assert((await readGoogleWallet('fresh-user-2')) === null, 'no local wallet left behind');
-      let signin = false;
-      try { await openSyncedWallet('fresh-user-2'); } catch (e) {
-        signin = e instanceof Error && e.message === 'WALLET_SYNC_SIGNIN_REQUIRED';
-      }
-      assert(signin, 'unsynced restored session requires sign-in');
-      await deleteGoogleWallet('fresh-user-2');
-    });
-  } finally { globalThis.fetch = realFetch; failDrive = false; }
+  await checkAsync('fresh install: create saves encrypted wallet, reopen opens saved', async () => {
+    secure?.clear();
+    assert((await readLocalWallet()) === null, 'fresh install must have no wallet');
+    const phrase = newMnemonic();
+    const created = await saveLocalWalletSecret('mnemonic', phrase);
+    // Secret must not sit in SecureStore as plaintext.
+    const stored = [...(secure?.values() ?? [])].join(' ');
+    assert(!stored.includes(phrase.split(' ').slice(0, 4).join(' ')),
+      'phrase leaked into storage plaintext');
+    const reopened = await readLocalWallet();
+    assert(reopened?.account.address === created.account.address, 'reopen opens saved');
+    secure?.clear(); // fresh install: every local key gone
+    const restored = await saveLocalWalletSecret('mnemonic', phrase);
+    assert(restored.account.address === created.account.address,
+      'same phrase after reinstall = same address');
+    await deleteLocalWallet();
+    assert((await readLocalWallet()) === null);
+  });
+  await checkAsync('fresh install: wrong phrase rejected, leaves no wallet', async () => {
+    secure?.clear();
+    const words = newMnemonic().split(' ');
+    const bad = [...words.slice(0, 11), words[11] === 'abandon' ? 'ability' : 'abandon'].join(' ');
+    let threw = false;
+    try { await saveLocalWalletSecret('mnemonic', bad); } catch { threw = true; }
+    assert(threw, 'wrong phrase must throw');
+    assert((await readLocalWallet()) === null, 'no wallet may be left behind');
+  });
+  await checkAsync('drive backup payload: password encrypts, wrong password fails', async () => {
+    const phrase = newMnemonic();
+    const payload = await exportPasswordBackup('mnemonic', phrase, 'backup-pass-1');
+    assert(!payload.includes(phrase.split(' ').slice(0, 4).join(' ')),
+      'backup payload leaked phrase plaintext');
+    const ok = await decryptPasswordBackup(payload, 'backup-pass-1');
+    assert(ok.secret === phrase
+      && ok.account.address === accountFromSecret('mnemonic', phrase).address);
+    let threw = false;
+    try { await decryptPasswordBackup(payload, 'wrong-password'); } catch { threw = true; }
+    assert(threw, 'wrong backup password must fail');
+  });
+  await checkAsync('wallet isolation: futures/demo/history never leak across wallets', async () => {
+    const t0 = 1_700_000_000_000;
+    const addrA = accountFromSecret('mnemonic', newMnemonic()).address;
+    const addrB = accountFromSecret('mnemonic', newMnemonic()).address;
+    assert(addrA !== addrB);
+    // Wallet A: faucet + position + volume points + history.
+    let a = claimFuturesFaucet(
+      { ...emptyFuturesState(), balance: 100000 }, t0);
+    const opened = openPosition(a, {
+      symbol: 'BTC', side: 'long', margin: 2500, leverage: 10,
+      stopLoss: null, takeProfit: null,
+    }, t0);
+    a = closePosition(opened.state, opened.position.id,
+      { mark: opened.position.entryPrice, now: t0 }).state;
+    assert(a.futuresPoints === 10 && a.history.length >= 3);
+    await saveFuturesState(addrA, a);
+    // Wallet B sees a clean slate: no balance/positions/points/faucet/history.
+    const b = await loadFuturesState(addrB);
+    assert(b.balance === 0 && b.positions.length === 0 && b.futuresPoints === 0
+      && b.cumulativeVolume === 0 && b.lastFaucetAt === 0 && b.history.length === 0,
+      'wallet B leaked wallet A futures state');
+    // B can claim its own faucet immediately (A cooldown does not block B).
+    const bClaimed = claimFuturesFaucet(b, t0);
+    assert(bClaimed.balance === 1000);
+    await saveFuturesState(addrB, bClaimed);
+    // Switching back to A: exactly A state, points not re-granted on reload.
+    const aReloaded = await loadFuturesState(addrA);
+    assert(aReloaded.futuresPoints === 10 && aReloaded.cumulativeVolume === 50000
+      && aReloaded.lastFaucetAt === t0 && aReloaded.history.length === a.history.length);
+    const aAgain = await loadFuturesState(addrA);
+    assert(aAgain.futuresPoints === 10, 'reload must not duplicate points');
+    // Case-insensitive address keying: same wallet, same state.
+    assert((await loadFuturesState(addrA.toLowerCase())).futuresPoints === 10);
+    // Demo/simulator state is per wallet too (balances/points/faucet).
+    assert(demoKeyFor(addrA) !== demoKeyFor(addrB));
+    const demoA = seedDemo();
+    demoA.rewards.points = 777; demoA.lastFaucetAt = t0;
+    await saveDemo(demoA, addrA);
+    const demoB = await loadDemo(addrB);
+    assert(demoB.rewards.points !== 777 && demoB.lastFaucetAt !== t0,
+      'wallet B leaked wallet A demo points/faucet');
+    assert((await loadDemo(addrA)).rewards.points === 777);
+    // Static guards: activity is stamped/filtered by owner wallet, the
+    // futures screen clears state on switch, demo loads per address.
+    const ctx = readFileSync('src/state/AppContext.tsx', 'utf8');
+    assert(ctx.includes('a.owner?.toLowerCase() === account.address.toLowerCase()'));
+    assert(!ctx.includes("owner: owner ?? 'demo'"), 'shared demo history owner remains');
+    assert(ctx.includes('loadDemo(address)'), 'demo must load per wallet address');
+    const fut = readFileSync('src/screens/Futures.tsx', 'utf8');
+    assert(fut.includes('setState(emptyFuturesState())'),
+      'futures screen must clear previous wallet state on switch');
+    const rewards = readFileSync('src/screens/Rewards.tsx', 'utf8');
+    assert(rewards.includes('loadFuturesState(app.address)'),
+      'points screen must load futures points for the open wallet only');
+  });
 }
 
 void freshInstallChecks().then(() => {
