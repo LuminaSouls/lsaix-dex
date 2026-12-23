@@ -271,8 +271,11 @@ export default function Wallet() {
                 }}>
                   <QRCode value={app.address} size={184} quietZone={25} color="#111111" backgroundColor="#ffffff" />
                 </View>
-                <Text selectable numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-                  style={{ color: colors.text, fontSize: 13, textAlign: 'center', writingDirection: 'ltr' }}>
+                <Text selectable
+                  style={{
+                    color: colors.text, fontSize: 12.5, lineHeight: 18, textAlign: 'center',
+                    writingDirection: 'ltr', width: '100%', paddingHorizontal: 2,
+                  }}>
                   {app.address}
                 </Text>
                 <GoldButton fill label={t.copyAddress}

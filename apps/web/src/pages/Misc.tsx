@@ -367,7 +367,7 @@ export function WalletPage() {
             <h3>{t('navWallet')}</h3>
             {address ? (
               <>
-                <p className="mono">{address}</p>
+                <p className="mono" dir="ltr" style={{ overflowWrap: 'anywhere', textAlign: 'center' }}>{address}</p>
                 <p className="small muted">Google · Sepolia · {t('network')}: <span className="num">{chainId ?? '—'}</span>
                   {chainId === 1 && <> · <span className="danger">{t('mainnetLocked')}</span></>}</p>
                 <div className="row wrap">

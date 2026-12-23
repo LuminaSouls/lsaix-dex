@@ -81,10 +81,14 @@ const LINKS_KEY = 'lsaix.googleLinks.v1';
 let accessToken: string | null = null;
 let accessTokenScopes: string[] = [];
 let accessTokenExpiresAt = 0;
-export const getAccessToken = (scope?: string): string | null =>
+/** Sub the cached token was issued for (same authorize round-trip as the
+ *  ID token). A token for another account must never open the vault. */
+let accessTokenSub: string | null = null;
+export const getAccessToken = (scope?: string, sub?: string): string | null =>
   // 30s safety margin: a token expiring mid-sync must not fail the sync.
   accessToken && Date.now() < accessTokenExpiresAt - 30_000
-  && (!scope || accessTokenScopes.includes(scope)) ? accessToken : null;
+  && (!scope || accessTokenScopes.includes(scope))
+  && (!sub || accessTokenSub === sub) ? accessToken : null;
 
 const decodeJwtPayload = (jwt: string): Record<string, unknown> => {
   const part = jwt.split('.')[1] ?? '';
@@ -191,6 +195,7 @@ async function authorizeOnce(drive: boolean): Promise<GoogleProfile> {
   }
   if (params.access_token) {
     accessToken = params.access_token;
+    accessTokenSub = prof.sub;
     accessTokenScopes = grantedScopes.length > 0 ? grantedScopes : scopes;
     accessTokenExpiresAt = Date.now() + (Number(params.expires_in ?? 3600) || 3600) * 1000;
   }
@@ -226,7 +231,7 @@ export function useGoogleAuth() {
     if (gen !== authGenRef.current) {
       // Signed out while the browser round-trip was in flight: do not
       // resurrect the session/profile/token.
-      accessToken = null; accessTokenScopes = []; accessTokenExpiresAt = 0;
+      accessToken = null; accessTokenScopes = []; accessTokenExpiresAt = 0; accessTokenSub = null;
       await AsyncStorage.removeItem(PROFILE_KEY);
       throw new Error('GOOGLE_CANCELLED');
     }
@@ -251,7 +256,7 @@ export function useGoogleAuth() {
   const signOut = useCallback(async () => {
     authGenRef.current += 1;
     const tok = accessToken;
-    accessToken = null; accessTokenScopes = []; accessTokenExpiresAt = 0;
+    accessToken = null; accessTokenScopes = []; accessTokenExpiresAt = 0; accessTokenSub = null;
     setProfile(null);
     await AsyncStorage.removeItem(PROFILE_KEY);
     if (tok) {

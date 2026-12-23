@@ -44,7 +44,7 @@ const sectionFromHash = (): RouteSection | null => {
   const name = params.get('section');
   return name && /^[a-z-]{1,32}$/.test(name) ? { name, nonce: params.get('n') ?? '' } : null;
 };
-export interface TxRecord { id: string; label: string; hash?: string; at: number; demo: boolean; }
+export interface TxRecord { id: string; label: string; hash?: string; at: number; demo: boolean; owner: string; }
 interface Toast { id: number; text: string; kind: 'ok' | 'err' | 'info'; }
 
 interface AppCtx {
@@ -115,19 +115,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const v = Number(ls('lsaix.slippage') ?? '1');
     return Number.isFinite(v) ? Math.min(50, Math.max(0.05, v || 1)) : 1;
   });
-  const [txs, setTxs] = useState<TxRecord[]>(() => {
+  // Tx history is PER WALLET: every record is stamped with its owner
+  // address and only the open wallet's records are exposed. Legacy
+  // unowned records (lsaix.txs) are dropped, never shown to everyone.
+  const [allTxs, setAllTxs] = useState<TxRecord[]>(() => {
+    try { localStorage.removeItem('lsaix.txs'); } catch { /* ignore */ }
     try {
-      const v = JSON.parse(ls('lsaix.txs') ?? '[]') as TxRecord[];
+      const v = JSON.parse(ls('lsaix.txs.v2') ?? '[]') as TxRecord[];
       return Array.isArray(v) ? v.filter((x) => x && typeof x.label === 'string'
-        && Number.isFinite(x.at) && (x.hash === undefined || isTxHash(x.hash))).slice(0, 100) : [];
+        && typeof x.owner === 'string' && /^0x[0-9a-fA-F]{40}$/.test(x.owner)
+        && Number.isFinite(x.at) && (x.hash === undefined || isTxHash(x.hash))).slice(0, 300) : [];
     } catch { return []; }
   });
+  const addressRef = useRef<Address | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [onchainBalances, setOnchainBalances] = useState<Record<string, bigint> | null>(null);
   const [onchainPoints, setOnchainPoints] = useState<bigint | null>(null);
   const [onchainPools, setOnchainPools] = useState<OnchainPoolView[] | null>(null);
   const [onchainStaking, setOnchainStaking] = useState<OnchainStaking | null>(null);
   const toastId = useRef(0);
+  useEffect(() => { addressRef.current = address; }, [address]);
+  const txs = useMemo(() => (address
+    ? allTxs.filter((x) => x.owner.toLowerCase() === address.toLowerCase()).slice(0, 100)
+    : []), [allTxs, address]);
 
   const t = useCallback((k: MsgKey) => translate(lang, k), [lang]);
   const setLang = useCallback((l: Lang) => { setLangState(l); lsSet('lsaix.lang', l); }, []);
@@ -156,9 +166,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 5200);
   }, []);
   const addTx = useCallback((label: string, hash?: string) => {
-    setTxs((prev) => {
-      const next = [{ id: `${Date.now()}-${Math.random()}`, label, hash, at: Date.now(), demo: !hash }, ...prev].slice(0, 100);
-      lsSet('lsaix.txs', JSON.stringify(next));
+    const owner = addressRef.current;
+    if (!owner) return; // no open wallet = no one's history to write
+    setAllTxs((prev) => {
+      const next = [{ id: `${Date.now()}-${Math.random()}`, label, hash, at: Date.now(), demo: !hash, owner }, ...prev].slice(0, 300);
+      lsSet('lsaix.txs.v2', JSON.stringify(next));
       return next;
     });
   }, []);
@@ -184,7 +196,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (has('InsufficientLiquidity', 'LIQUIDITY_TOO_LOW')) return t('liquidityTooLow');
     if (has('InsufficientOutputAmount', 'SLIPPAGE', 'Expired', 'ExcessiveInputAmount')) return t('swapBalanceChanged');
     if (has('NO_ROUTE', 'PairNotFound', 'SoulFeePairMissing')) return t('noRoute');
-    if (has('WALLET_SYNC_SIGNIN_REQUIRED', 'GOOGLE_DRIVE_SCOPE_DENIED', 'GOOGLE_CANCELLED')) return t('googleSignInSettings');
+    if (has('WALLET_SYNC_SIGNIN_REQUIRED', 'GOOGLE_DRIVE_SCOPE_DENIED', 'GOOGLE_CANCELLED', 'GOOGLE_ACCOUNT_MISMATCH')) return t('googleSignInSettings');
     if (has('WALLET_SYNC_FAILED', 'DRIVE_', 'INVALID_VAULT')) return t('networkError');
     if (has('NO_WALLET', 'NO_ACCOUNT', 'WALLET_LOCKED')) return t('noWallet');
     if (has('OWNER_ONLY', 'OwnableUnauthorizedAccount', 'ADMIN_ONLY')) return t('ownerOnly');
@@ -249,7 +261,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Drive failure nothing is opened/created and the error is shown
       // so the user can retry (connect / sign in again).
       const account = freshSignIn
-        ? await openUnifiedWallet(prof.sub, getDriveToken() ?? await ensureDriveAccess(false))
+        ? await openUnifiedWallet(prof.sub, getDriveToken(prof.email) ?? await ensureDriveAccess(false, prof.email))
         : await openSyncedWallet(prof.sub);
       if (gen !== walletGenRef.current) return;
       openWalletRef.current = { sub: prof.sub, address: account.address };
@@ -406,11 +418,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setWalletLinks(next); saveWalletLinks(next);
   }, [googleProfile, address, personalSign, walletLinks]);
   const cloudBackupUpload = useCallback(async (password: string) => {
-    const tok = await ensureDriveAccess();
+    const tok = await ensureDriveAccess(false, googleProfile?.email);
     await uploadLinksBackup(tok, await encryptLinksBackup(walletLinks, password));
   }, [walletLinks]);
   const cloudBackupRestore = useCallback(async (password: string): Promise<boolean> => {
-    const tok = await ensureDriveAccess();
+    const tok = await ensureDriveAccess(false, googleProfile?.email);
     const json = await downloadLinksBackup(tok);
     if (!json) return false;
     const links = await decryptLinksBackup(json, password);
@@ -418,7 +430,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return true;
   }, []);
   const cloudBackupDelete = useCallback(async (): Promise<boolean> =>
-    deleteLinksBackup(await ensureDriveAccess()), []);
+    deleteLinksBackup(await ensureDriveAccess(false, googleProfile?.email)), [googleProfile?.email]);
   const googleSignOut = useCallback(() => { gisSignOut(); setGoogleProfile(null); disconnect(); }, [disconnect]);
 
   const isOwner = isOwnerAddress(address);

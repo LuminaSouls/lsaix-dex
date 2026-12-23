@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 
 // Static-hosting friendly: relative base + hash routing in the app, so the
 // build can be dropped on any static host / nginx without rewrites.
-const BUILD_VERSION = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.BUILD_VERSION ?? '20261223-11';
+const BUILD_VERSION = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.BUILD_VERSION ?? '20261223-12';
 
 export default defineConfig({
   plugins: [react()],

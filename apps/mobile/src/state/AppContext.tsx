@@ -67,7 +67,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   nftAnnouncement: '', launchAnnouncement: '', launchMinLiquidityBps: 5000, launchMaxLockDays: 365,
   faucetSoul: 0.01, faucetCooldownHours: 24,
 };
-export interface Activity { id: string; kind: string; label: string; at: number; hash?: string; simulated: boolean; status: 'pending' | 'success' | 'failed'; }
+export interface Activity { id: string; kind: string; label: string; at: number; hash?: string; simulated: boolean; status: 'pending' | 'success' | 'failed'; owner?: string; }
 interface Ctx {
   lang: Lang; t: Dict; rtl: boolean; setLang: (l: Lang) => void;
   chainId: ChainId; setChainId: (c: ChainId) => void;
@@ -164,7 +164,7 @@ interface Ctx {
 const AppCtx = createContext<Ctx | null>(null);
 const zeroBalances = (): Record<string, bigint> =>
   Object.fromEntries(BUILTIN_TOKENS.map((t) => [t.symbol, 0n]));
-const PREFS = 'lsaix.prefs.v1'; const ACT = 'lsaix.activity.v1'; const CUSTOM = 'lsaix.customTokens.v1';
+const PREFS = 'lsaix.prefs.v1'; const ACT = 'lsaix.activity.v2'; const ACT_LEGACY = 'lsaix.activity.v1'; const CUSTOM = 'lsaix.customTokens.v1';
 
 const ethToWeth = (s0: DemoState, a: TokenSymbol, amtA: bigint, b: TokenSymbol, amtB: bigint): DemoState => {
   const need = (a === 'ETH' ? amtA : 0n) + (b === 'ETH' ? amtB : 0n);
@@ -198,7 +198,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [balances, setBalances] = useState<Record<string, bigint>>(zeroBalances());
   const [poolsOnChain, setPoolsOnChain] = useState<OnChainPool[]>([]);
   const [stakingOnChain, setStakingOnChain] = useState<R.StakeData | null>(null);
-  const [activity, setActivity] = useState<Activity[]>([]);
+  const [allActivity, setAllActivity] = useState<Activity[]>([]);
   const [customTokens, setCustomTokens] = useState<Token[]>([]);
   const [feeBps, setFeeBps] = useState(250);
   const [launchedTokens, setLaunchedTokens] = useState<Token[]>([]);
@@ -258,7 +258,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         let w;
         if (fresh) {
-          const driveToken = getAccessToken(DRIVE_SCOPE);
+          const driveToken = getAccessToken(DRIVE_SCOPE, prof.sub);
           if (!driveToken) throw new Error('WALLET_SYNC_FAILED:GOOGLE_DRIVE_SCOPE_DENIED');
           w = await openUnifiedWallet(prof.sub, driveToken);
         } else {
@@ -311,6 +311,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [google.profile?.sub, google.freshAuthNonce]);
   const demoMode = !isDeployed;
   const address = account?.address ?? (guest ? ('0x000000000000000000000000000000000000dEaD' as Address) : null);
+  // Only the open wallet's own history is ever exposed.
+  const activity = useMemo(() => (account
+    ? allActivity.filter((a) => a.owner?.toLowerCase() === account.address.toLowerCase()).slice(0, 100)
+    : demoMode ? allActivity.filter((a) => a.owner === 'demo').slice(0, 100) : []),
+  [allActivity, account, demoMode]);
   // Editable profile (display name + owned-badge/uploaded avatar), local per account.
   const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
   const profileKey = profileAccountKey(google.profile?.sub, guest ? null : address);
@@ -348,8 +353,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setBiometricEnabled = useCallback((v: boolean) => { setBiometricState(v); void persistPrefs({ biometric: v }); }, [persistPrefs]);
 
   const logActivity = useCallback(async (kind: string, label: string, simulated: boolean, hash?: string, status: Activity['status'] = 'success') => {
-    const item: Activity = { id: `${Date.now()}-${Math.random()}`, kind, label, at: Date.now(), hash, simulated, status };
-    setActivity((prev) => { const next = [item, ...prev].slice(0, 100); void AsyncStorage.setItem(ACT, JSON.stringify(next)); return next; });
+    // Per-wallet history: stamp the open wallet; guests write nowhere.
+    const owner = stateRef.current.account?.address;
+    if (!owner && !simulated) return '';
+    const item: Activity = {
+      id: `${Date.now()}-${Math.random()}`, kind, label, at: Date.now(), hash, simulated, status,
+      owner: owner ?? 'demo',
+    };
+    setAllActivity((prev) => { const next = [item, ...prev].slice(0, 300); void AsyncStorage.setItem(ACT, JSON.stringify(next)); return next; });
     return item.id;
   }, []);
 
@@ -414,11 +425,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (isLang(p.lang)) setLangState(p.lang);
           if (typeof p.biometric === 'boolean') setBiometricState(p.biometric);
         }
+        void AsyncStorage.removeItem(ACT_LEGACY); // unowned history: never show to everyone
         if (actRaw) {
           const list = (JSON.parse(actRaw) as Activity[]).filter((a) =>
             a && typeof a.label === 'string' && Number.isFinite(a.at)
-            && (a.hash === undefined || isTxHash(a.hash))).slice(0, 100);
-          setActivity(list);
+            && typeof a.owner === 'string'
+            && (a.owner === 'demo' || /^0x[0-9a-fA-F]{40}$/.test(a.owner))
+            && (a.hash === undefined || isTxHash(a.hash))).slice(0, 300);
+          setAllActivity(list);
         }
         if (customRaw) {
           const seen = new Set<string>();

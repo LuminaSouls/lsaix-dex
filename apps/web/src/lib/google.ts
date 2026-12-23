@@ -29,14 +29,25 @@ const LINKS_KEY = 'lsaix.googleLinks.v1';
 
 let accessToken: string | null = null;
 let accessTokenExpiresAt = 0;
+/** Email the cached Drive token was verified to belong to. A token for a
+ *  DIFFERENT Google account than the signed-in profile must never be
+ *  used for the wallet vault: that forks one person into two wallets
+ *  (web vault in account B's Drive, app vault in account A's). */
+let accessTokenEmail: string | null = null;
 let driveAttempted = false;
 /** Bumped on sign-out so a late GIS callback cannot resurrect a token. */
 let driveGeneration = 0;
 /** Allow a fresh interactive Drive consent after a new sign-in. */
 export const resetDriveAttempt = (): void => { driveAttempted = false; };
-export const getDriveToken = (): string | null =>
+export const getDriveToken = (expectedEmail?: string): string | null => {
   // 30s safety margin: a token expiring mid-sync must not fail the sync.
-  accessToken && Date.now() < accessTokenExpiresAt - 30_000 ? accessToken : null;
+  if (!accessToken || Date.now() >= accessTokenExpiresAt - 30_000) return null;
+  if (expectedEmail && accessTokenEmail !== expectedEmail.trim().toLowerCase()) return null;
+  return accessToken;
+};
+const clearDriveToken = (): void => {
+  accessToken = null; accessTokenExpiresAt = 0; accessTokenEmail = null;
+};
 
 interface GisId {
   initialize: (cfg: Record<string, unknown>) => void;
@@ -143,7 +154,7 @@ export async function renderGoogleButton(
 
 export function googleSignOut(): void {
   driveGeneration += 1;
-  accessToken = null; accessTokenExpiresAt = 0;
+  clearDriveToken();
   localStorage.removeItem(PROFILE_KEY);
   window.google?.accounts.id.disableAutoSelect();
 }
@@ -155,8 +166,9 @@ export function googleSignOut(): void {
  * later interactive caller, which retries with consent UI.
  */
 let driveFlight: { silent: boolean; promise: Promise<string> } | null = null;
-export async function ensureDriveAccess(silent = false): Promise<string> {
-  const existing = getDriveToken();
+export async function ensureDriveAccess(silent = false, expectedEmail?: string): Promise<string> {
+  const hint = expectedEmail?.trim().toLowerCase() || undefined;
+  const existing = getDriveToken(hint);
   if (existing) return existing;
   if (driveFlight) {
     try { return await driveFlight.promise; } catch (e) {
@@ -175,6 +187,11 @@ export async function ensureDriveAccess(silent = false): Promise<string> {
       const client = window.google!.accounts.oauth2.initTokenClient({
         client_id: GOOGLE_CLIENT_ID,
         scope: DRIVE_SCOPE,
+        // Bind the Drive token to the SAME account as the ID-token
+        // profile. Without a hint GIS may silently grant a token for
+        // another signed-in Google account, putting the wallet vault
+        // in that account's Drive and forking the user's address.
+        ...(hint ? { hint } : {}),
         callback: (resp: { access_token?: string; expires_in?: number; error?: string; scope?: string }) => {
           if (generation !== driveGeneration) { reject(new Error('GOOGLE_CANCELLED')); return; }
           if (!resp.access_token) { reject(new Error(resp.error ?? 'GOOGLE_DRIVE_SCOPE_DENIED')); return; }
@@ -183,13 +200,32 @@ export async function ensureDriveAccess(silent = false): Promise<string> {
           if (resp.scope && !resp.scope.split(' ').includes(DRIVE_SCOPE)) {
             reject(new Error('GOOGLE_DRIVE_SCOPE_DENIED')); return;
           }
-          accessToken = resp.access_token;
-          accessTokenExpiresAt = Date.now() + (resp.expires_in ?? 3600) * 1000;
-          resolve(accessToken);
+          const tok = resp.access_token;
+          const verify = async (): Promise<string> => {
+            if (!hint) { accessTokenEmail = null; return tok; }
+            // Prove the token belongs to the signed-in account before
+            // it touches the vault; a mismatch must fail loudly, never
+            // create/open a wallet in another account's Drive.
+            const r = await fetch(
+              'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',
+              { headers: { Authorization: `Bearer ${tok}` } });
+            if (!r.ok) throw new Error('GOOGLE_ACCOUNT_MISMATCH');
+            const j = await r.json() as { user?: { emailAddress?: string } };
+            if ((j.user?.emailAddress ?? '').trim().toLowerCase() !== hint) {
+              throw new Error('GOOGLE_ACCOUNT_MISMATCH');
+            }
+            accessTokenEmail = hint;
+            return tok;
+          };
+          verify().then((t) => {
+            accessToken = t;
+            accessTokenExpiresAt = Date.now() + (resp.expires_in ?? 3600) * 1000;
+            resolve(t);
+          }).catch((e: Error) => { clearDriveToken(); reject(e); });
         },
         error_callback: () => reject(new Error('GOOGLE_CANCELLED')),
       });
-      client.requestAccessToken(silent ? { prompt: '' } : undefined);
+      client.requestAccessToken(silent ? { prompt: '', ...(hint ? { hint } : {}) } : (hint ? { hint } : undefined));
     });
   })();
   driveFlight = { silent, promise };
