@@ -30,7 +30,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   onSelect: (key: string) => void;
 }) {
   const app = useApp();
-  const { t, lang, route, section, go, address, isOwner, isAdminEmail, deployed, googleProfile } = app;
+  const { t, lang, route, section, go, address, isOwner, isAdminEmail, deployed, googleProfile, userProfile } = app;
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -107,7 +107,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     return !section || lastKey === item.key;
   };
 
-  const profileName = googleProfile?.name || (address ? shortAddr(address) : t('guestProfile'));
+  const profileName = userProfile.displayName || googleProfile?.name || (address ? shortAddr(address) : t('guestProfile'));
   const profileSub = googleProfile?.email
     || (address ? `${t('walletConnected')} · ${shortAddr(address)}` : t('guestProfile'));
 
@@ -117,9 +117,9 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
       <aside className={`drawer${open ? ' open' : ''}`} role="dialog" aria-modal="true"
         aria-label={t('menu')} aria-hidden={!open}>
         <div className="drawer-head">
-          {googleProfile?.picture ? (
-            <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={googleProfile.picture} alt="" width={52} height={52}
-              style={{ borderRadius: '50%' }} referrerPolicy="no-referrer" />
+          {(userProfile.avatarImage || googleProfile?.picture) ? (
+            <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={userProfile.avatarImage || googleProfile?.picture} alt="" width={52} height={52}
+              style={{ borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--gold)' }} referrerPolicy="no-referrer" />
           ) : (
             <span className="drawer-avatar" aria-hidden>✦</span>
           )}

@@ -9,6 +9,7 @@ import { copySensitive } from '../utils/security';
 import { CHAINS } from '../config/chains';
 import { biometricGate } from '../wallet/biometric';
 import { colors } from '../theme';
+import { ProfileEditor } from '../components/ProfileEditor';
 
 export default function Settings() {
   const app = useApp(); const { t } = app;
@@ -36,6 +37,7 @@ export default function Settings() {
       <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28 }}>
         <Title>✦ {t.settings}</Title>
         <TestnetBadge compact /><DemoBanner /><MainnetBanner /><ErrorText text={err} />
+        <ProfileEditor />
 
         {/* ---- Google account + Linking the wallet ---- */}
         <Card>

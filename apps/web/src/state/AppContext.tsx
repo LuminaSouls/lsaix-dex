@@ -24,6 +24,9 @@ import {
   deleteLinksBackup, type GoogleProfile, type WalletLink,
 } from '../lib/google';
 import { readBalances, readPoints } from '../lib/onchain';
+import {
+  loadUserProfile, saveUserProfile, profileAccountKey, EMPTY_PROFILE, type UserProfile,
+} from '../lib/profile';
 
 export type Route = 'home' | 'trade' | 'pools' | 'stake' | 'launch' | 'rewards' | 'referral' | 'wallet' | 'about' | 'admin' | 'settings' | 'info' | 'nft';
 export const ROUTES: Route[] = ['home', 'trade', 'pools', 'stake', 'launch', 'rewards', 'referral', 'wallet', 'about', 'admin', 'settings', 'info', 'nft'];
@@ -76,6 +79,8 @@ interface AppCtx {
   cloudBackupRestore: (password: string) => Promise<boolean>;
   cloudBackupDelete: () => Promise<boolean>;
   revealPrivateKey: () => Promise<string>;
+  userProfile: UserProfile;
+  saveUserProfile: (p: UserProfile) => void;
 }
 const Ctx = createContext<AppCtx | null>(null);
 export const useApp = (): AppCtx => {
@@ -360,6 +365,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => { if (live) setIsAdminEmail(false); });
     return () => { live = false; };
   }, [googleProfile?.email]);
+  // Editable profile (display name + owned-badge avatar), local per account.
+  const accountKey = profileAccountKey(googleProfile?.sub, address);
+  const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
+  useEffect(() => { setUserProfile(loadUserProfile(accountKey)); }, [accountKey]);
+  const saveProfile = useCallback((p: UserProfile) => {
+    setUserProfile(saveUserProfile(accountKey, p));
+  }, [accountKey]);
   const revealPrivateKey = useCallback(async (): Promise<string> => {
     if (!googleProfile) throw new Error('NO_WALLET');
     return exportAutoWalletPrivateKey(googleProfile.sub);
@@ -376,13 +388,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     googleProfile, googleConfigured: googleConfigured(), setGoogleProfile, googleSignOut,
     walletLinks, linkWalletToGoogle, unlinkWalletFromGoogle,
     cloudBackupUpload, cloudBackupRestore, cloudBackupDelete, revealPrivateKey,
+    userProfile, saveUserProfile: saveProfile,
   }), [lang, setLang, t, route, go, section, demo, setDemo, resetDemo, address, chainId, connecting,
     connect, disconnect, switchChain, isOwner, isAdminEmail, demoAdmin, onchainBalances, onchainPoints,
     refreshOnchain, favorites, toggleFavorite, slippage, setSlippage, txs, addTx, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, chainInvalidAttempts, refreshModeration,
     doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,
     googleProfile, googleSignOut, walletLinks, linkWalletToGoogle,
-    unlinkWalletFromGoogle, cloudBackupUpload, cloudBackupRestore, cloudBackupDelete, revealPrivateKey]);
+    unlinkWalletFromGoogle, cloudBackupUpload, cloudBackupRestore, cloudBackupDelete, revealPrivateKey,
+    userProfile, saveProfile]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

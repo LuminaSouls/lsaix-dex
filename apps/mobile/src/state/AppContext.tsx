@@ -39,6 +39,9 @@ import {
   uploadCloudBackup, restoreCloudBackup, deleteCloudBackup, findCloudBackup,
 } from '../auth/driveBackup';
 import { verifyPin } from '../wallet/storage';
+import {
+  loadUserProfile, saveUserProfile, profileAccountKey, EMPTY_PROFILE, type UserProfile,
+} from './profile';
 
 export interface PlatformSettings {
   announcement: string; announcementVisible: boolean;
@@ -154,6 +157,8 @@ interface Ctx {
   doUpdateBadge: (id: number, params: BadgeParams) => Promise<void>;
   doSetBadgeActive: (id: number, active: boolean) => Promise<void>;
   doSetBadgeWhitelist: (id: number, users: Address[], allowed: boolean) => Promise<void>;
+  userProfile: UserProfile;
+  saveUserProfile: (p: UserProfile) => Promise<void>;
 }
 const AppCtx = createContext<Ctx | null>(null);
 const zeroBalances = (): Record<string, bigint> =>
@@ -250,6 +255,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [google.profile?.sub]);
   const demoMode = !isDeployed;
   const address = account?.address ?? meta?.address ?? (guest ? ('0x000000000000000000000000000000000000dEaD' as Address) : null);
+  // Editable profile (display name + owned-badge/uploaded avatar), local per account.
+  const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
+  const profileKey = profileAccountKey(google.profile?.sub, guest ? null : address);
+  useEffect(() => {
+    let live = true;
+    void loadUserProfile(profileKey).then((p) => { if (live) setUserProfile(p); });
+    return () => { live = false; };
+  }, [profileKey]);
+  const saveProfile = useCallback(async (p: UserProfile) => {
+    setUserProfile(await saveUserProfile(profileKey, p));
+  }, [profileKey]);
   // Admin identity = the UNLOCKED built-in wallet only. A watch-only/external
   // address, a locked wallet's public meta, or guest mode must never unlock
   // admin: anyone can type the owner's public address into "external wallet".
@@ -824,6 +840,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setPlatformSettings(next);
       await AsyncStorage.setItem('lsaix.platformSettings.v1', JSON.stringify(next));
     },
+    userProfile, saveUserProfile: saveProfile,
     googleProfile: google.profile, googleConfigured: google.configured,
     googleSignIn: google.signIn, googleSignOut: google.signOut,
     walletLinks,
@@ -922,7 +939,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       else { requireTrading(); await runTx('setBadgeWhitelist', `#${id}`, async () => B.setBadgeWhitelistOnChain(requireAccount(), id, users, allowed)); }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [lang, t, setLang, chainId, demoMode, demo, meta, address, guest, account, secretKind, biometricEnabled, setBiometricEnabled, balances, poolsOnChain, loading, error, activity, refresh, applyDemo, logActivity, customTokens, feeBps, isOwner, adminUnlocked, adminByEmail, launchedTokens, modRecord, warnDismissed, chainInvalidAttempts, refreshModeration, chainEscrowCase, google, walletLinks, platformSettings]);
+  }), [lang, t, setLang, chainId, demoMode, demo, meta, address, guest, account, secretKind, biometricEnabled, setBiometricEnabled, balances, poolsOnChain, loading, error, activity, refresh, applyDemo, logActivity, customTokens, feeBps, isOwner, adminUnlocked, adminByEmail, launchedTokens, modRecord, warnDismissed, chainInvalidAttempts, refreshModeration, chainEscrowCase, google, walletLinks, platformSettings, userProfile, saveProfile]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

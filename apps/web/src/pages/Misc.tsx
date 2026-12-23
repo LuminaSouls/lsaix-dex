@@ -35,6 +35,7 @@ import { ReferralAdmin } from '../components/Referral';
 import { loadSettings, saveSettings } from '../lib/settings';
 import { Hero } from './HomeTrade';
 import { BadgeAdminManager } from '../components/Badges';
+import { ProfileEditor } from '../components/ProfileEditor';
 
 export function WalletPage() {
   const app = useApp();
@@ -1290,6 +1291,8 @@ export function SettingsPage() {
   return (
     <>
       <div className="page-head"><h1>{t('settings')}</h1></div>
+      <ProfileEditor />
+      <div style={{ height: 16 }} />
       <GoogleCard />
       <div style={{ height: 16 }} />
       <div className="grid cols-2">

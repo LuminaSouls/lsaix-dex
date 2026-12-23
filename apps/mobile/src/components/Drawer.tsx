@@ -164,7 +164,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
   };
 
   const prof = app.googleProfile;
-  const profileName = prof?.name || (app.address && !app.guest ? shortAddr(app.address) : t.guestProfile);
+  const profileName = app.userProfile.displayName || prof?.name || (app.address && !app.guest ? shortAddr(app.address) : t.guestProfile);
   const profileSub = prof?.email
     ? `${prof.email}${app.address ? ` · ${shortAddr(app.address)}` : ''}`
     : (app.address ? `${t.walletConnected} · ${shortAddr(app.address)}` : t.guest);
@@ -190,8 +190,9 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
           <View style={{
             flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 12,
           }}>
-            {prof?.picture ? (
-              <Image source={{ uri: prof.picture }} style={{ width: 52, height: 52, borderRadius: 26 }} />
+            {(app.userProfile.avatarImage || prof?.picture) ? (
+              <Image source={{ uri: app.userProfile.avatarImage || prof?.picture }}
+                style={{ width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: colors.gold }} />
             ) : (
               <View style={{
                 width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center',
