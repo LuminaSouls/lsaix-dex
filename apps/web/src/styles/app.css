@@ -768,11 +768,19 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
 .phrase-num { color: var(--gold); font-size: var(--fs-xs); }
 .verify-selected { display: flex; gap: 8px; justify-content: center; margin: 14px 0; }
 .verify-slot {
-  flex: 1 1 0; min-width: 0; min-height: 48px;
-  display: grid; place-items: center; padding: 8px;
+  position: relative; overflow: hidden;
+  flex: 1 1 0; min-width: 0; min-height: 64px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px;
   border: 1px dashed var(--border); border-radius: 12px;
   background: var(--bg-3); font-weight: 800; overflow-wrap: anywhere;
 }
+.verify-slot-bg {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--gold); opacity: .16; font-size: 46px; font-weight: 900; line-height: 1;
+  pointer-events: none; user-select: none;
+}
+.verify-slot-num { position: relative; color: var(--gold); font-size: var(--fs-xs); font-weight: 800; }
+.verify-slot-word { position: relative; }
 .verify-options { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .verify-options .btn { min-height: 48px; min-width: 88px; }
 .verify-options .btn:disabled { opacity: .45; }

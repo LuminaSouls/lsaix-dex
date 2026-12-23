@@ -204,11 +204,14 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
       ) : (
         <>
           <div style={{ height: 12 }} />
-          <div className="row wrap">
-            <input className="input grow mono" dir="ltr" maxLength={80} placeholder={L.enter}
-              value={input} onChange={(e) => { setInput(e.target.value.toUpperCase()); setMsg(null); }} />
-            <button className="btn primary" disabled={!input.trim()} onClick={() => void claim()}>{L.claim}</button>
-          </div>
+          <label className="field"><span>{L.enter}</span>
+            <span className="row wrap">
+              <input className="input grow mono" dir="ltr" maxLength={80} placeholder="LS-XXXXXX"
+                aria-label={L.enter}
+                value={input} onChange={(e) => { setInput(e.target.value.toUpperCase()); setMsg(null); }} />
+              <button type="button" className="btn primary" disabled={!input.trim()}
+                onClick={(e) => { e.preventDefault(); void claim(); }}>{L.claim}</button>
+            </span></label>
           {msg && <div className="notice danger">{msg}</div>}
         </>
       )}

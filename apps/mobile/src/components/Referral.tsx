@@ -164,8 +164,9 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
         <Sub>✓ {L.bound} · {myClaim?.status === 'approved' || app.demoMode ? L.approved : L.pending}</Sub>
       ) : (
         <>
+          <Text style={s.label}>{L.enter}</Text>
           <Field value={input} onChangeText={(v) => { setInput(v.toUpperCase()); setMsg(null); }}
-            placeholder={L.enter} autoCapitalize="characters" autoCorrect={false} maxLength={80} />
+            placeholder="LS-XXXXXX" autoCapitalize="characters" autoCorrect={false} maxLength={80} />
           <ErrorText text={msg} />
           <GoldButton label={L.claim} disabled={!input.trim() || app.chainId === 1} onPress={() => void claim()} />
         </>

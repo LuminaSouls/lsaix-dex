@@ -68,7 +68,11 @@ export function WalletStartCard({ gate = false, onDone }: {
     setMode('phrase');
   };
   const startVerify = () => {
-    setCheck(makePhraseCheck(phrase));
+    // Fresh crypto-random positions + order for every new wallet.
+    const bytes = new Uint32Array(32);
+    crypto.getRandomValues(bytes);
+    let bi = 0;
+    setCheck(makePhraseCheck(phrase, () => (bytes[bi++ % 32] as number) / 4294967296));
     setSelectedIdx([]); setVerifyError(false); setVerifyOk(false);
     setMode('verify');
   };
@@ -299,10 +303,18 @@ export function WalletStartCard({ gate = false, onDone }: {
               .replace('{b}', String((check.positions[1] as number) + 1))
               .replace('{c}', String((check.positions[2] as number) + 1))}
           </p>
-          <div className="verify-selected" dir="ltr" aria-live="polite">
+          <div className="verify-selected" aria-live="polite">
             {[0, 1, 2].map((i) => (
               <span key={i} className="verify-slot">
-                {selectedIdx[i] !== undefined ? check.options[selectedIdx[i] as number] : '···'}
+                <span className="verify-slot-bg" aria-hidden="true">
+                  {(check.positions[i] as number) + 1}
+                </span>
+                <span className="verify-slot-num">
+                  {t('verifyWord').replace('{n}', String((check.positions[i] as number) + 1))}
+                </span>
+                <span className="verify-slot-word" dir="ltr">
+                  {selectedIdx[i] !== undefined ? check.options[selectedIdx[i] as number] : '···'}
+                </span>
               </span>
             ))}
           </div>

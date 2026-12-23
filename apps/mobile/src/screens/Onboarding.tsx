@@ -149,8 +149,11 @@ export default function Onboarding() {
               <GoldButton label={t.openSavedWallet} busy={busy}
                 onPress={() => run(app.unlock)} />
             </>)}
+            <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '700', flexShrink: 1 }}>
+              {t.inviteCodeOptional}
+            </Text>
             <Field value={refCode} maxLength={80} autoCapitalize="characters" autoCorrect={false}
-              placeholder={t.inviteCodeOptional}
+              placeholder="LS-XXXXXX"
               onChangeText={(v) => { const c = v.toUpperCase(); setRefCode(c); void AsyncStorage.setItem(PENDING_REF_KEY, c); }} />
             <TermsCheckbox agreed={agreed} setAgreed={setAgreed} />
             <GoldButton label={t.createWallet} disabled={!agreed} onPress={startCreate} />
@@ -205,9 +208,32 @@ export default function Onboarding() {
           {mode === 'verify' && challenge && (<>
             <Text style={center}>{t.verifyPhraseTitle}</Text>
             <Text style={note}>{t.verifyPhraseNote}</Text>
-            <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 15, textAlign: 'center', flexShrink: 1 }}>
-              {challenge.positions.map((p) => `${t.word} ${p + 1}`).join('  ←  ')}
-            </Text>
+            <View style={{
+              flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 8,
+              width: '100%', maxWidth: '100%',
+            }}>
+              {challenge.positions.map((pos, i) => (
+                <View key={pos} style={{
+                  position: 'relative', overflow: 'hidden',
+                  flex: 1, minWidth: 0, minHeight: 64, borderRadius: 12,
+                  borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border,
+                  backgroundColor: colors.bg2, alignItems: 'center', justifyContent: 'center',
+                  paddingVertical: 8, paddingHorizontal: 4, gap: 2,
+                }}>
+                  <Text pointerEvents="none" style={{
+                    position: 'absolute', top: 0, bottom: 0, left: 0, right: 0,
+                    color: colors.gold, opacity: 0.16, fontSize: 46, lineHeight: 64,
+                    fontWeight: '900', textAlign: 'center',
+                  }}>{pos + 1}</Text>
+                  <Text style={{ color: colors.gold, fontSize: 12, fontWeight: '800', textAlign: 'center', flexShrink: 1 }}>
+                    {t.word} {pos + 1}
+                  </Text>
+                  <Text style={{ color: colors.text, fontSize: 15, fontWeight: '800', textAlign: 'center', flexShrink: 1 }}>
+                    {pickedWords[i] ?? '···'}
+                  </Text>
+                </View>
+              ))}
+            </View>
             <View style={{
               flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 10,
               justifyContent: 'center', width: '100%', maxWidth: '100%',
@@ -226,7 +252,7 @@ export default function Onboarding() {
                       opacity: pressed ? 0.8 : 1,
                     })}>
                     <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16, flexShrink: 1 }}>
-                      {order >= 0 ? `${order + 1}. ` : ''}{w}
+                      {w}
                     </Text>
                   </Pressable>
                 );

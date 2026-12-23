@@ -5,7 +5,7 @@
  * the tapped sequence matches exactly.
  */
 export interface PhraseChallenge {
-  /** 0-based word positions, ascending (displayed as position + 1). */
+  /** 0-based word positions in random order (displayed as position + 1). */
   positions: number[];
   /** The 3 correct words, shuffled for display as tappable chips. */
   options: string[];
@@ -30,7 +30,8 @@ export function makePhraseChallenge(
   if (words.length < 3) throw new Error('INVALID_MNEMONIC');
   const picked = new Set<number>();
   while (picked.size < 3) picked.add(Math.floor(rng() * words.length));
-  const positions = [...picked].sort((a, b) => a - b);
+  // Random order per wallet (e.g. 8, 11, 9) — never a fixed ascending set.
+  const positions = shuffle([...picked], rng);
   const expected = positions.map((p) => words[p] as string);
   let options = shuffle(expected, rng);
   // Never present the chips already in the correct order (when the words
