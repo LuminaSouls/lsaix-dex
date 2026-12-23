@@ -23,7 +23,7 @@ import {
   encryptLinksBackup, decryptLinksBackup, uploadLinksBackup, downloadLinksBackup,
   deleteLinksBackup, type GoogleProfile, type WalletLink,
 } from '../lib/google';
-import { readBalances, readPoints } from '../lib/onchain';
+import { readBalances, readPoints, readPools, readStaking, type OnchainPoolView, type OnchainStaking } from '../lib/onchain';
 import {
   loadUserProfile, saveUserProfile, profileAccountKey, EMPTY_PROFILE, type UserProfile,
 } from '../lib/profile';
@@ -55,6 +55,7 @@ interface AppCtx {
   isOwner: boolean; isAdminEmail: boolean; demoAdmin: boolean; setDemoAdmin: (v: boolean) => void; adminUnlocked: boolean;
   deployed: boolean;
   onchainBalances: Record<string, bigint> | null; onchainPoints: bigint | null;
+  onchainPools: OnchainPoolView[] | null; onchainStaking: OnchainStaking | null;
   refreshOnchain: () => Promise<void>;
   favorites: string[]; toggleFavorite: (sym: string) => void;
   slippage: number; setSlippage: (v: number) => void;
@@ -123,6 +124,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [onchainBalances, setOnchainBalances] = useState<Record<string, bigint> | null>(null);
   const [onchainPoints, setOnchainPoints] = useState<bigint | null>(null);
+  const [onchainPools, setOnchainPools] = useState<OnchainPoolView[] | null>(null);
+  const [onchainStaking, setOnchainStaking] = useState<OnchainStaking | null>(null);
   const toastId = useRef(0);
 
   const t = useCallback((k: MsgKey) => translate(lang, k), [lang]);
@@ -192,14 +195,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [t]);
   const refreshOnchain = useCallback(async () => {
     if (!isDeployed || !address) return;
-    try {
-      const [bals, pts] = await Promise.all([
-        readBalances(address),
-        readPoints(address).catch(() => null),
-      ]);
-      setOnchainBalances(bals);
-      setOnchainPoints(pts ? pts.points : null);
-    } catch { /* RPC hiccup: keep previous */ }
+    // Independent reads: a staking/pool RPC hiccup must not wipe balances,
+    // and TxConfirm awaits this after the receipt so LP + staking positions
+    // appear immediately after add-liquidity / stake transactions.
+    const [bals, pts, pools, staking] = await Promise.all([
+      readBalances(address).catch(() => null),
+      readPoints(address).catch(() => null),
+      readPools(address).catch(() => null),
+      readStaking(address).catch(() => null),
+    ]);
+    if (bals) setOnchainBalances(bals);
+    if (pts) setOnchainPoints(pts.points);
+    if (pools) setOnchainPools(pools);
+    if (staking) setOnchainStaking(staking);
   }, [address]);
   useEffect(() => { void refreshOnchain(); }, [refreshOnchain]);
 
@@ -226,7 +234,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [address, googleProfile, openWalletFor, t, toast, errText, go]);
   const disconnect = useCallback(() => {
     // Lock the automatic wallet in memory (encrypted copy stays on device).
-    setAutoAccount(null); setAddress(null); setChainId(null); setOnchainBalances(null);
+    setAutoAccount(null); setAddress(null); setChainId(null); setOnchainBalances(null); setOnchainPoints(null); setOnchainPools(null); setOnchainStaking(null);
   }, []);
   const switchChain = useCallback(async () => { /* pinned to Sepolia */ }, []);
 
@@ -380,7 +388,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lang, setLang, t, route, go, section, demo, setDemo, resetDemo,
     address, chainId, connecting, connect, disconnect, switchChain,
     isOwner, isAdminEmail, demoAdmin, setDemoAdmin, adminUnlocked: isOwner || isAdminEmail || (!isDeployed && demoAdmin),
-    deployed: isDeployed, onchainBalances, onchainPoints, refreshOnchain,
+    deployed: isDeployed, onchainBalances, onchainPoints, onchainPools, onchainStaking, refreshOnchain,
     favorites, toggleFavorite, slippage, setSlippage, txs, addTx, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, dismissWarning: () => setWarnDismissed(true),
     invalidCodeAttempts: isDeployed ? chainInvalidAttempts : demo.moderation.invalidCodeAttempts,
@@ -390,7 +398,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     cloudBackupUpload, cloudBackupRestore, cloudBackupDelete, revealPrivateKey,
     userProfile, saveUserProfile: saveProfile,
   }), [lang, setLang, t, route, go, section, demo, setDemo, resetDemo, address, chainId, connecting,
-    connect, disconnect, switchChain, isOwner, isAdminEmail, demoAdmin, onchainBalances, onchainPoints,
+    connect, disconnect, switchChain, isOwner, isAdminEmail, demoAdmin, onchainBalances, onchainPoints, onchainPools, onchainStaking,
     refreshOnchain, favorites, toggleFavorite, slippage, setSlippage, txs, addTx, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, chainInvalidAttempts, refreshModeration,
     doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,

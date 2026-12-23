@@ -2,7 +2,7 @@
  *  Reads via viem public client; writes via the automatic Google wallet after
  *  requireTradingWallet() asserts Sepolia (mainnet hard-locked). */
 import { keccak256, toBytes, type Address, type Hash } from 'viem';
-import { ACTIVE_FAUCET, CONTRACTS, DEPLOYMENT_BLOCK, OWNER_ADDRESS, ZERO, faucetIsV2, tokenByAddress, tokenBySymbol, type TokenSymbol } from '../config';
+import { ACTIVE_FAUCET, CONTRACTS, DEPLOYMENT_BLOCK, OWNER_ADDRESS, POOL_PAIRS, ZERO, faucetIsV2, tokenByAddress, tokenBySymbol, type TokenSymbol } from '../config';
 import { referralReason, referrerFromCode, resolveShortReferralCode, type ReferralRecord } from './referral';
 import {
   erc20Abi, factoryAbi, pairAbi, routerAbi, faucetAbi, faucetV2Abi, pointsAbi,
@@ -100,16 +100,43 @@ export const readPoints = async (user: Address) => {
   ]);
   return { points, volume };
 };
-export const readStaking = async (user: Address) => {
-  const count = await read<bigint>(CONTRACTS.staking, stakingAbi as never, 'positionCount', [user]);
-  const totalStaked = await read<bigint>(CONTRACTS.staking, stakingAbi as never, 'totalStaked').catch(() => 0n);
+export interface OnchainStakePosition {
+  id: number; amount: bigint; startTime: number; unlockTime: number;
+  tier: number; aprBps: number; active: boolean;
+  pendingRewards: bigint; pendingPoints: bigint;
+}
+export interface OnchainStaking {
+  count: bigint; totalStaked: bigint; rewardsPool: bigint;
+  positions: OnchainStakePosition[];
+  tiers: { tier: number; days: number; aprBps: number; multiplierBps: number }[];
+}
+export const readStaking = async (user: Address): Promise<OnchainStaking> => {
+  const [count, totalStaked, rewardsPool, tiers] = await Promise.all([
+    read<bigint>(CONTRACTS.staking, stakingAbi as never, 'positionCount', [user]),
+    read<bigint>(CONTRACTS.staking, stakingAbi as never, 'totalStaked').catch(() => 0n),
+    read<bigint>(CONTRACTS.staking, stakingAbi as never, 'rewardsPoolBalance').catch(() => 0n),
+    Promise.all([0, 1, 2, 3, 4].map(async (tier) => {
+      const [duration, aprBps, multiplierBps] = await Promise.all([
+        read<bigint>(CONTRACTS.staking, stakingAbi as never, 'tierDuration', [tier]).catch(() => 0n),
+        read<bigint>(CONTRACTS.staking, stakingAbi as never, 'tierAprBps', [tier]).catch(() => 0n),
+        read<bigint>(CONTRACTS.staking, stakingAbi as never, 'tierMultiplierBps', [tier]).catch(() => 0n),
+      ]);
+      return { tier, days: Math.round(Number(duration) / 86400), aprBps: Number(aprBps), multiplierBps: Number(multiplierBps) };
+    })),
+  ]);
   const positions = await Promise.all(Array.from({ length: Math.min(Number(count), 50) }, async (_, i) => {
     const p = await read<readonly [bigint, bigint, bigint, number, bigint, bigint, boolean]>(
       CONTRACTS.staking, stakingAbi as never, 'getPosition', [user, BigInt(i)]);
-    const pending = await read<bigint>(CONTRACTS.staking, stakingAbi as never, 'pendingRewards', [user, BigInt(i)]).catch(() => 0n);
-    return { id: i, amount: p[0], startTime: p[1], unlockTime: p[2], tier: p[3], aprBps: p[4], active: p[6], pendingRewards: pending };
+    const [pendingRewards, pendingPoints] = await Promise.all([
+      read<bigint>(CONTRACTS.staking, stakingAbi as never, 'pendingRewards', [user, BigInt(i)]).catch(() => 0n),
+      read<bigint>(CONTRACTS.staking, stakingAbi as never, 'pendingStakingPoints', [user, BigInt(i)]).catch(() => 0n),
+    ]);
+    return {
+      id: i, amount: p[0], startTime: Number(p[1]) * 1000, unlockTime: Number(p[2]) * 1000,
+      tier: Number(p[3]), aprBps: Number(p[4]), active: !!p[6], pendingRewards, pendingPoints,
+    };
   }));
-  return { count, totalStaked, positions };
+  return { count, totalStaked, rewardsPool, positions, tiers };
 };
 export const readCheckin = async (user: Address) => {
   const [streak, can] = await Promise.all([
@@ -120,6 +147,33 @@ export const readCheckin = async (user: Address) => {
 };
 export const readLpBalance = (pair: Address, user: Address) =>
   read<bigint>(pair, pairAbi as never, 'balanceOf', [user]);
+export interface OnchainPoolView {
+  pair: Address; a: TokenSymbol; b: TokenSymbol;
+  reserveA: bigint; reserveB: bigint; lpTotal: bigint; lpMine: bigint;
+}
+/** All configured pools with the user's LP balance. Per-pool resilience:
+ *  one failing pair read must not hide every other position (the live UI
+ *  previously rendered demo pools with lpMine=0, so real LP never showed). */
+export async function readPools(user: Address | null): Promise<OnchainPoolView[]> {
+  const rows = await Promise.all(POOL_PAIRS.map(async ([a, b]): Promise<OnchainPoolView | null> => {
+    try {
+      const info = await readPool(a, b);
+      if (!info) return null;
+      const [lpTotal, lpMine] = await Promise.all([
+        read<bigint>(info.pair, pairAbi as never, 'totalSupply'),
+        user ? readLpBalance(info.pair, user) : Promise.resolve(0n),
+      ]);
+      const aIs0 = info.token0.toLowerCase() === addrOf(a).toLowerCase();
+      return {
+        pair: info.pair, a, b,
+        reserveA: aIs0 ? info.reserve0 : info.reserve1,
+        reserveB: aIs0 ? info.reserve1 : info.reserve0,
+        lpTotal, lpMine,
+      };
+    } catch { return null; }
+  }));
+  return rows.filter((x): x is OnchainPoolView => x !== null);
+}
 const activeFaucetAbi = () => (faucetIsV2 ? faucetV2Abi : faucetAbi) as never;
 export interface FaucetTokenInfo { token: Address; amount: bigint; mintOnClaim: boolean; }
 /** Configured faucet tokens. Legacy faucet tokens are all funded mode;
@@ -291,6 +345,8 @@ export const unstakeOnchain = (id: number, acceptEarlyPenalty: boolean) =>
   write(CONTRACTS.staking, stakingAbi as never, 'unstake', [BigInt(id), acceptEarlyPenalty]);
 export const claimStakingRewardsOnchain = (id: number) =>
   write(CONTRACTS.staking, stakingAbi as never, 'claimRewards', [BigInt(id)]);
+export const claimStakingPointsOnchain = (id: number) =>
+  write(CONTRACTS.staking, stakingAbi as never, 'claimStakingPoints', [BigInt(id)]);
 export const checkInOnchain = () => write(CONTRACTS.checkin, checkinAbi as never, 'checkIn', []);
 export const redeemCodeOnchain = (code: string) =>
   write(CONTRACTS.points, pointsAbi as never, 'redeemCode', [code.trim().toUpperCase()]);

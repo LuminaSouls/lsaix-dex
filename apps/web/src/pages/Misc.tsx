@@ -322,6 +322,28 @@ export function WalletPage() {
                 </tr>
               ))}
             </tbody></table></div>
+          {deployed && (
+            <>
+              <div style={{ height: 16 }} />
+              <h3>{t('myPositions')}</h3>
+              {(app.onchainPools ?? []).filter((x) => x.lpMine > 0n).length === 0
+                ? <Empty text={app.onchainPools === null ? t('loading') : t('noPositions')} />
+                : <div className="list">{(app.onchainPools ?? []).filter((x) => x.lpMine > 0n).map((x) => (
+                    <div key={x.pair} className="list-item">
+                      <TokenIcon sym={x.a} size={26} /><TokenIcon sym={x.b} size={26} />
+                      <span className="grow"><b>{x.a}/{x.b}</b></span>
+                      <span className="num">{fmtRaw(x.lpMine, 'SOUL', 8)} LP</span>
+                    </div>))}</div>}
+              <h3>{t('myStakes')}</h3>
+              {(app.onchainStaking?.positions ?? []).filter((x) => x.active).length === 0
+                ? <Empty text={app.onchainStaking === null ? t('loading') : t('noStakes')} />
+                : <div className="list">{(app.onchainStaking?.positions ?? []).filter((x) => x.active).map((x) => (
+                    <div key={x.id} className="list-item">
+                      <span className="grow"><b>#{x.id}</b></span>
+                      <span className="num">{fmtRaw(x.amount, 'SOUL', 6)} SOUL · {(x.aprBps / 100).toFixed(0)}%</span>
+                    </div>))}</div>}
+            </>
+          )}
           <div style={{ height: 16 }} />
           <h3 id="sec-history">{t('txHistory')}</h3>
           {app.txs.length === 0 ? <Empty text={t('noTx')} /> : (

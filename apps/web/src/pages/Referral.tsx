@@ -21,7 +21,7 @@ export function ReferralPage() {
             : 'Share your invite link or code with friends: you earn points and they earn points after admin approval, and all your referrals show here.'}
         </p>
       </div>
-      <ReferralCard />
+      <ReferralCard showBadges />
     </>
   );
 }
