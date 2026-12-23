@@ -62,3 +62,12 @@ export const SEPOLIA_FAUCETS: { name: string; url: string }[] = [
  *  collected in SOUL to the project wallet. */
 export const DEFAULT_FEE_BPS = 250;
 export const MAX_FEE_BPS = 500;
+
+/** Token display name in ONE language (symbol stays as-is). */
+const TOKEN_NAMES_AR: Record<string, string> = {
+  SOUL: 'روح لومينا (تجريبي)', ETH: 'إيثيريوم سيبوليا (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
+  tUSDC: 'دولار تجريبي', tUSDT: 'تيثر تجريبي', tDAI: 'داي تجريبي',
+  tWBTC: 'بيتكوين مغلف تجريبي', tLINK: 'تشين لينك تجريبي',
+};
+export const tokenDisplayName = (t: { symbol: string; name: string }, lang: string): string =>
+  lang === 'ar' ? (TOKEN_NAMES_AR[t.symbol] ?? t.name) : t.name;

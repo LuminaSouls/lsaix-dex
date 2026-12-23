@@ -1,4 +1,4 @@
-import { CONTRACTS, OFFICIAL_LINKS, SUPPORT_EMAIL, ZERO, type ContractKey } from '../config';
+import { CONTRACTS, OFFICIAL_LINKS, SUPPORT_EMAIL, ZERO, contractLabel, type ContractKey } from '../config';
 import { infoSections, REPO_URL } from '../content/info';
 import { useApp } from '../state/AppContext';
 import { DemoBadge, TestnetBadge } from '../components/ui';
@@ -59,7 +59,7 @@ export function InfoPage() {
                   <div className="list">
                     {deployedContracts.map((k) => (
                       <div key={k} className="list-item">
-                        <span className="grow small"><b>{k}</b></span>
+                        <span className="grow small"><b>{contractLabel(k, lang)}</b></span>
                         <a className="mono small" target="_blank" rel="noopener noreferrer"
                           href={`https://sepolia.etherscan.io/address/${CONTRACTS[k]}`}>
                           {shortAddr(CONTRACTS[k])} ↗

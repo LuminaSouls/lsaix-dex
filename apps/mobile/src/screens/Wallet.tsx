@@ -7,7 +7,7 @@ import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
 import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, NavIcon, Row, Screen, SepoliaFaucetButtons, Sub, TestnetBadge, Title, TokenBadge, localizeError, s } from '../components/ui';
-import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, type TokenSymbol } from '../config/tokens';
+import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, tokenDisplayName, type TokenSymbol } from '../config/tokens';
 import { fmt, parseAmount, shortAddr } from '../utils/format';
 import { FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH } from '../chain/demo';
 import { estimateFaucetFeeWei, faucetStatus, fetchFaucetTokens, publicClient } from '../chain/client';
@@ -182,7 +182,7 @@ export default function Wallet() {
                 const selected = sendSym === tok.symbol;
                 return (
                   <Pressable key={tok.symbol} onPress={() => setSendSym(tok.symbol)}
-                    accessibilityRole="button" accessibilityLabel={`${tok.symbol} ${tok.name}`}
+                    accessibilityRole="button" accessibilityLabel={`${tok.symbol} ${tokenDisplayName(tok, app.lang)}`}
                     accessibilityState={{ selected }}
                     style={({ pressed }) => ({
                       minWidth: 112, borderRadius: 18, padding: 10, gap: 6,
@@ -191,7 +191,7 @@ export default function Wallet() {
                       borderWidth: selected ? 2 : 1, opacity: pressed ? 0.82 : 1,
                     })}>
                     <TokenBadge symbol={tok.symbol} />
-                    <Text numberOfLines={1} style={s.label}>{tok.name}</Text>
+                    <Text numberOfLines={1} style={s.label}>{tokenDisplayName(tok, app.lang)}</Text>
                     <Text numberOfLines={1} style={s.value}>
                       {fmt(app.balances[tok.symbol] ?? 0n, tok.decimals, 6)} {tok.symbol}
                     </Text>
@@ -218,7 +218,7 @@ export default function Wallet() {
             <Row key={tok.symbol}>
               <View style={{ gap: 2 }}>
                 <TokenBadge symbol={tok.symbol} />
-                <Text style={s.label}>{tok.name}</Text>
+                <Text style={s.label}>{tokenDisplayName(tok, app.lang)}</Text>
               </View>
               <Text style={s.value}>{fmt(app.balances[tok.symbol] ?? 0n, tok.decimals, 6)} {tok.symbol}</Text>
             </Row>

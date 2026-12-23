@@ -20,6 +20,8 @@ import {
 import { publicClient } from '../lib/wallet';
 import type { MsgKey } from '../i18n';
 import { CheckinBadges, ReferralBadges } from './Referral';
+import { badgeArtKey, badgeDisplayName } from '../lib/referral';
+import { BADGE_ART } from '../assets/badgeArt';
 
 export interface BadgeStats {
   points: bigint; streak: number; totalCheckIns: number; volumeRaw: bigint;
@@ -77,7 +79,7 @@ function badgeErrorText(t: T, msg: string): string {
 
 function BadgeImage({ b }: { b: BadgeView }) {
   const local = b.id === 1 && (b.demo || b.imageURI.includes('first-day'));
-  const uri = safeBadgeImageUri(b.imageURI);
+  const uri = BADGE_ART[badgeArtKey(b) ?? ''] || safeBadgeImageUri(b.imageURI);
   const style: React.CSSProperties = {
     width: '100%', aspectRatio: '1', maxHeight: 320, objectFit: 'contain', borderRadius: 14, display: 'block',
     border: `${b.owned ? 2 : 1}px solid ${b.owned ? 'var(--gold)' : 'var(--border-soft)'}`,
@@ -141,11 +143,11 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
       if (banned) throw new Error('BANNED');
       if (!deployed) {
         setDemo(demoClaimBadge(demo, b.id, address));
-        addTx(`${t('badgeClaim')}: ${b.name} (${t('demoBadge')})`);
+        addTx(`${t('badgeClaim')}: ${badgeDisplayName(b.name, lang)} (${t('demoBadge')})`);
         toast(`${t('badgeClaimSuccess')} · ${t('demoBadge')}`, 'ok');
       } else {
         const hash = await claimBadgeOnchain(b.id, b.claimPriceWei);
-        addTx(`${t('badgeClaim')}: ${b.name}`, hash);
+        addTx(`${t('badgeClaim')}: ${badgeDisplayName(b.name, lang)}`, hash);
         toast(t('txSent'), 'ok');
         await publicClient.waitForTransactionReceipt({ hash }).catch(() => undefined);
         toast(t('badgeClaimSuccess'), 'ok');
@@ -196,7 +198,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
                 ? { borderColor: 'var(--gold)', borderWidth: 2, boxShadow: 'var(--glow-gold)' } : undefined}>
                 <BadgeImage b={b} />
                 <div className="row between wrap" style={{ marginTop: 10 }}>
-                  <b style={{ fontSize: 17 }}>{b.name}</b>
+                  <b style={{ fontSize: 17 }}>{badgeDisplayName(b.name, lang)}</b>
                   <span className={`badge ${b.owned || eligible ? 'testnet' : 'demo'}`}>{stateLabel}</span>
                 </div>
                 {b.description && <p className="small muted">{b.description}</p>}
@@ -237,7 +239,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
         <div className="modal-back" onClick={() => setConfirmBadge(null)} role="dialog" aria-modal="true"
           aria-label={t('badgeClaimConfirmTitle')}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>{t('badgeClaimConfirmTitle')} — {confirmBadge.name}</h3>
+            <h3 style={{ marginTop: 0 }}>{t('badgeClaimConfirmTitle')} — {badgeDisplayName(confirmBadge.name, lang)}</h3>
             {confirmBadge.claimPriceWei > 0n && (
               <p><b className="num">{t('badgePrice')}: {priceText(t, confirmBadge)}</b></p>
             )}
@@ -457,7 +459,8 @@ export function BadgeAdminManager() {
           <input className="input" dir="ltr" placeholder="https://…" maxLength={1024}
             value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} /></label>
         <label className="field"><span>{t('badgeImageUpload')}</span>
-          <input className="input" type="file" accept="image/png,image/jpeg,image/webp,image/gif"
+          <span className="btn" style={{ display: 'inline-block', cursor: 'pointer' }}>{t('chooseImage')}</span>
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style={{ display: 'none' }}
             onChange={(e) => onUpload(e.target.files?.[0])} /></label>
       </div>
       <p className="small muted">{t('badgeImageNote')} {t('badgeImageUploadNote')}</p>
@@ -506,7 +509,7 @@ export function BadgeAdminManager() {
           {badges.map((b) => (
             <div key={b.id} className="list-item" style={{ flexWrap: 'wrap' }}>
               <span className="grow small">
-                <b>#{b.id} {b.name}</b>{b.demo ? ` · ${t('demoBadge')}` : ''}<br />
+                <b>#{b.id} {badgeDisplayName(b.name, lang)}</b>{b.demo ? ` · ${t('demoBadge')}` : ''}<br />
                 <span className="xs muted">{conditionText(t, b)} · {t('badgePrice')}: {priceText(t, b)}
                   {' · '}{t('badgeMinted')}: <span className="num">{b.minted.toString()}/{b.maxSupply === 0n ? '∞' : b.maxSupply.toString()}</span>
                   {' · '}{windowText(t, b, lang)}</span>

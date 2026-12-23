@@ -8,6 +8,8 @@ import { badgesDeployed } from '../config/contracts';
 import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../chain/badges';
 import { sanitizeText } from '../utils/security';
 import { shortAddr } from '../utils/format';
+import { badgeArtKey, badgeDisplayName } from '../chain/referral';
+import { BADGE_ART, BADGE_ART_DATA } from './badgeArt';
 
 /** Edit profile: display name + avatar chosen ONLY from soulbound NFT
  *  badges this wallet already owns (locked/unminted are never offered),
@@ -162,19 +164,23 @@ export function ProfileEditor() {
             </Text>
           </Pressable>
           {owned.map((b) => {
-            const uri = safeBadgeImageUri(b.imageURI);
+            const artKey = badgeArtKey(b) ?? '';
+            const uri = BADGE_ART_DATA[artKey] || safeBadgeImageUri(b.imageURI);
             const active = badgeId === b.id;
             return (
               <Pressable key={b.id} accessibilityRole="button" accessibilityState={{ selected: active }}
                 onPress={() => { setBadgeId(b.id); setImage(uri); }} style={tile(active)}>
-                {uri ? (
-                  <Image source={{ uri }} accessibilityLabel={b.name}
+                {BADGE_ART[artKey] ? (
+                  <Image source={BADGE_ART[artKey]} accessibilityLabel={badgeDisplayName(b.name, app.lang)}
+                    style={{ width: 56, height: 56, borderRadius: 12 }} />
+                ) : uri ? (
+                  <Image source={{ uri }} accessibilityLabel={badgeDisplayName(b.name, app.lang)}
                     style={{ width: 56, height: 56, borderRadius: 12 }} />
                 ) : (
                   <Text style={{ fontSize: 28, color: colors.gold }}>⬟</Text>
                 )}
                 <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700' }} numberOfLines={1}>
-                  {active ? '✓ ' : ''}{b.name}
+                  {active ? '✓ ' : ''}{badgeDisplayName(b.name, app.lang)}
                 </Text>
               </Pressable>
             );

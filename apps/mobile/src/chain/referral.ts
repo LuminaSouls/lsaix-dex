@@ -155,3 +155,27 @@ export function findCheckinBadge<T extends { name: string; description: string; 
     || (week > 0 && b.conditionType === 1 && b.threshold === BigInt(week * 7))),
   (b) => b.description.includes(checkinBadgeMarker(week)));
 }
+
+/** Display a bilingual on-chain badge name in ONE language only. */
+export const badgeDisplayName = (name: string, lang: string): string => {
+  const parts = name.split(' / ').map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return name;
+  const ar = parts.find((p) => /[\u0600-\u06ff]/.test(p));
+  const en = parts.find((p) => !/[\u0600-\u06ff]/.test(p));
+  return lang === 'ar' ? (ar ?? name) : (en ?? name);
+};
+
+/** Official badge-art key for a badge (embedded art beats a broken URI). */
+export const badgeArtKey = (b: { name: string; description?: string; conditionType?: number; threshold?: bigint }): string | null => {
+  const d = b.description ?? '';
+  const ref = d.match(/\[referral:(\d+)\]/) || b.name.match(/Referral (\d+)/);
+  if (ref) return `referral-${ref[1]}`;
+  if (d.includes('[checkin:first-day]') || b.conditionType === 7) return 'first-day';
+  const wk = d.match(/\[checkin:week(\d+)\]/);
+  if (wk) return `week-${wk[1]}`;
+  if (b.conditionType === 1 && b.threshold && b.threshold % 7n === 0n) {
+    const w = Number(b.threshold / 7n);
+    if (w >= 1 && w <= 12) return `week-${w}`;
+  }
+  return null;
+};

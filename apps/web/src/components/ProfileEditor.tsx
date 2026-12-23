@@ -4,6 +4,8 @@ import { badgesDeployed } from '../config';
 import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
 import { sanitizeText } from '../lib/security';
 import { shortAddr } from '../lib/format';
+import { badgeArtKey, badgeDisplayName } from '../lib/referral';
+import { BADGE_ART } from '../assets/badgeArt';
 
 /** Edit profile: display name + avatar chosen ONLY from soulbound NFT
  *  badges this wallet already owns. Saved locally, tied to the account. */
@@ -15,7 +17,7 @@ export function ProfileEditor() {
     title: ar ? 'تعديل البروفايل' : 'Edit profile',
     name: ar ? 'اسم العرض' : 'Display name',
     namePh: ar ? 'اكتب اسمك…' : 'Write your name…',
-    avatar: ar ? 'صورة البروفايل من شاراتك الـNFT' : 'Profile picture from your NFT badges',
+    avatar: ar ? 'صورة البروفايل من شاراتك' : 'Profile picture from your NFT badges',
     hint: ar
       ? 'اختار صورة من الشارات اللي سكّيتها وحصلت عليها بس، أو ارفع صورة من عندك. الشارات المقفولة/غير المسكوكة ممنوعة. الحفظ محلي على جهازك ومربوط بحسابك.'
       : 'Pick a picture only from badges you have minted and own, or upload your own. Locked/unminted badges are not allowed. Saved locally on your device, tied to your account.',
@@ -140,31 +142,32 @@ export function ProfileEditor() {
             <span className="small">{L.googlePic}</span>
           </button>
           {owned.map((b) => {
-            const uri = safeBadgeImageUri(b.imageURI);
+            const uri = BADGE_ART[badgeArtKey(b) ?? ''] || safeBadgeImageUri(b.imageURI);
             const active = badgeId === b.id;
             return (
               <button key={b.id} type="button" className="btn ghost" aria-pressed={active}
-                title={b.name}
+                title={badgeDisplayName(b.name, lang)}
                 onClick={() => { setBadgeId(b.id); setImage(uri); }}
                 style={{
                   flexDirection: 'column', gap: 6, padding: 8, height: 'auto',
                   border: active ? '2px solid var(--gold)' : undefined,
                 }}>
                 {uri
-                  ? <img src={uri} alt={b.name} width={56} height={56} loading="lazy" referrerPolicy="no-referrer"
+                  ? <img src={uri} alt={badgeDisplayName(b.name, lang)} width={56} height={56} loading="lazy" referrerPolicy="no-referrer"
                     style={{ borderRadius: 12, objectFit: 'cover' }}
                     onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                   : <span aria-hidden style={{ fontSize: 28, color: 'var(--gold)' }}>⬟</span>}
                 <span className="small" style={{
                   maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                }}>{active ? '✓ ' : ''}{b.name}</span>
+                }}>{active ? '✓ ' : ''}{badgeDisplayName(b.name, lang)}</span>
               </button>
             );
           })}
         </div>
       )}
       <label className="field" style={{ marginTop: 12 }}><span>{L.upload}</span>
-        <input className="input" type="file" accept="image/png,image/jpeg,image/webp,image/gif"
+        <span className="btn" style={{ display: 'inline-block', cursor: 'pointer' }}>{ar ? 'اختر صورة' : 'Choose image'}</span>
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style={{ display: 'none' }}
           onChange={(e) => onUpload(e.target.files?.[0])} /></label>
       <p className="small muted" style={{ marginTop: 10 }}>{L.hint}</p>
       <button className="btn primary" onClick={save} style={{ marginTop: 8 }}>{L.save}</button>

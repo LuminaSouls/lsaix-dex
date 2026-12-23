@@ -3,7 +3,7 @@ import { FIRST_DAY_BADGE_IMAGE_LOCAL, PROMO_IMAGE } from '../assets/images';
 import { OfficialLinksList } from '../components/OfficialLinks';
 import {
   ALL_TOKENS, BUILTIN_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, SEPOLIA_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
-  badgesDeployed,
+  badgesDeployed, contractLabel, tokenDisplayName,
   OWNER_ADDRESS, SUPPORT_EMAIL, ZERO, type ContractKey,
 } from '../config';
 import { formatUnits, type Address } from 'viem';
@@ -35,6 +35,8 @@ import { ReferralAdmin } from '../components/Referral';
 import { loadSettings, saveSettings } from '../lib/settings';
 import { Hero } from './HomeTrade';
 import { BadgeAdminManager } from '../components/Badges';
+import { badgeArtKey, badgeDisplayName } from '../lib/referral';
+import { BADGE_ART } from '../assets/badgeArt';
 import { ProfileEditor } from '../components/ProfileEditor';
 
 export function WalletPage() {
@@ -224,7 +226,7 @@ export function WalletPage() {
                 onClick={() => setSendSym(tok.symbol)}>
                 <TokenIcon sym={tok.symbol} size={30} />
                 <span className="grow"><b>{tok.symbol}</b><br />
-                  <span className="xs muted">{tok.name}</span></span>
+                  <span className="xs muted">{tokenDisplayName(tok, lang)}</span></span>
                 <span className="num small">{balancesLoaded ? fmtRaw(bal(tok.symbol), tok.symbol, 6) : '…'}</span>
               </button>
             ))}
@@ -309,7 +311,7 @@ export function WalletPage() {
               {rows.map(({ tok, b, val, price }) => (
                 <tr key={tok.symbol}>
                   <td><span className="row"><TokenIcon sym={tok.symbol} size={26} /><b>{tok.symbol}</b>
-                    <span className="muted small hide-phone">{tok.name}</span></span></td>
+                    <span className="muted small hide-phone">{tokenDisplayName(tok, lang)}</span></span></td>
                   <td className="num">{balancesLoaded ? fmtRaw(b, tok.symbol, 6) : '…'}</td>
                   <td className="num">{fmtUsdCompact(price)}</td>
                   <td className="num">{balancesLoaded ? fmtUsdCompact(val) : '…'}</td>
@@ -401,7 +403,7 @@ export function WalletPage() {
           </div>
           <div className="card" id="sec-nfts">
             <h3><span className="row" style={{ gap: 8 }}>
-              <NavIcon name="nft" size={20} />{ar ? 'NFTs — شاراتي المسكوكة' : 'NFTs — my minted badges'}</span></h3>
+              <NavIcon name="nft" size={20} />{ar ? 'شاراتي المسكوكة' : 'My minted badges'}</span></h3>
             <p className="small muted">{t('badgeWalletNote')}</p>
             {nftErr && <div className="notice danger">{nftErr}</div>}
             {deployed && !address ? (
@@ -412,18 +414,18 @@ export function WalletPage() {
               <p className="small muted">{t('loading')}</p>
             ) : ownedBadges.length === 0 ? (
               <Empty text={ar
-                ? 'لسه ما سكّتش أي شارة NFT. كمّل إنجاز وسكّ أول شارة من معرض الشارات.'
+                ? 'لسه ما سكّتش أي شارة. كمّل إنجاز وسكّ أول شارة من معرض الشارات.'
                 : 'No badge NFTs minted yet. Complete an achievement and mint your first badge from the gallery.'} />
             ) : (
               <div style={{ display: 'grid', gap: 12,
                 gridTemplateColumns: 'repeat(auto-fill, minmax(min(140px, 100%), 1fr))' }}>
                 {ownedBadges.map((b) => {
                   const local = b.id === 1 && (b.demo || b.imageURI.includes('first-day'));
-                  const uri = local ? FIRST_DAY_BADGE_IMAGE_LOCAL : safeBadgeImageUri(b.imageURI);
+                  const uri = BADGE_ART[badgeArtKey(b) ?? ''] || (local ? FIRST_DAY_BADGE_IMAGE_LOCAL : safeBadgeImageUri(b.imageURI));
                   return (
                     <div key={b.id} className="card" style={{ padding: 10, borderColor: 'var(--gold)' }}>
                       {uri ? (
-                        <img src={uri} alt={b.name} loading="lazy" referrerPolicy="no-referrer"
+                        <img src={uri} alt={badgeDisplayName(b.name, lang)} loading="lazy" referrerPolicy="no-referrer"
                           onError={(e) => { e.currentTarget.style.display = 'none'; }}
                           style={{ width: '100%', aspectRatio: '1', objectFit: 'contain',
                             borderRadius: 10, background: 'var(--bg-2)', display: 'block' }} />
@@ -432,7 +434,7 @@ export function WalletPage() {
                           borderRadius: 10, background: 'var(--bg-2)', color: 'var(--gold)', fontSize: 40, fontWeight: 900 }}
                           aria-hidden>⬟</div>
                       )}
-                      <b className="small" style={{ display: 'block', marginTop: 8 }}>{b.name}</b>
+                      <b className="small" style={{ display: 'block', marginTop: 8 }}>{badgeDisplayName(b.name, lang)}</b>
                       <span className="xs muted">#{b.id} · {t('badgeOwned')}{b.demo ? ` · ${t('demoBadge')}` : ''}</span>
                     </div>
                   );
@@ -1368,7 +1370,7 @@ export function SettingsPage() {
             <div className="list">
               {(Object.keys(CONTRACTS) as ContractKey[]).map((k) => (
                 <div key={k} className="list-item">
-                  <span className="grow small"><b>{k}</b></span>
+                  <span className="grow small"><b>{contractLabel(k, lang)}</b></span>
                   {CONTRACTS[k] === ZERO
                     ? <span className="badge demo">{t('notDeployed')}</span>
                     : <a className="mono small" target="_blank" rel="noopener noreferrer"

@@ -16,6 +16,7 @@ import {
 import { demoBadgeEligible, demoBadgeProgress } from '../chain/demo';
 import type { Dict } from '../i18n';
 import { CheckinBadges, ReferralBadges } from './Referral';
+import { badgeDisplayName } from '../chain/referral';
 
 const firstDayImg = require('../../assets/badge-first-day.webp');
 
@@ -135,7 +136,7 @@ export function OwnedNfts() {
               <Text style={{
                 color: colors.text, fontWeight: '900', fontSize: 14,
                 textAlign: rtl ? 'right' : 'left',
-              }} numberOfLines={2}>{b.name}</Text>
+              }} numberOfLines={2}>{badgeDisplayName(b.name, app.lang)}</Text>
               <Text style={{
                 color: colors.gold, fontWeight: '800', fontSize: 12,
                 textAlign: rtl ? 'right' : 'left',
@@ -193,7 +194,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
 
   const claim = (b: BadgeView) => {
     tx.confirm({
-      title: `${t.badgeClaim} — ${b.name}`,
+      title: `${t.badgeClaim} — ${badgeDisplayName(b.name, app.lang)}`,
       rows: [[t.badgePrice, priceText(t, b)]],
       platformFeeSoul: null,
       networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
@@ -237,7 +238,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
           <Card key={b.id} style={b.owned ? { borderColor: colors.gold, borderWidth: 2 } : undefined}>
             <BadgeImage b={b} />
             <Row>
-              <Text style={{ color: colors.text, fontSize: 18, fontWeight: '900', flex: 1 }}>{b.name}</Text>
+              <Text style={{ color: colors.text, fontSize: 18, fontWeight: '900', flex: 1 }}>{badgeDisplayName(b.name, app.lang)}</Text>
               <Text style={{
                 color: b.owned || eligible ? colors.gold : colors.muted, fontWeight: '900',
                 borderColor: b.owned || eligible ? colors.gold : colors.border, borderWidth: 1,
@@ -494,7 +495,7 @@ export function BadgeAdminManager() {
           gap: 4, borderBottomColor: colors.border, borderBottomWidth: 1, paddingVertical: 8,
         }}>
           <Row>
-            <Text style={{ ...s.value, flex: 1 }}>#{b.id} {b.name}</Text>
+            <Text style={{ ...s.value, flex: 1 }}>#{b.id} {badgeDisplayName(b.name, app.lang)}</Text>
             <Text style={{ color: b.active ? colors.success : colors.danger, fontWeight: '800' }}>
               {b.active ? t.active : t.badgeInactive}
             </Text>

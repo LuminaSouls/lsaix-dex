@@ -94,6 +94,32 @@ export const CONTRACTS = {
   badges: envAddr(env.VITE_BADGES_ADDRESS || DEPLOYED.badges),
 } as const;
 export type ContractKey = keyof typeof CONTRACTS;
+/** Contract display names per language (Arabic UI = Arabic only). */
+export const CONTRACT_LABELS: Record<ContractKey, { ar: string; en: string }> = {
+  factory: { ar: 'المصنع', en: 'Factory' },
+  router: { ar: 'الموجّه', en: 'Router' },
+  faucet: { ar: 'الصنبور القديم', en: 'Legacy faucet' },
+  faucetV2: { ar: 'الصنبور', en: 'Faucet' },
+  soul: { ar: 'عملة SOUL', en: 'SOUL token' },
+  weth: { ar: 'عملة WETH', en: 'WETH token' },
+  tusdc: { ar: 'عملة tUSDC', en: 'tUSDC token' },
+  tusdt: { ar: 'عملة tUSDT', en: 'tUSDT token' },
+  tdai: { ar: 'عملة tDAI', en: 'tDAI token' },
+  twbtc: { ar: 'عملة tWBTC', en: 'tWBTC token' },
+  tlink: { ar: 'عملة tLINK', en: 'tLINK token' },
+  points: { ar: 'النقاط', en: 'Points' },
+  staking: { ar: 'التخزين', en: 'Staking' },
+  checkin: { ar: 'التسجيل اليومي', en: 'Daily check-in' },
+  tokenFactory: { ar: 'مصنع العملات', en: 'Token factory' },
+  launchpad: { ar: 'منصة الإطلاق', en: 'Launchpad' },
+  locker: { ar: 'قفل السيولة', en: 'LP locker' },
+  moderation: { ar: 'الإشراف', en: 'Moderation' },
+  escrow: { ar: 'الاحتجاز والاستئناف', en: 'Escrow & appeals' },
+  badges: { ar: 'الشارات', en: 'Badges' },
+};
+export const contractLabel = (k: ContractKey, lang: string): string =>
+  lang === 'ar' ? CONTRACT_LABELS[k].ar : CONTRACT_LABELS[k].en;
+
 /** Core DEX deployed? Otherwise the whole app runs the local simulator. */
 export const isDeployed = CONTRACTS.factory !== ZERO && CONTRACTS.router !== ZERO;
 export const rewardsDeployed = CONTRACTS.points !== ZERO;
@@ -160,6 +186,14 @@ export const DEMO_LAUNCH_TOKENS: Token[] = [
   { symbol: 'ORBIT', name: 'Orbit (demo)', decimals: 18, address: null, color: '#7ac7ff', glyph: '◎' },
 ];
 export const ALL_TOKENS: Token[] = [...BUILTIN_TOKENS, ...DEMO_LAUNCH_TOKENS];
+/** Token display name in ONE language (symbol stays as-is). */
+const TOKEN_NAMES_AR: Record<string, string> = {
+  SOUL: 'روح لومينا (تجريبي)', ETH: 'إيثيريوم سيبوليا (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
+  tUSDC: 'دولار تجريبي', tUSDT: 'تيثر تجريبي', tDAI: 'داي تجريبي',
+  tWBTC: 'بيتكوين مغلف تجريبي', tLINK: 'تشين لينك تجريبي',
+};
+export const tokenDisplayName = (t: Token, lang: string): string =>
+  lang === 'ar' ? (TOKEN_NAMES_AR[t.symbol] ?? t.name) : t.name;
 export const tokenBySymbol = (s: TokenSymbol): Token =>
   ALL_TOKENS.find((t) => t.symbol === s) ?? BUILTIN_TOKENS[0]!;
 export const tokenByAddress = (a?: string | null): Token | undefined =>

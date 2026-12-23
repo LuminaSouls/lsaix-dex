@@ -4,7 +4,7 @@ import { isAddress, type Address } from 'viem';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, radius, glow } from '../theme';
 import { useApp } from '../state/AppContext';
-import { tokenBySymbol, SEPOLIA_FAUCETS, type TokenSymbol } from '../config/tokens';
+import { tokenBySymbol, tokenDisplayName, SEPOLIA_FAUCETS, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtCountdown, fmtDate } from '../utils/format';
 import { OFFICIAL_LINKS } from '../config/contracts';
 import { Linking } from 'react-native';
@@ -371,7 +371,7 @@ export function TokenPicker({ value, onChange, exclude }: { value: TokenSymbol; 
               <Pressable key={tok.symbol} style={s.tokenRow} onPress={() => { onChange(tok.symbol); setOpen(false); }}>
                 <TokenBadge symbol={tok.symbol} />
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.tokenName} numberOfLines={1}>{tok.name}{tok.custom ? ` · ${t.customToken}` : ` · ${t.testToken}`}</Text>
+                  <Text style={s.tokenName} numberOfLines={1}>{tokenDisplayName(tok, app.lang)}{tok.custom ? ` · ${t.customToken}` : ` · ${t.testToken}`}</Text>
                   <Text style={s.sub}>{t.balance}: {fmt(balances[tok.symbol] ?? 0n, tok.decimals, 4)}</Text>
                 </View>
                 <Pressable onPress={() => toggleFav(tok.symbol)} style={{ padding: 10, minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
