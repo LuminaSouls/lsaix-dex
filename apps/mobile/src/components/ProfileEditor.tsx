@@ -24,16 +24,16 @@ export function ProfileEditor() {
     namePh: ar ? 'أدخل اسم العرض…' : 'Write your name…',
     avatar: ar ? 'صورة الملف الشخصي من شاراتك' : 'Profile picture from your NFT badges',
     hint: ar
-      ? 'اختر صورة من الشارات التي قمت بسكها وحصلت عليها فقط، أو حمّل صورة من جهازك. لا يُسمح باستخدام الشارات المقفلة أو غير المسكوكة. تُحفظ البيانات محليًا على جهازك وترتبط بحسابك.'
-      : 'Pick a picture only from badges you have minted and own, or upload your own. Locked/unminted badges are not allowed. Saved locally on your device, tied to your account.',
+      ? 'اختر صورة من الشارات التي قمت بسكها وحصلت عليها فقط، أو حمّل صورة من جهازك. لا يُسمح باستخدام الشارات المقفلة أو غير المسكوكة. تُحفظ البيانات محليًا على جهازك وترتبط بمحفظتك.'
+      : 'Pick a picture only from badges you have minted and own, or upload your own. Locked/unminted badges are not allowed. Saved locally on your device, tied to your wallet.',
     none: ar ? 'لا توجد لديك شارات بعد. قم بسك شارة من قسم الشارات وستظهر هنا.' : 'No badges yet. Mint one from the Badges section and it will appear here.',
     loading: ar ? 'جارٍ تحميل شاراتك…' : 'Loading your badges…',
-    googlePic: ar ? 'صورة جوجل' : 'Google picture',
+    defaultPic: ar ? 'الصورة الافتراضية' : 'Default picture',
     upload: ar ? '⬆ حمّل صورة من جهازك' : '⬆ Upload your own picture',
     uploadErr: ar ? 'هذه الصورة كبيرة جدًا أو غير صالحة. يرجى اختيار صورة أخرى.' : 'That image is too large or invalid, try another one.',
     save: ar ? 'حفظ الملف الشخصي' : 'Save profile',
     saved: ar ? 'تم حفظ الملف الشخصي ✅' : 'Profile saved ✅',
-    signIn: ar ? 'سجّل الدخول باستخدام جوجل أولًا لتعديل ملفك الشخصي.' : 'Sign in with Google first to edit your profile.',
+    signIn: ar ? 'افتح محفظتك أولًا لتعديل ملفك الشخصي.' : 'Open your wallet first to edit your profile.',
   };
   const [name, setName] = useState(app.userProfile.displayName);
   const [badgeId, setBadgeId] = useState<number | null>(app.userProfile.avatarBadgeId);
@@ -57,7 +57,7 @@ export function ProfileEditor() {
         .map((b) => demoBadgeView(b, true, false)) : []);
       return;
     }
-    if (!badgesDeployed || !app.address || app.guest) { setOwned([]); return; }
+    if (!badgesDeployed || !app.address) { setOwned([]); return; }
     try {
       const all = await fetchBadges(app.address);
       const seen = new Set<string>();
@@ -68,10 +68,10 @@ export function ProfileEditor() {
         seen.add(k); return true;
       }));
     } catch { setOwned([]); }
-  }, [app.demoMode, app.demo, app.address, app.guest]);
+  }, [app.demoMode, app.demo, app.address]);
   useEffect(() => { void load(); }, [load]);
 
-  if (!app.googleProfile && (!app.address || app.guest)) {
+  if (!app.address) {
     return (
       <Card>
         <Title>✦ {L.title}</Title>
@@ -79,8 +79,8 @@ export function ProfileEditor() {
       </Card>
     );
   }
-  const preview = image || app.googleProfile?.picture || '';
-  const previewName = sanitizeText(name, 40) || app.googleProfile?.name
+  const preview = image || '';
+  const previewName = sanitizeText(name, 40)
     || (app.address ? shortAddr(app.address) : '');
 
   const pickImage = async () => {
@@ -137,16 +137,11 @@ export function ProfileEditor() {
         )}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[s.value, { fontSize: 18 }]} numberOfLines={1}>{previewName}</Text>
-          {!!app.googleProfile?.email && (
-            <Text style={{ color: colors.muted, fontSize: 12 }} numberOfLines={1}>
-              {app.googleProfile.email}
-            </Text>
-          )}
         </View>
       </Row>
       <Text style={s.label}>{L.name}</Text>
       <Field value={name} onChangeText={setName} maxLength={40}
-        placeholder={app.googleProfile?.name || L.namePh} />
+        placeholder={L.namePh} />
       <Text style={s.label}>{L.avatar}</Text>
       {owned === null ? (
         <Sub>{L.loading}</Sub>
@@ -156,14 +151,9 @@ export function ProfileEditor() {
         <View onLayout={grid.onLayout} style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 10, alignItems: 'flex-start' }}>
           <Pressable accessibilityRole="button" accessibilityState={{ selected: badgeId === null && !image }}
             onPress={() => { setBadgeId(null); setImage(''); }} style={tile(badgeId === null && !image)}>
-            {app.googleProfile?.picture ? (
-              <Image source={{ uri: app.googleProfile.picture }} resizeMode="cover"
-                style={{ width: 56, height: 56, borderRadius: 28 }} />
-            ) : (
-              <Text style={{ fontSize: 28, color: colors.gold }}>✦</Text>
-            )}
+            <Text style={{ fontSize: 28, color: colors.gold }}>✦</Text>
             <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
-              {L.googlePic}
+              {L.defaultPic}
             </Text>
           </Pressable>
           {owned.map((b) => {

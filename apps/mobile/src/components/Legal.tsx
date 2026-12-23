@@ -7,35 +7,52 @@ import { colors } from '../theme';
 
 const TERMS_EN = [
   'LuminaSouls DEX is currently in its testnet phase on Ethereum Sepolia. All tokens, balances, points and rewards are test assets with no real monetary value.',
-  'Sign-in is with Google. A test wallet is created automatically on your device and linked to your Google account. You are responsible for your device, your Google account, and for keeping a copy of your recovery phrase (Settings). We cannot recover a lost wallet or seed phrase.',
-  'Trading, staking, presales and points during Season 0 are for testing and community rewards (leaderboard tiers). Prices are set by test liquidity and can move sharply. Nothing here is financial advice or an offer of securities.',
+  'There is no Google sign-in and no account with us. You create a test wallet on your device or recover it with its recovery phrase (or private key). You are responsible for your device and for keeping your recovery phrase safe: whoever holds it owns the wallet. We cannot recover a lost wallet or phrase. An optional encrypted Google Drive backup may be kept with a password you choose; it is not a sign-in and Google cannot read it.',
+  'Trading, staking, presales and points during Season 0 are for testing and community rewards (leaderboard tiers). Prices are set by test liquidity and can move sharply. The futures section is a labeled local test simulation (no futures contract is deployed on-chain yet; positions, test USDT balance, faucet, history and volume points stay on your device, isolated per wallet, and prices are simulated reference prices). Nothing here is financial advice or an offer of securities.',
   'Do not abuse the faucet, points, codes or presales (Sybil farming, bots, exploits). The project may warn, ban, and hold platform-held points/assets in escrow pending an appeal, as described in the app.',
   'Mainnet trading is locked until an independent security audit. Features may change or reset during testnet.',
   'Support: support@luminasouls.xyz',
 ];
 const TERMS_AR = [
   'منصة LuminaSouls DEX في مرحلة الشبكة التجريبية (Ethereum Sepolia). كل العملات والأرصدة والنقاط والمكافآت أصول اختبار بلا قيمة مالية حقيقية.',
-  'تسجيل الدخول بجوجل، وتُنشأ محفظة اختبار تلقائيًا على جهازك وتُربط بحساب جوجل. أنت مسؤول عن جهازك وحسابك وعن حفظ نسخة من عبارة الاسترداد من الإعدادات. لا نستطيع استرداد محفظة أو عبارة ضائعة.',
-  'التداول والتخزين والبيع المسبق والنقاط في Season 0 للاختبار ومكافآت المجتمع (فئات المتصدرين). الأسعار تحددها سيولة اختبارية وقد تتحرك بحدة. لا شيء هنا نصيحة مالية.',
+  'لا يوجد تسجيل دخول بجوجل ولا حساب لدينا. تنشئ محفظة اختبار على جهازك أو تستردها بعبارة الاسترداد (أو بالمفتاح الخاص). أنت مسؤول عن جهازك وعن حفظ عبارة الاسترداد بأمان: من يملكها يملك المحفظة. لا نستطيع استرداد محفظة أو عبارة ضائعة. يمكنك اختياريًا حفظ نسخة احتياطية مشفرة على Google Drive بكلمة سر تختارها؛ ليست تسجيل دخول ولا يستطيع جوجل قراءتها.',
+  'التداول والتخزين والبيع المسبق والنقاط في Season 0 للاختبار ومكافآت المجتمع (فئات المتصدرين). الأسعار تحددها سيولة اختبارية وقد تتحرك بحدة. قسم العقود الآجلة محاكاة اختبار محلية موسومة (لا يوجد عقد عقود آجلة منشور على السلسلة بعد؛ المراكز ورصيد USDT التجريبي والصنبور والسجل ونقاط الحجم على جهازك ومعزولة لكل محفظة والأسعار مرجعية محاكاة). لا شيء هنا نصيحة مالية.',
   'يُمنع إساءة استخدام الصنبور والنقاط والرموز والبيع المسبق (حسابات وهمية، حسابات آلية، استغلال ثغرات). قد ينبّه المشروع أو يحظر ويحتجز النقاط/الأصول داخل المنصة في حساب الاحتجاز لحين الاستئناف كما هو موضح في التطبيق.',
   'التداول على الشبكة الرئيسية مقفول حتى تدقيق أمني مستقل، وقد تتغير الميزات أو تُصفّر أثناء مرحلة الاختبار.',
   'الدعم: support@luminasouls.xyz',
 ];
 const PRIVACY_EN = [
-  'Your wallet keys and seed phrase are generated and stored encrypted on your device only. They are never sent to us or to Google.',
-  'Google sign-in gives the app your name, email and profile picture for your profile/session. The admin check compares a hash of the email; your email is not published.',
+  'Your wallet keys and recovery phrase are generated and stored encrypted on your device only. They are never sent to us, and never sent to Google in readable form.',
+  'There is no Google sign-in: the app does not receive your Google name, email or picture, and admin access is by the owner wallet only. Only if you explicitly choose the optional Drive backup does Google grant the app access to its private Drive folder; the backup is encrypted on your device with your password before upload.',
   'Blockchain activity on Sepolia is public by nature (wallet address, transactions, points events).',
-  'App preferences (language, platform settings) and your encrypted automatic wallet are stored locally on your device. Sign-in is with Google only; there is no external-wallet connection.',
+  'App preferences (language, platform settings), your encrypted local wallet, its per-wallet history and the local futures test state are stored on your device. There is no external-wallet connection.',
   'We do not sell personal data. For questions or deletion requests: support@luminasouls.xyz',
 ];
 const PRIVACY_AR = [
-  'مفاتيح محفظتك وعبارة الاسترداد تُنشأ وتُحفظ مشفرة على جهازك فقط، ولا تُرسل إلينا أو إلى جوجل أبدًا.',
-  'تسجيل الدخول بجوجل يعطي التطبيق اسمك وبريدك وصورتك للملف الشخصي والجلسة. التحقق من صلاحية الإدارة يقارن بصمة البريد، ولا يُنشر بريدك.',
+  'مفاتيح محفظتك وعبارة الاسترداد تُنشأ وتُحفظ مشفرة على جهازك فقط، ولا تُرسل إلينا أبدًا ولا إلى جوجل بصورة مقروءة.',
+  'لا يوجد تسجيل دخول بجوجل: التطبيق لا يستلم اسمك أو بريدك أو صورتك من جوجل، وصلاحية الإدارة لمحفظة المالك فقط. فقط إن اخترت صراحة نسخة Drive الاحتياطية الاختيارية يمنح جوجل التطبيق الوصول إلى مجلده الخاص في Drive؛ والنسخة مشفرة على جهازك بكلمة سرك قبل الرفع.',
   'نشاط سلسلة الكتل على Sepolia عام بطبيعته (عنوان المحفظة والمعاملات وأحداث النقاط).',
-  'تفضيلات التطبيق (اللغة، إعدادات المنصة) ومحفظتك التلقائية المشفرة محفوظة محليًا على جهازك. الدخول باستخدام جوجل فقط، ولا يوجد ربط بمحفظة خارجية.',
+  'تفضيلات التطبيق (اللغة، إعدادات المنصة) ومحفظتك المحلية المشفرة وسجلها وحالة العقود الآجلة التجريبية المحلية محفوظة على جهازك. لا يوجد ربط بمحفظة خارجية.',
   'لا نبيع بيانات شخصية. للأسئلة أو طلبات الحذف: support@luminasouls.xyz',
 ];
 
+
+
+/** Wallet + futures notice inside Terms & Privacy, in all 12 languages. */
+export const WALLET_FUTURES_NOTICE: Record<Lang, string> = {
+  en: 'Wallet & futures: there is no Google sign-in. Your wallet is created or recovered from its recovery phrase on your device and stored encrypted there; the optional Google Drive backup is encrypted on-device with your password and is not a sign-in. The futures section is a labeled local test simulation with simulated prices and test USDT — no futures contract is deployed on-chain yet and no real funds are involved.',
+  ar: 'المحفظة والعقود الآجلة: لا يوجد تسجيل دخول بجوجل. محفظتك تُنشأ أو تُسترد بعبارة الاسترداد على جهازك وتُحفظ مشفرة فيه؛ ونسخة Google Drive الاحتياطية الاختيارية مشفرة على جهازك بكلمة سرك وليست تسجيل دخول. قسم العقود الآجلة محاكاة اختبار محلية موسومة بأسعار محاكاة وUSDT تجريبي — لا يوجد عقد عقود آجلة منشور على السلسلة بعد ولا أموال حقيقية.',
+  es: 'Billetera y futuros: no hay inicio de sesión con Google. Tu billetera se crea o recupera con su frase en tu dispositivo y se guarda cifrada allí; la copia opcional de Google Drive se cifra en tu dispositivo con tu contraseña y no es un inicio de sesión. La sección de futuros es una simulación local de prueba etiquetada, con precios simulados y USDT de prueba: aún no hay contrato de futuros en cadena ni fondos reales.',
+  fr: "Portefeuille et futures : aucune connexion Google. Votre portefeuille est créé ou récupéré avec sa phrase sur votre appareil et y est conservé chiffré ; la sauvegarde Google Drive optionnelle est chiffrée sur votre appareil avec votre mot de passe et n'est pas une connexion. La section futures est une simulation locale de test étiquetée, prix simulés et USDT de test : aucun contrat futures on-chain pour le moment, aucun fonds réel.",
+  de: 'Wallet & Futures: keine Google-Anmeldung. Ihre Wallet wird mit ihrer Phrase auf Ihrem Gerät erstellt oder wiederhergestellt und dort verschlüsselt gespeichert; das optionale Google-Drive-Backup wird auf Ihrem Gerät mit Ihrem Passwort verschlüsselt und ist keine Anmeldung. Der Futures-Bereich ist eine gekennzeichnete lokale Testsimulation mit simulierten Preisen und Test-USDT — noch kein Futures-Vertrag on-chain, keine echten Mittel.',
+  pt: 'Carteira e futuros: sem login com Google. Sua carteira é criada ou recuperada com a frase no seu dispositivo e guardada criptografada nele; o backup opcional do Google Drive é criptografado no dispositivo com sua senha e não é login. A seção de futuros é uma simulação local de teste rotulada, com preços simulados e USDT de teste: ainda não há contrato de futuros on-chain nem fundos reais.',
+  ru: 'Кошелёк и фьючерсы: входа через Google нет. Кошелёк создаётся или восстанавливается по фразе на вашем устройстве и хранится там зашифрованным; необязательная копия Google Drive шифруется на устройстве вашим паролем и не является входом. Раздел фьючерсов — помеченная локальная тестовая симуляция с симулированными ценами и тестовыми USDT: контракта фьючерсов on-chain ещё нет, реальных средств нет.',
+  tr: 'Cüzdan ve vadeli işlemler: Google girişi yok. Cüzdanınız ifadenizle cihazınızda oluşturulur veya geri yüklenir ve orada şifreli saklanır; isteğe bağlı Google Drive yedeği cihazınızda parolanızla şifrelenir ve giriş değildir. Vadeli işlem bölümü, simüle fiyatlar ve test USDT ile etiketli yerel test simülasyonudur: henüz on-chain vadeli işlem sözleşmesi yok, gerçek fon yok.',
+  zh: '钱包与期货：没有 Google 登录。您的钱包用恢复短语在设备上创建或恢复，并加密保存在设备上；可选的 Google Drive 备份用您的密码在设备上加密，不是登录。期货区是带标注的本地测试模拟，使用模拟价格和测试 USDT——尚无链上期货合约，也没有真实资金。',
+  ja: 'ウォレットと先物：Googleログインはありません。ウォレットはフレーズでデバイス上に作成または復元され、暗号化して保存されます。任意のGoogle Driveバックアップはデバイス上でパスワード暗号化され、ログインではありません。先物セクションはシミュレーション価格とテストUSDTのラベル付きローカルテストです。オンチェーン先物コントラクトはまだなく、実際の資金もありません。',
+  ko: '지갑과 선물: Google 로그인은 없습니다. 지갑은 문구로 기기에서 생성 또는 복원되어 암호화 저장됩니다. 선택적 Google Drive 백업은 기기에서 비밀번호로 암호화되며 로그인이 아닙니다. 선물 섹션은 시뮬레이션 가격과 테스트 USDT를 사용하는 라벨된 로컬 테스트입니다. 아직 온체인 선물 계약이 없고 실제 자금도 없습니다.',
+  hi: 'वॉलेट और फ्यूचर्स: Google साइन-इन नहीं है। आपका वॉलेट वाक्यांश से डिवाइस पर बनता या पुनर्स्थापित होता है और वहीं एन्क्रिप्टेड रहता है; वैकल्पिक Google Drive बैकअप डिवाइस पर आपके पासवर्ड से एन्क्रिप्ट होता है और साइन-इन नहीं है। फ्यूचर्स खंड सिम्युलेटेड कीमतों और टेस्ट USDT के साथ लेबल किया स्थानीय टेस्ट है — अभी ऑन-चेन फ्यूचर्स अनुबंध नहीं है और वास्तविक धन नहीं है।',
+};
 
 /** Formal market-risk notice inside the Terms, in all 12 languages. */
 export const MARKET_RISK_NOTICE: Record<Lang, string> = {
@@ -61,8 +78,9 @@ export function LegalModal({ kind, onClose }: { kind: 'terms' | 'privacy' | null
   const base = kind === 'terms' ? (ar ? TERMS_AR : TERMS_EN) : (ar ? PRIVACY_AR : PRIVACY_EN);
   // The formal market-risk notice is part of the Terms in all 12 languages.
   const body = kind === 'terms'
-    ? [...base.slice(0, -1), MARKET_RISK_NOTICE[app.lang], base[base.length - 1]!]
-    : base;
+    ? [...base.slice(0, -1), WALLET_FUTURES_NOTICE[app.lang],
+      MARKET_RISK_NOTICE[app.lang], base[base.length - 1]!]
+    : [...base.slice(0, -1), WALLET_FUTURES_NOTICE[app.lang], base[base.length - 1]!];
   return (
     <Modal visible={!!kind} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={{ flex: 1, backgroundColor: 'rgba(10,4,24,0.72)' }} onPress={onClose} />

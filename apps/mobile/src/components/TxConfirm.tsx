@@ -39,8 +39,8 @@ export function useTxConfirm() {
   const toastId = useRef(0);
 
   const confirm = (r: TxRequest) => {
-    if (!app.demoMode && (app.guest || !app.unlocked || !app.address)) {
-      Alert.alert(t.googleSignIn, t.googleSignInSettings);
+    if (!app.demoMode && (!app.unlocked || !app.address)) {
+      Alert.alert(t.createWallet, t.walletRequired);
       return;
     }
     setReq(r);

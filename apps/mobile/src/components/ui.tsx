@@ -79,36 +79,6 @@ export function ConfirmPair({ rejectLabel, onReject, confirmLabel, onConfirm, bu
     </View>
   );
 }
-/** Official multicolor Google "G" mark. */
-export function GoogleG({ size = 22 }: { size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 48 48">
-      <Path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z" />
-      <Path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
-      <Path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
-      <Path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z" />
-    </Svg>
-  );
-}
-export function GoogleButton({ label, onPress, disabled, busy }: {
-  label: string; onPress: () => void; disabled?: boolean; busy?: boolean;
-}) {
-  return (
-    <Pressable onPress={onPress} disabled={disabled || busy}
-      style={({ pressed }) => ({
-        backgroundColor: '#ffffff', borderColor: '#dadce0', borderWidth: 1, borderRadius: 999,
-        height: 56, minHeight: 56, paddingHorizontal: 20, width: '100%', maxWidth: '100%', minWidth: 0,
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12,
-        opacity: disabled || busy ? 0.72 : pressed ? 0.85 : 1,
-      })}>
-      <GoogleG />
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
-        style={{ color: '#1f1f1f', fontSize: 16, lineHeight: 22, fontWeight: '700', flexShrink: 1, minWidth: 0, textAlign: 'center' }}>
-        {busy ? '…' : label}
-      </Text>
-    </Pressable>
-  );
-}
 export function Field(props: React.ComponentProps<typeof TextInput>) {
   const { rtl, t } = useApp();
   const ltrField = !!props.keyboardType && props.keyboardType !== 'default'
@@ -215,7 +185,7 @@ export function TokenIcon({ symbol, size = 28 }: { symbol: TokenSymbol; size?: n
     );
   }
 }
-export type NavIconName = 'swap' | 'pools' | 'stake' | 'launch' | 'rewards'
+export type NavIconName = 'swap' | 'pools' | 'stake' | 'launch' | 'rewards' | 'futures'
   | 'home' | 'referral' | 'badges' | 'leaderboard' | 'checkin' | 'promo'
   | 'wallet' | 'portfolio' | 'history' | 'faucet' | 'nftmint' | 'about'
   | 'howto' | 'links' | 'transparency' | 'security' | 'settings' | 'admin'
@@ -251,6 +221,11 @@ export function NavIcon({ name, color, size = 23 }: { name: NavIconName; color: 
       {name === 'rewards' && (
         <Path d="M12 3.4l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.7l-5.2 2.7 1-5.8L3.6 9.5l5.8-.8z" {...p} />
       )}
+      {name === 'futures' && <>
+        <Path d="M4 19h16" {...p} />
+        <Path d="M6 15.5 10 9l3.5 3L18 5.5" {...p} />
+        <Path d="M14.5 5.5H18V9" {...p} />
+      </>}
       {name === 'home' && <>
         <Path d="M4 11l8-7 8 7" {...p} />
         <Path d="M6.2 9.2V20h11.6V9.2" {...p} />
@@ -521,6 +496,19 @@ export function localizeError(t: Dict, msg: string): string {
     INVALID_AMOUNT: t.invalidAmount, INVALID_LOGO_URL: t.invalidLogo,
     REFERRAL_INVALID: t.referralInvalid, REFERRAL_SELF: t.referralSelf,
     REFERRAL_ALREADY: t.referralAlready,
+    INVALID_MNEMONIC: t.invalidSeed, INVALID_KEY: t.invalidKey,
+    NO_WALLET: t.noWallet, INVALID_BACKUP: t.invalidSeed,
+    NO_CLOUD_BACKUP: t.cloudBackupNone,
+    BACKUP_PASSWORD_TOO_SHORT: t.backupPassword,
+    DRIVE_AUTH_CANCELLED: t.cancel, DRIVE_SCOPE_DENIED: t.cloudBackupNone,
+    DRIVE_BACKUP_SETUP_NEEDED: t.driveSetupNeeded,
+    FUTURES_FAUCET_COOLDOWN: t.futuresFaucetWait,
+    FUTURES_INSUFFICIENT_USDT: t.insufficientUsdt,
+    FUTURES_INVALID_MARGIN: t.invalidMargin,
+    FUTURES_INVALID_LEVERAGE: t.invalidLeverage,
+    FUTURES_SL_ABOVE_ENTRY: t.slTpInvalid, FUTURES_SL_BELOW_ENTRY: t.slTpInvalid,
+    FUTURES_TP_BELOW_ENTRY: t.slTpInvalid, FUTURES_TP_ABOVE_ENTRY: t.slTpInvalid,
+    FUTURES_INVALID_SLTP: t.slTpInvalid,
   };
   if (map[msg]) return map[msg];
   if (/user rejected|denied|rejected the request/i.test(msg)) return t.txRejected;

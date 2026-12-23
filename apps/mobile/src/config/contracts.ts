@@ -75,6 +75,22 @@ export const OWNER_ADDRESS: Address = envAddr(
 );
 export const isOwnerAddress = (a?: string | null): boolean =>
   !!a && a.toLowerCase() === OWNER_ADDRESS.toLowerCase();
+/**
+ * Admin unlocks for the OWNER wallet only: either the contract owner
+ * wallet itself, or a new owner wallet the project owner explicitly
+ * designated on this device after importing it by recovery phrase /
+ * private key (the current project wallet lives in OKX behind Google
+ * sign-in with no phrase, so the app never asks for its secret).
+ * Designation is a local device setting (public address only); the
+ * contracts still enforce onlyOwner on-chain, so a designated wallet
+ * only gains on-chain admin power after ownership is transferred to
+ * it on-chain.
+ */
+export const isAdminWallet = (
+  a?: string | null, designatedOwner?: string | null,
+): boolean => isOwnerAddress(a)
+  || (!!a && !!designatedOwner
+    && a.toLowerCase() === designatedOwner.toLowerCase());
 /** First block to scan for event aggregation (admin stats / points history). */
 export const DEPLOYMENT_BLOCK: bigint = (() => {
   const v = process.env.EXPO_PUBLIC_DEPLOYMENT_BLOCK;

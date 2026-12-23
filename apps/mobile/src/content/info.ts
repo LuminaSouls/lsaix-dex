@@ -14,15 +14,16 @@ const ar: InfoSectionContent[] = [
     id: 'howto', icon: '◎', title: 'تعليمات الاستخدام',
     intro: 'دليل خطوة بخطوة لاستخدام LuminaSouls DEX على شبكة Sepolia التجريبية. كل الأموال تجريبية وبلا قيمة حقيقية، والشبكة الرئيسية مقفلة للقراءة فقط.',
     blocks: [
-      { h: '١) الدخول بجوجل والمحفظة التلقائية', lines: [
-        'الدخول باستخدام جوجل فقط: اضغط «المتابعة بحساب جوجل» ووافق على الشروط والخصوصية. لا يوجد ربط بمحفظة خارجية ولا رمز سري عند الدخول.',
-        'بعد تسجيل الدخول تُنشأ محفظة اختبار جديدة تلقائيًا على جهازك وترتبط بحساب جوجل، ويؤدي تسجيل الدخول بالحساب نفسه على الجهاز نفسه إلى فتح المحفظة نفسها.',
-        'المفتاح مشفّر على جهازك ولا يغادره ولا يُرسل إلى أي خادم. يمكنك الحصول على المفتاح الخاص وعبارة الاسترداد من الإعدادات بعد التحذير والتحقق بالبصمة أو قفل الجهاز.',
+      { h: '١) إنشاء محفظتك أو استردادها (لا تسجيل دخول بجوجل)', lines: [
+        'لا يوجد تسجيل دخول بجوجل ولا حساب لدينا. من شاشة البداية: أنشئ محفظة جديدة، أو استعد محفظتك بعبارة الاسترداد (أو بالمفتاح الخاص)، ووافق على الشروط والخصوصية.',
+        'عند الإنشاء تظهر عبارة الاسترداد (12 كلمة) مع تحذير وزر نسخ؛ اكتبها على ورق في مكان آمن، ثم أكّد النسخ بضغط 3 كلمات مخلوطة بترتيب مواضعها الصحيح — لن يكتمل الإنشاء إلا بالترتيب الصحيح.',
+        'العبارة نفسها تسترد العنوان نفسه دائمًا على أي جهاز، والعبارة الخاطئة تُرفض. محفظتك مشفرة على جهازك وفتح التطبيق يفتح المحفوظة؛ المفتاح لا يغادر الجهاز ولا يُرسل إلى أي خادم.',
+        'اختياريًا يمكنك حفظ نسخة احتياطية مشفرة على Google Drive بكلمة سر تختارها، واستعادتها منها لاحقًا. هذه ليست تسجيل دخول: جوجل لا يفتح محفظتك ولا يعرف عبارتك، والنسخة مشفرة على جهازك قبل الرفع.',
       ] },
-      { h: '٢) حسابك ومحفظتك', lines: [
-        'حساب جوجل هو هويتك، ومحفظتك التلقائية مربوطة بيه على هذا الجهاز. حساب جوجل مختلف = محفظة مختلفة.',
+      { h: '٢) محفظتك وقفلها وحذفها', lines: [
+        'محفظتك هي هويتك على المنصة: سجل معاملاتك ونقاطك ومراكزك مرتبطة بعنوانها، وكل محفظة ترى سجلها فقط.',
         'تظهر كل معاملة في نموذج تأكيد داخل التطبيق يعرض المبالغ ورسوم المنصة بـSOUL ورسوم شبكة Sepolia بصورة منفصلة، ويمكنك التأكيد أو الرفض قبل التنفيذ.',
-        'يعيدك تسجيل الخروج إلى شاشة جوجل. احتفظ بالمفتاح الخاص وعبارة الاسترداد من الإعدادات في مكان آمن إذا أردت استعادة محفظتك على جهاز آخر.',
+        'القفل/الخروج (من القائمة ☰ أو الإعدادات) يغلق المحفظة بتحذير لكنها تبقى محفوظة مشفرة على الجهاز وتفتح من شاشة البداية. الحذف النهائي من الإعدادات بتحذير، وبعده لا استعادة إلا بعبارة الاسترداد أو المفتاح الخاص أو نسخة Drive المشفرة.',
       ] },
       { h: '٣) الحصول على عملات اختبار (الصنبور)', lines: [
         'من المحفظة ← الصنبور: اطلب 0.01 SOUL مجانًا كل 24 ساعة للتجربة.',
@@ -46,16 +47,23 @@ const ar: InfoSectionContent[] = [
         'للمشاركة في بيع مسبق: ساهم بـETH ضمن الحدين الأدنى والأقصى قبل انتهاء المدة. إن نجح البيع طالب بعملاتك بعد الإنهاء والإدراج في المنصة؛ وإن فشل استرد ETH.',
         'تحقق دائمًا من تفاصيل البيع قبل المساهمة — العملات الجديدة عالية المخاطر حتى على شبكة الاختبار.',
       ] },
-      { h: '٨) النقاط والتسجيل اليومي والرموز', lines: [
+      { h: '٨) العقود الآجلة (قسم تجريبي محلي)', lines: [
+        'قسم «العقود الآجلة» في الشريط السفلي وقائمة ☰: 20 سوقًا منها الذهب XAU وبيتكوين BTC وإيثريوم ETH، بهامش USDT تجريبي ورافعة حتى 20× ووقف خسارة وجني ربح وسعر تصفية وربح/خسارة PnL.',
+        'صنبور العقود الآجلة يعطي 1000 USDT تجريبي كل 24 ساعة لكل محفظة مع عدّاد للمطالبة التالية.',
+        'نقاط حجم العقود الآجلة: كل 50,000 USDT من حجم التداول التراكمي (قيمة فتح المركز + قيمة إغلاقه) تمنح 10 نقاط مرة واحدة عند عبور كل عتبة دون ازدواج، ويظهر تقدمك نحو النقاط التالية في شاشة العقود الآجلة وشاشة النقاط.',
+        'عزل المحافظ: مراكز العقود الآجلة وسجلها ونقاطها وصنبورها وحجمها منفصلة لكل محفظة، كما أن معاملات كل محفظة وسجلها ونقاطها منفصلة عن أي محفظة أخرى؛ تبديل المحفظة لا يُظهر شيئًا من محفظة أخرى.',
+        'تنبيه صريح: لا يوجد عقد عقود آجلة منشور على السلسلة بعد، فهذا القسم حالة محلية موسومة كاختبار على جهازك فقط: المراكز والرصيد والصنبور لا تُرسل إلى السلسلة، والأسعار مرجعية محلية محاكاة وليست أسعار سوق حية، ولا أموال حقيقية. فتح المركز وإغلاقه يمران بنموذج تأكيد يعرض الرسوم (0.05% من قيمة المركز) والهامش والرافعة وسعر التصفية قبل التأكيد أو الرفض.',
+      ] },
+      { h: '٩) النقاط والتسجيل اليومي والرموز', lines: [
         'كل 10,000 tUSDC حجم تداول = 10 نقاط، ومتابعة @LuminaSoulsNFT على X (بعد الاعتماد) = 50 نقطة، والتخزين يمنح نقاطًا يومية.',
         'التسجيل اليومي معاملة على Sepolia تدفع رسوم الشبكة: الأيام 1–6 عشر نقاط، اليومان 7 و15 خمسون نقطة، اليوم 30 مئة نقطة. تفويت يوم يعيد السلسلة إلى البداية.',
         'أدخل رمز النقاط في قسم التسجيل اليومي من خيار «لديّ رمز». تُسجّل المحاولات الخاطئة المتكررة وقد تؤدي إلى التحذير أو الحظر.',
         'النقاط تحدد ترتيبك في المتصدرون وجوائز سك الرموز غير القابلة للاستبدال: أول 100 OG، ومن 101–250 WL، ومن 251–500 أولوية FCFS، و200 عشوائيًا من المؤهلين خارج أول 500.',
       ] },
-      { h: '٩) تحذيرات الأمان', lines: [
+      { h: '١٠) تحذيرات الأمان', lines: [
         'عبارة الاسترداد = محفظتك. لا تشاركها ولا تصوّرها ولا تلصقها في أي موقع أو محادثة — الدعم الرسمي لن يطلبها أبدًا.',
         'هذه شبكة اختبار: لا ترسل أموالًا حقيقية إلى هذه المحفظة أو العقود، ولا تثق بأي رابط خارج الروابط الرسمية في قسم «روابط وحسابات المشروع».',
-        'احتفظ بنسخة آمنة من المفتاح الخاص وعبارة الاسترداد من الإعدادات، وسجّل الخروج عند الانتهاء من استخدام جهاز مشترك.',
+        'احتفظ بنسخة آمنة من عبارة الاسترداد مكتوبة، واقفل المحفظة عند الانتهاء من استخدام جهاز مشترك. لا أحد يستطيع استعادة محفظتك إن فقدت العبارة.',
       ] },
     ],
   },
@@ -80,6 +88,7 @@ const ar: InfoSectionContent[] = [
       ] },
       { h: 'صلاحيات الإدارة', lines: [
         'المالك يستطيع: ضبط الرسوم ضمن الحد، إنشاء رموز نقاط، اعتماد مهام المتابعة، منح نقاط، إيقاف الصنبور/الإطلاق، والتحذير/الحظر عند مخالفة القواعد.',
+        'الأدمن بمحفظة المالك فقط. محفظة المشروع الحالية في OKX بتسجيل دخول جوجل وبدون عبارة استرداد، فلا يطلب التطبيق سرّها أبدًا. لاحقًا يستطيع المالك استرداد محفظة مالك جديدة داخل التطبيق بعبارة الاسترداد أو المفتاح الخاص (من شاشة البداية أو الإعدادات) ثم تعيينها محفظة مالك/أدمن على الجهاز من الإعدادات؛ توصيل محفظة خارجية مثل OKX غير متاح حاليًا. إجراءات العقود على السلسلة تظل onlyOwner حتى تُنقل ملكيتها للمحفظة الجديدة.',
         'المصادرة تشمل فقط الأصول المحتجزة داخل عقود المنصة (نقاط/تخزين/تخصيص بيع مسبق) — أصولك خارج عقود المنصة لا يمكن مصائرتها أبدًا.',
       ] },
       { h: 'ضمان الاستئناف (Escrow)', lines: [
@@ -101,9 +110,9 @@ const ar: InfoSectionContent[] = [
         'الشبكة الرئيسية تبقى مقفلة حتى اكتمال تدقيق طرف ثالث مستقل — لن تُفتح بأموال حقيقية قبل ذلك.',
       ] },
       { h: 'حماية المحفظة والحساب', lines: [
-        'مفتاح محفظتك التلقائية مشفّر على جهازك ولا يصل إلينا أو إلى أي خادم أبدًا؛ ويتم التوقيع محليًا بعد تأكيدك في نموذج المعاملة، ولا يُعرض المفتاح الخاص إلا بعد التحقق بالبصمة أو قفل الجهاز.',
-        'تسجيل جوجل مخصص للهوية فقط ولا يحمل مفاتيح أبدًا؛ وتُنشأ محفظتك وتُحفظ مشفّرة على جهازك.',
-        'صفحة الإدارة للمالك فقط (بريد الإدارة أو محفظة المشروع) — أي حساب آخر لا يراها، وإجراءاتها على السلسلة بتوقيع محفظة المالك.',
+        'مفتاح محفظتك مشفّر على جهازك ولا يصل إلينا أو إلى أي خادم أبدًا؛ ويتم التوقيع محليًا بعد تأكيدك في نموذج المعاملة، ولا تُعرض عبارة الاسترداد أو المفتاح الخاص إلا بعد التحذير والتحقق بالبصمة أو قفل الجهاز.',
+        'لا يوجد تسجيل دخول بجوجل: محفظتك تُنشأ أو تُسترد بعبارة الاسترداد على جهازك وتُحفظ مشفّرة فيه. نسخة Google Drive الاحتياطية اختيارية ومشفرة على جهازك بكلمة سر تختارها قبل الرفع، فلا يستطيع جوجل قراءتها ولا فتح محفظتك.',
+        'صفحة الإدارة لمحفظة المالك فقط — أي محفظة أخرى لا تراها، وإجراءاتها على السلسلة بتوقيع محفظة المالك.',
       ] },
       { h: 'حدود يجب معرفتها', lines: [
         'محفظة اختبار: لا ترسل إليها أموالًا حقيقية. عبارة الاسترداد مسؤوليتك — فقدانها يعني فقدان المحفظة.',
@@ -122,7 +131,7 @@ const ar: InfoSectionContent[] = [
         'الرمز لا يعمل؟ قد يكون منتهيًا أو مستنفدًا أو مستخدمًا منك من قبل. المحاولات الخاطئة المتكررة تُسجّل.',
         'إذا فاتك يوم تسجيل، تعود السلسلة إلى البداية. سجّل يوميًا؛ يبدأ اليوم عند منتصف الليل بتوقيت UTC.',
         'حُظرت وأرى أن الحظر خطأ؟ قدّم استئنافًا من شاشة الحظر مع الدليل؛ أصولك المحتجزة تبقى في حساب الاحتجاز وتُعاد بالكامل إن ثبت الخطأ.',
-        'إذا فقدت الوصول إلى محفظتك، سجّل الدخول بحساب جوجل نفسه على الجهاز نفسه، أو استعدها باستخدام المفتاح الخاص أو عبارة الاسترداد التي حصلت عليها من الإعدادات. لا نملك مفاتيحك.',
+        'إذا فقدت الوصول إلى محفظتك، استعدها بعبارة الاسترداد (العبارة نفسها تعطي العنوان نفسه) أو بالمفتاح الخاص أو من نسخة Drive المشفرة الاختيارية. لا نملك مفاتيحك ولا نستطيع استعادتها لك.',
         'هل المعاملات حقيقية؟ نعم، على شبكة Sepolia التجريبية: معاملات اختبار حقيقية على السلسلة بأصول بلا قيمة مالية.',
       ] },
     ],
@@ -134,15 +143,16 @@ const en: InfoSectionContent[] = [
     id: 'howto', icon: '◎', title: 'How to Use',
     intro: 'A step-by-step guide to LuminaSouls DEX on the Sepolia testnet. All funds are test funds with no real value, and mainnet is locked read-only.',
     blocks: [
-      { h: '1) Google sign-in & your automatic wallet', lines: [
-        'Sign-in is with Google only: tap “Continue with Google” and agree to the Terms & Privacy. There is no external-wallet connection and no PIN at login.',
-        'After signing in, a new test wallet is created automatically on your device and linked to your Google account; signing in with the same account on the same device opens the same wallet.',
-        'The key is encrypted on your device, never leaves it, and is never sent to any server. You can export the private key and recovery phrase from Settings after a warning and biometric/device lock.',
+      { h: '1) Create or recover your wallet (no Google sign-in)', lines: [
+        'There is no Google sign-in and no account with us. From the start screen: create a new wallet, or recover yours with its recovery phrase (or private key), and agree to the Terms & Privacy.',
+        'On creation the recovery phrase (12 words) is shown with a warning and a copy button; write it on paper somewhere safe, then confirm the backup by tapping 3 shuffled words in the correct order of their positions — creation cannot finish until the order is correct.',
+        'The same phrase always restores the same address on any device, and a wrong phrase is rejected. Your wallet is encrypted on your device and opening the app opens the saved wallet; the key never leaves the device and is never sent to any server.',
+        'Optionally, you can keep an encrypted backup on Google Drive with a password you choose and restore from it later. That is not a sign-in: Google does not open your wallet and never sees your phrase; the backup is encrypted on your device before upload.',
       ] },
-      { h: '2) Your account & wallet', lines: [
-        'Your Google account is your identity, and your automatic wallet is linked to it on this device. A different Google account means a different wallet.',
+      { h: '2) Your wallet, locking and deleting it', lines: [
+        'Your wallet is your identity on the platform: your transaction history, points and positions are tied to its address, and each wallet only sees its own history.',
         'Every transaction shows an in-app confirmation form with amounts, the platform fee in SOUL, and the Sepolia network fee as separate lines; you confirm or reject before it executes.',
-        'Signing out returns you to the Google screen. Keep the private key and recovery phrase from Settings somewhere safe if you want to restore your wallet on another device.',
+        'Lock/exit (from the ☰ menu or Settings) closes the wallet with a warning, but it stays saved encrypted on the device and reopens from the start screen. Permanent deletion is in Settings with a warning; afterwards recovery is only via the recovery phrase, private key, or the encrypted Drive backup.',
       ] },
       { h: '3) Get test tokens (faucet)', lines: [
         'Wallet → Faucet: claim 0.01 SOUL free every 24 hours for testing.',
@@ -166,16 +176,23 @@ const en: InfoSectionContent[] = [
         'To join a presale, contribute ETH within the min/max before it ends. If it succeeds, claim your tokens after finalize/listing; if it fails, refund your ETH.',
         'Always check presale details before contributing — new tokens are high-risk even on testnet.',
       ] },
-      { h: '8) Points, daily check-in & codes', lines: [
+      { h: '8) Futures (local test section)', lines: [
+        'The Futures section in the bottom bar and the ☰ menu: 20 markets including gold XAU, Bitcoin BTC and Ethereum ETH, with test USDT margin, leverage up to 20x, stop loss, take profit, liquidation price and PnL.',
+        'The futures faucet gives 1000 test USDT every 24 hours per wallet, with a countdown to the next claim.',
+        'Futures volume points: every 50,000 USDT of cumulative futures trading volume (open position value + close position value) grants 10 points once per threshold crossed, never twice, with progress to the next points shown in the Futures screen and the Points screen.',
+        'Wallet isolation: futures positions, history, points, faucet and volume are separate per wallet, and the transactions of every wallet, history and points are separate from any other wallet; switching wallets shows nothing from another wallet.',
+        'Explicit limit: no futures contract is deployed on-chain yet, so this section is labeled local test state on your device only — positions, balance and faucet are not sent on-chain, prices are simulated local reference prices (not live market prices), and there are no real funds. Opening and closing a position go through a confirmation form showing the fee (0.05% of position value), margin, leverage and liquidation price before you confirm or reject.',
+      ] },
+      { h: '9) Points, daily check-in & codes', lines: [
         'Every 10,000 tUSDC of trading volume = 10 points, following @LuminaSoulsNFT on X (after approval) = 50 points, and staking earns daily points.',
         'Daily check-in is a Sepolia transaction you pay gas for: days 1–6 = 10 pts, days 7 & 15 = 50 pts, day 30 = 100 pts. Missing a day restarts the streak.',
         'Redeem a points code in Daily Check-in → “I have a code”. Repeated invalid attempts are recorded and may lead to a warning/ban.',
         'Points set your leaderboard rank and NFT mint rewards: top 100 OG, 101–250 WL, 251–500 FCFS priority, plus 200 drawn randomly from eligible below 500.',
       ] },
-      { h: '9) Safety warnings', lines: [
+      { h: '10) Safety warnings', lines: [
         'Your recovery phrase IS your wallet. Never share, photograph, or paste it into any website or chat — official support will never ask for it.',
         'This is a testnet: never send real funds to this wallet or these contracts, and trust no link outside the official ones in “Project Links & Accounts”.',
-        'Keep a safe copy of the private key and recovery phrase from Settings, and sign out when done on a shared device.',
+        'Keep a safe written copy of the recovery phrase, and lock the wallet when done on a shared device. Nobody can recover your wallet if you lose the phrase.',
       ] },
     ],
   },
@@ -221,9 +238,10 @@ const en: InfoSectionContent[] = [
         'Mainnet stays locked until an independent third-party audit is complete — it will not open with real funds before that.',
       ] },
       { h: 'Wallet & account protection', lines: [
-        'Your automatic wallet key is encrypted on your device and never reaches us or any server; signing happens locally after you confirm in the transaction form, and private-key export sits behind biometric/device lock.',
-        'Google sign-in is identity-only and never holds keys; your wallet is created and stored encrypted on your device.',
-        'The Admin page is owner-only (admin email or project wallet) — other accounts never see it, and its on-chain actions are signed by the owner wallet.',
+        'Your wallet key is encrypted on your device and never reaches us or any server; signing happens locally after you confirm in the transaction form, and showing the recovery phrase or private key sits behind a warning and biometric/device lock.',
+        'There is no Google sign-in: your wallet is created or recovered from its recovery phrase on your device and stored encrypted there. The optional Google Drive backup is encrypted on your device with a password you choose before upload, so Google cannot read it or open your wallet.',
+        'The Admin page is for the owner wallet only — other wallets never see it, and its on-chain actions are signed by the owner wallet.',
+        'The current project wallet lives in OKX behind Google sign-in with no recovery phrase, so the app never asks for its secret. Later, the owner can recover a new owner wallet inside the app by recovery phrase or private key (start screen or Settings) and designate it as the owner/admin wallet on the device in Settings; connecting an external wallet such as OKX is not available yet. On-chain contract actions stay onlyOwner until ownership is transferred to the new wallet.',
       ] },
       { h: 'Limits to know', lines: [
         'Test wallet: never send real funds to it. Your recovery phrase is your responsibility — losing it means losing the wallet.',
@@ -242,7 +260,7 @@ const en: InfoSectionContent[] = [
         'Code not working? It may be expired, fully redeemed, or already used by you. Repeated invalid attempts are recorded.',
         'Missed a check-in day? The streak restarts from zero — check in daily (days start at UTC midnight).',
         'Banned but believe it is wrong? Submit an appeal from the ban screen with evidence; seized assets stay in escrow and are returned in full if the ban was wrong.',
-        'Lost wallet access? Sign in with the same Google account on the same device, or restore with the private key/recovery phrase you exported from Settings — we do not hold your keys.',
+        'Lost wallet access? Recover with the recovery phrase (the same phrase gives the same address), the private key, or the optional encrypted Drive backup — we do not hold your keys and cannot recover them for you.',
         'Are transactions real? Yes — real Sepolia testnet transactions on-chain, with test assets that have no monetary value.',
       ] },
     ],
