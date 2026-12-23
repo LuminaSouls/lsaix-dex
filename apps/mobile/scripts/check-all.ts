@@ -23,6 +23,8 @@ import { isAdminEmail, emailSha256 } from '../src/config/admin';
 import { generateMnemonic, mnemonicToAccount, english } from 'viem/accounts';
 import { sha256 } from '@noble/hashes/sha256';
 import { dict, LANGS } from '../src/i18n';
+import { openUnifiedWallet, openSyncedWallet } from '../src/auth/walletVault';
+import { deleteGoogleWallet, readGoogleWallet } from '../src/wallet/storage';
 
 let pass = 0; let fail = 0;
 const results: string[] = [];
@@ -358,6 +360,70 @@ check('wallet-creation messages translated in all 12 languages', () => {
   }
 });
 
-console.log(results.join('\n'));
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail > 0) process.exit(1);
+async function checkAsync(name: string, fn: () => Promise<void>) {
+  try { await fn(); pass++; results.push(`PASS ${name}`); }
+  catch (e) { fail++; results.push(`FAIL ${name}: ${e instanceof Error ? e.message : String(e)}`); }
+}
+
+/* Fresh install / brand-new account: no local state, empty Drive.
+   First sign-in creates+uploads the canonical wallet; wiping every
+   local key (fresh install) and signing in again must reopen the
+   SAME address from Drive, and a restored session opens it from the
+   synced marker. A Drive failure for a new account must create and
+   leave behind nothing. */
+async function freshInstallChecks() {
+  const secure = (globalThis as { __secureStore?: Map<string, string> }).__secureStore;
+  const files = new Map<string, string>();
+  let seq = 0; let failDrive = false;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (failDrive) return new Response('denied', { status: 403 });
+    const u = String(url);
+    if (u.includes('/drive/v3/files?spaces=')) {
+      return Response.json({ files: [...files.keys()].map((id) => ({ id })) });
+    }
+    const dl = u.match(/\/drive\/v3\/files\/([^?]+)\?alt=media/);
+    if (dl) return new Response(files.get(decodeURIComponent(dl[1] as string)) ?? '', { status: files.has(decodeURIComponent(dl[1] as string)) ? 200 : 404 });
+    if (u.includes('/upload/drive/v3/files')) {
+      const body = String(init?.body ?? '');
+      const payload = body.split('\r\n').find((l) => l.startsWith('{"app":"luminasouls-dex"')) ?? '';
+      const patch = u.match(/\/upload\/drive\/v3\/files\/([^?]+)/);
+      const id = patch ? decodeURIComponent(patch[1] as string) : `file-${++seq}`;
+      files.set(id, payload);
+      return Response.json({ id });
+    }
+    return new Response('unexpected', { status: 500 });
+  }) as typeof fetch;
+  try {
+    await checkAsync('fresh install: new account creates canonical wallet, reinstall reopens same address', async () => {
+      secure?.clear(); files.clear();
+      const sub = 'fresh-user-1';
+      const first = await openUnifiedWallet(sub, 'token');
+      assert(files.size === 1, 'exactly one vault file created');
+      secure?.clear(); // fresh install: every local key gone
+      const again = await openUnifiedWallet(sub, 'token');
+      assert(again.account.address === first.account.address, 'same address after reinstall');
+      const restored = await openSyncedWallet(sub);
+      assert(restored.account.address === first.account.address, 'restored session opens synced wallet');
+    });
+    await checkAsync('fresh install: Drive failure creates/leaves no divergent local wallet', async () => {
+      secure?.clear(); files.clear(); failDrive = true;
+      let threw = false;
+      try { await openUnifiedWallet('fresh-user-2', 'token'); } catch { threw = true; }
+      assert(threw, 'sync failure must throw');
+      assert((await readGoogleWallet('fresh-user-2')) === null, 'no local wallet left behind');
+      let signin = false;
+      try { await openSyncedWallet('fresh-user-2'); } catch (e) {
+        signin = e instanceof Error && e.message === 'WALLET_SYNC_SIGNIN_REQUIRED';
+      }
+      assert(signin, 'unsynced restored session requires sign-in');
+      await deleteGoogleWallet('fresh-user-2');
+    });
+  } finally { globalThis.fetch = realFetch; failDrive = false; }
+}
+
+void freshInstallChecks().then(() => {
+  console.log(results.join('\n'));
+  console.log(`\n${pass} passed, ${fail} failed`);
+  if (fail > 0) process.exit(1);
+});

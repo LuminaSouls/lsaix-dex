@@ -7,7 +7,7 @@ import type { ChainId } from '../config/chains';
 import { assertTradingChain } from '../config/chains';
 import { isDeployed, isOwnerAddress, OWNER_ADDRESS } from '../config/contracts';
 import { BUILTIN_TOKENS, registerCustomTokens, type Token, type TokenSymbol } from '../config/tokens';
-import { loadMeta, unlockWallet, deleteWallet, provisionGoogleWallet, deleteGoogleWallet, type WalletMeta, type SecretKind } from '../wallet/storage';
+import { loadMeta, unlockWallet, deleteWallet, deleteGoogleWallet, type WalletMeta, type SecretKind } from '../wallet/storage';
 import { isAdminEmail } from '../config/admin';
 import {
   loadDemo, saveDemo, resetDemo, demoSwap, demoAddLiquidity, demoRemoveLiquidity, demoFaucet, demoSend,
@@ -35,7 +35,7 @@ import {
   useGoogleAuth, loadWalletLinks, saveWalletLinks, linkMessage, unlinkMessage,
   getAccessToken, DRIVE_SCOPE, type GoogleProfile, type WalletLink,
 } from '../auth/google';
-import { openUnifiedWallet } from '../auth/walletVault';
+import { openUnifiedWallet, openSyncedWallet } from '../auth/walletVault';
 import {
   uploadCloudBackup, restoreCloudBackup, deleteCloudBackup, findCloudBackup,
 } from '../auth/driveBackup';
@@ -229,32 +229,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const secretRef = useRef<string | null>(null);
   const walletSubRef = useRef<string | null>(null);
+  // Which account's synced wallet is currently open, the fresh-auth
+  // nonce already handled, and a generation guard so a stale async
+  // sync can never reopen a wallet after sign-out/account switch.
+  const openWalletRef = useRef<{ sub: string; address: Address } | null>(null);
+  const handledFreshRef = useRef(0);
+  const walletGenRef = useRef(0);
+  const googleSignOutRef = useRef(google.signOut); googleSignOutRef.current = google.signOut;
   useEffect(() => { void loadWalletLinks().then(setWalletLinks); }, []);
-  // Google-only sign-in: as soon as a Google profile exists (fresh sign-in
-  // or restored session), create/open that account's wallet automatically.
-  // No الرمز السري gate — this is what replaced the stuck الرمز السري screen.
+  // Google-only sign-in. Fresh authorization (freshAuthNonce bump)
+  // ALWAYS re-syncs the Drive vault, even for the same account — a
+  // same-sub check must never swallow it. A restored session opens
+  // only the previously synced local wallet (marker-checked); if there
+  // is none, nothing is opened/created and the profile is signed out
+  // so the sign-in button returns for a real sync. No PIN gate, and
+  // NO unsynced local fallback on Drive failure.
   useEffect(() => {
     const prof = google.profile;
-    if (!prof) { walletSubRef.current = null; return; }
-    if (walletSubRef.current === prof.sub && account) return;
+    if (!prof) { walletSubRef.current = null; openWalletRef.current = null; return; }
+    const fresh = google.freshAuthNonce > 0
+      && handledFreshRef.current !== google.freshAuthNonce;
+    if (!fresh && openWalletRef.current?.sub === prof.sub) return;
+    if (fresh) handledFreshRef.current = google.freshAuthNonce;
     let cancelled = false;
+    const gen = ++walletGenRef.current;
     walletSubRef.current = prof.sub;
     (async () => {
       try {
-        // Unified wallet: same Google account = same wallet as the
-        // website (Drive appData vault). Local-only fallback only when
-        // no Drive token (restored session) or Drive is unreachable.
-        const driveToken = getAccessToken(DRIVE_SCOPE);
-        const w = driveToken
-          ? await openUnifiedWallet(prof.sub, driveToken).catch(() => provisionGoogleWallet(prof.sub))
-          : await provisionGoogleWallet(prof.sub);
-        if (cancelled) return;
+        let w;
+        if (fresh) {
+          const driveToken = getAccessToken(DRIVE_SCOPE);
+          if (!driveToken) throw new Error('WALLET_SYNC_FAILED:GOOGLE_DRIVE_SCOPE_DENIED');
+          w = await openUnifiedWallet(prof.sub, driveToken);
+        } else {
+          w = await openSyncedWallet(prof.sub);
+        }
+        if (cancelled || gen !== walletGenRef.current) return;
         secretRef.current = w.secret;
+        openWalletRef.current = { sub: prof.sub, address: w.account.address };
         // Enter immediately: account set = app opens. Everything else
         // (link record, balances, moderation) runs in the background
         // after the first frame, never blocking sign-in.
         setMeta(w.meta); setAccount(w.account); setSecretKind(w.meta.kind);
-        setGuest(false);
+        setGuest(false); setError(null);
         deferAfterPaint(() => {
           void (async () => {
             try {
@@ -273,15 +290,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           })();
         });
       } catch (e) {
-        walletSubRef.current = null;
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (cancelled || gen !== walletGenRef.current) return;
+        // Clear, retryable error — never a silent divergent fallback.
+        setError(e instanceof Error ? e.message : String(e));
+        if (openWalletRef.current?.sub !== prof.sub) {
+          // No synced wallet open for this account: clear everything
+          // and sign the profile out so onboarding shows the sign-in
+          // button again instead of an endless "preparing" spinner.
+          // (An already-open synced wallet for the same account is
+          // kept: a failed re-sync must not kick the user out of it.)
+          secretRef.current = null; openWalletRef.current = null;
+          walletSubRef.current = null;
+          setMeta(null); setAccount(null); setSecretKind(null);
+          void googleSignOutRef.current().catch(() => undefined);
+        }
       }
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [google.profile?.sub]);
+  }, [google.profile?.sub, google.freshAuthNonce]);
   const demoMode = !isDeployed;
-  const address = account?.address ?? meta?.address ?? (guest ? ('0x000000000000000000000000000000000000dEaD' as Address) : null);
+  const address = account?.address ?? (guest ? ('0x000000000000000000000000000000000000dEaD' as Address) : null);
   // Editable profile (display name + owned-badge/uploaded avatar), local per account.
   const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
   const profileKey = profileAccountKey(google.profile?.sub, guest ? null : address);
@@ -509,38 +538,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     enterGuest: () => setGuest(true),
     unlock: async () => {
-      // Legacy الرمز السري unlock is gone; Google sign-in opens the wallet.
-      if (google.profile) {
-        const w = await provisionGoogleWallet(google.profile.sub);
-        secretRef.current = w.secret; setMeta(w.meta);
-        setAccount(w.account); setSecretKind('mnemonic'); setGuest(false);
-      }
+      // Legacy PIN unlock is gone; only a previously synced wallet may
+      // reopen without a fresh Google sign-in + Drive sync.
+      if (!google.profile) throw new Error('WALLET_SYNC_SIGNIN_REQUIRED');
+      const w = await openSyncedWallet(google.profile.sub);
+      secretRef.current = w.secret; setMeta(w.meta);
+      openWalletRef.current = { sub: google.profile.sub, address: w.account.address };
+      setAccount(w.account); setSecretKind(w.meta.kind); setGuest(false);
     },
     lock: () => {
-      secretRef.current = null; walletSubRef.current = null;
-      setAccount(null); setSecretKind(null); setGuest(false);
+      walletGenRef.current += 1;
+      secretRef.current = null; walletSubRef.current = null; openWalletRef.current = null;
+      setAccount(null); setSecretKind(null); setGuest(false); setError(null);
       void google.signOut();
     },
     signOut: async () => {
-      secretRef.current = null; walletSubRef.current = null;
-      setAccount(null); setSecretKind(null); setGuest(false);
+      walletGenRef.current += 1;
+      secretRef.current = null; walletSubRef.current = null; openWalletRef.current = null;
+      setAccount(null); setSecretKind(null); setGuest(false); setError(null);
       await google.signOut();
     },
-    adoptWallet: (m, acc, kind) => { setMeta(m); setAccount(acc); setSecretKind(kind); setGuest(false); },
+    adoptWallet: (m, acc, kind) => {
+      openWalletRef.current = null;
+      setMeta(m); setAccount(acc); setSecretKind(kind); setGuest(false);
+    },
     removeWallet: async () => {
+      walletGenRef.current += 1;
       if (google.profile) await deleteGoogleWallet(google.profile.sub);
       await deleteWallet();
-      secretRef.current = null; walletSubRef.current = null;
-      setMeta(null); setAccount(null); setSecretKind(null); setGuest(false);
+      secretRef.current = null; walletSubRef.current = null; openWalletRef.current = null;
+      setMeta(null); setAccount(null); setSecretKind(null); setGuest(false); setError(null);
       await google.signOut();
     },
     revealSecret: async () => {
       if (secretRef.current) return secretRef.current;
       if (google.profile) {
-        const w = await provisionGoogleWallet(google.profile.sub);
+        const w = await openSyncedWallet(google.profile.sub);
         secretRef.current = w.secret; return w.secret;
       }
-      throw new Error('NO_WALLET');
+      throw new Error('WALLET_SYNC_SIGNIN_REQUIRED');
     },
     revealPrivateKey: async () => {
       // Derived in memory only, on explicit user request from Settings
@@ -548,7 +584,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // or transmitted — see docs/SECURITY-AUDIT.md.
       let secret = secretRef.current;
       if (!secret && google.profile) {
-        const w = await provisionGoogleWallet(google.profile.sub);
+        const w = await openSyncedWallet(google.profile.sub);
         secret = w.secret; secretRef.current = w.secret;
       }
       if (!secret) throw new Error('NO_WALLET');

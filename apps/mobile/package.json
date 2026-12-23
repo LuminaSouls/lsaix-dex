@@ -43,7 +43,7 @@
     "start": "expo start",
     "typecheck": "tsc --noEmit",
     "web": "expo start --web",
-    "check:all": "../web/node_modules/.bin/esbuild scripts/check-all.ts --bundle --platform=node --format=cjs --alias:@react-native-async-storage/async-storage=./scripts/async-storage-stub.ts --outfile=/tmp/check-all.cjs && node /tmp/check-all.cjs"
+    "check:all": "../web/node_modules/.bin/esbuild scripts/check-all.ts --bundle --platform=node --format=cjs --alias:@react-native-async-storage/async-storage=./scripts/async-storage-stub.ts --alias:expo-secure-store=./scripts/secure-store-stub.ts --alias:expo-crypto=./scripts/expo-crypto-stub.ts --outfile=/tmp/check-all.cjs && node /tmp/check-all.cjs"
   },
   "version": "1.0.0"
 }

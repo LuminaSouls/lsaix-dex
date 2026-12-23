@@ -6,9 +6,10 @@ import QRCode from 'react-native-qrcode-svg';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, NavIcon, Row, Screen, SepoliaFaucetButtons, Sub, TestnetBadge, Title, TokenBadge, localizeError, s } from '../components/ui';
+import { Card, ErrorText, Field, GoldButton, MainnetBanner, NavIcon, Row, Screen, SepoliaFaucetButtons, Sub, Title, TokenBadge, TokenIcon, s } from '../components/ui';
 import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, tokenDisplayName, type TokenSymbol } from '../config/tokens';
-import { fmt, parseAmount, shortAddr } from '../utils/format';
+import { fmt, fmtUsdCompact, parseAmount, shortAddr } from '../utils/format';
+import { fetchRewards } from '../chain/rewards';
 import { FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH } from '../chain/demo';
 import { estimateFaucetFeeWei, faucetStatus, fetchFaucetTokens, publicClient } from '../chain/client';
 import { OwnedNfts } from '../components/Badges';
@@ -34,6 +35,19 @@ export default function Wallet() {
     return () => clearTimeout(id);
   }, [route.params?.section, route.params?.nonce]);
   const ar = app.lang === 'ar';
+  const rtl = app.rtl;
+  // Web wallet head stats: total value / my points / network. Points are
+  // read on-chain like the Rewards screen; a failed read shows '—', never
+  // the stale local-simulation number.
+  const [chainPoints, setChainPoints] = useState<bigint | null>(null);
+  useEffect(() => {
+    if (app.demoMode || !app.address || app.guest) { setChainPoints(null); return undefined; }
+    let live = true;
+    fetchRewards(app.address)
+      .then((r) => { if (live) setChainPoints(r.points); })
+      .catch(() => { if (live) setChainPoints(null); });
+    return () => { live = false; };
+  }, [app.demoMode, app.address, app.guest, app.activity.length]);
   const [walletPanel, setWalletPanel] = useState<'send' | 'receive' | null>(null);
   const [sendSym, setSendSym] = useState<TokenSymbol>('SOUL');
   const [to, setTo] = useState(''); const [amount, setAmount] = useState('');
@@ -127,12 +141,93 @@ export default function Wallet() {
       after: () => setFaucetReadyAt(Date.now() + faucetCooldownSec * 1000),
     });
   };
+  // Portfolio rows exactly like web: asset / balance / price / value / send,
+  // sorted by value. Demo prices come from the simulation (web formula);
+  // on-chain prices are derived from pool reserves against tUSDC (multi-hop),
+  // unknown prices stay '—' instead of a fabricated number.
+  const onchainPrices = ((): Map<string, number> => {
+    const prices = new Map<string, number>([['tUSDC', 1]]);
+    const norm = (v: bigint, sym: TokenSymbol) => Number(v) / 10 ** tokenBySymbol(sym).decimals;
+    for (let hop = 0; hop < 4; hop++) {
+      if (prices.has('ETH') && !prices.has('WETH')) prices.set('WETH', prices.get('ETH')!);
+      if (prices.has('WETH') && !prices.has('ETH')) prices.set('ETH', prices.get('WETH')!);
+      for (const p of app.poolsOnChain) {
+        const ra = norm(p.reserveA, p.a); const rb = norm(p.reserveB, p.b);
+        if (ra <= 0 || rb <= 0) continue;
+        if (prices.has(p.a) && !prices.has(p.b)) prices.set(p.b, prices.get(p.a)! * ra / rb);
+        else if (prices.has(p.b) && !prices.has(p.a)) prices.set(p.a, prices.get(p.b)! * rb / ra);
+      }
+    }
+    return prices;
+  })();
+  const portfolioRows = app.tokens.map((tok) => {
+    const b = app.balances[tok.symbol] ?? 0n;
+    let price = 0; let val = 0;
+    if (app.demoMode && app.demo) {
+      val = Number(demoValueTusdc(app.demo, tok.symbol, b)) / 1e6;
+      price = b > 0n
+        ? val / (Number(b) / 10 ** tok.decimals)
+        : Number(demoValueTusdc(app.demo, tok.symbol, 10n ** BigInt(tok.decimals))) / 1e6;
+    } else {
+      price = onchainPrices.get(tok.symbol) ?? 0;
+      val = price * Number(b) / 10 ** tok.decimals;
+    }
+    return { tok, b, val, price };
+  }).sort((x, y) => y.val - x.val);
+  const totalValue = portfolioRows.reduce((acc, r) => acc + r.val, 0);
+  const pointsText = app.demoMode
+    ? String(app.demo?.rewards.points ?? 0)
+    : chainPoints !== null ? chainPoints.toString() : '—';
   return (
     <Screen>
       <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
-        <Title>{t.wallet}</Title>
-        <TestnetBadge compact /><DemoBanner /><MainnetBanner /><ErrorText text={err ?? app.error} />
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        {/* Web page-head: title + inline badges, then the wallet note. */}
+        <View style={{ gap: 6 }}>
+          <View style={{ flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <Title>{t.wallet}</Title>
+            <View style={{ borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10, backgroundColor: colors.gold }}>
+              <Text style={{ color: colors.goldText, fontSize: 12, fontWeight: '800' }}>✦ Sepolia Testnet</Text>
+            </View>
+            <View style={{
+              borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10, borderWidth: 1,
+              borderColor: app.demoMode ? 'rgba(255,210,122,0.45)' : 'rgba(123,227,168,0.45)',
+              backgroundColor: app.demoMode ? 'rgba(255,210,122,0.08)' : 'rgba(123,227,168,0.08)',
+            }}>
+              <Text style={{ color: app.demoMode ? colors.warn : colors.success, fontSize: 12, fontWeight: '800' }}>
+                {app.demoMode ? t.demo : ar ? 'متصل بالعقود' : 'Contracts connected'}
+              </Text>
+            </View>
+          </View>
+          <Sub>{t.wcStub}</Sub>
+        </View>
+        <MainnetBanner /><ErrorText text={err ?? app.error} />
+        {/* Web stats: total value / my points / network. */}
+        <View style={{ flexDirection: rtl ? 'row-reverse' : 'row', gap: 8 }}>
+          {([
+            { k: ar ? 'القيمة الإجمالية (tUSDC)' : 'Total value (tUSDC)',
+              v: app.loading && totalValue === 0 ? '…' : fmtUsdCompact(totalValue) },
+            { k: t.myPoints, v: pointsText },
+            { k: t.network, v: app.chainId === 1 ? 'Mainnet 🔒' : 'Sepolia' },
+          ]).map((stat) => (
+            <View key={stat.k} style={{
+              flex: 1, minWidth: 0, alignItems: 'center', gap: 2,
+              backgroundColor: colors.card, borderColor: 'rgba(155,107,255,0.38)', borderWidth: 1,
+              borderRadius: 18, paddingVertical: 14, paddingHorizontal: 6,
+            }}>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+                style={{ color: colors.gold, fontSize: 20, fontWeight: '800', textAlign: 'center', writingDirection: 'ltr' }}>
+                {stat.v}
+              </Text>
+              <Text numberOfLines={2}
+                style={{ color: colors.muted, fontSize: 13, lineHeight: 17, textAlign: 'center' }}>
+                {stat.k}
+              </Text>
+            </View>
+          ))}
+        </View>
+        {/* Web quick actions; RTL flows send→receive→swap→stake from the right. */}
+        <View onLayout={(e) => { offsets.current.actions = e.nativeEvent.layout.y; }}
+          style={{ flexDirection: rtl ? 'row-reverse' : 'row', gap: 8 }}>
           {([
             { key: 'send', icon: 'send', label: t.send, active: walletPanel === 'send',
               onPress: () => setWalletPanel((v) => v === 'send' ? null : 'send') },
@@ -161,24 +256,52 @@ export default function Wallet() {
           ))}
         </View>
         {walletPanel === 'receive' && (
+          <View onLayout={(e) => { offsets.current.receive = e.nativeEvent.layout.y; }}>
           <Card>
-            <Title>{t.receive}</Title>
-            <Row><Text style={s.label}>{t.address}</Text><Text style={s.value}>{app.guest ? t.guest : shortAddr(app.address)}</Text></Row>
-            {app.address && !app.guest && (
-              <View style={{ alignItems: 'center', gap: 8 }}>
-                <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 16 }}>
-                  <QRCode value={app.address} size={180} color="#160a2e" backgroundColor="#ffffff" />
+            <View style={{ flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 8 }}>
+              <NavIcon name="receive" size={20} color={colors.gold} />
+              <Title>{t.receive}</Title>
+            </View>
+            {app.address && !app.guest ? (
+              <>
+                {/* Web QR: 184 white, radius 12, quiet zone inside the square. */}
+                <View style={{
+                  width: 184, height: 184, alignSelf: 'center', backgroundColor: '#ffffff',
+                  borderRadius: 12, overflow: 'hidden',
+                }}>
+                  <QRCode value={app.address} size={184} quietZone={25} color="#111111" backgroundColor="#ffffff" />
                 </View>
-                <Text selectable style={{ color: colors.muted, fontSize: 12 }}>{app.address}</Text>
-              </View>
+                <Text selectable numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+                  style={{ color: colors.text, fontSize: 13, textAlign: 'center', writingDirection: 'ltr' }}>
+                  {app.address}
+                </Text>
+                <GoldButton fill label={t.copyAddress}
+                  onPress={() => void Clipboard.setStringAsync(app.address!).then(() => Alert.alert(t.copied))} />
+                <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17, textAlign: rtl ? 'right' : 'left' }}>
+                  {ar
+                    ? 'شارك هذا العنوان لاستلام عملات Sepolia التجريبية فقط. لا ترسل أموالًا حقيقية على الشبكة الرئيسية إلى هذا العنوان.'
+                    : 'Share this address to receive Sepolia test tokens only. Do not send real mainnet funds to it from here.'}
+                </Text>
+              </>
+            ) : (
+              <>
+                <Sub>{ar
+                  ? 'سجّل الدخول باستخدام جوجل لفتح محفظتك التلقائية وعرض عنوانك ورمز الاستجابة السريعة.'
+                  : 'Sign in with Google so your automatic wallet opens and your address + QR appear.'}</Sub>
+                <GoldButton fill label={t.googleSignIn}
+                  onPress={() => (navigation.navigate as (n: string, p?: object) => void)('More', { screen: 'Settings' })} />
+              </>
             )}
-            {app.address && !app.guest && <GhostButton label={t.copy} onPress={() => void Clipboard.setStringAsync(app.address!).then(() => Alert.alert(t.copied))} />}
-            <GhostButton label={t.refresh} onPress={() => void app.refresh()} />
           </Card>
+          </View>
         )}
         {walletPanel === 'send' && (
+          <View onLayout={(e) => { offsets.current.send = e.nativeEvent.layout.y; }}>
           <Card>
-            <Title>{t.send}</Title>
+            <View style={{ flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 8 }}>
+              <NavIcon name="send" size={20} color={colors.gold} />
+              <Title>{t.send}</Title>
+            </View>
             <Text style={s.label}>{t.selectToken}</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
@@ -215,35 +338,85 @@ export default function Wallet() {
                 action: () => app.doSend(sendSym, to.trim() as Address, parseAmount(amount, tokenBySymbol(sendSym).decimals)) });
             }} />
           </Card>
+          </View>
         )}
-        <Card>
-          <Title>{t.balance}{app.demoMode ? ` (${t.simulated})` : ''}</Title>
-          {app.tokens.map((tok) => (
-            <Row key={tok.symbol}>
-              <View style={{ gap: 2 }}>
-                <TokenBadge symbol={tok.symbol} />
-                <Text style={s.label}>{tokenDisplayName(tok, app.lang)}</Text>
-              </View>
-              <Text style={s.value}>{fmt(app.balances[tok.symbol] ?? 0n, tok.decimals, 6)} {tok.symbol}</Text>
-            </Row>
-          ))}
-        </Card>
-        <Card>
-          <OwnedNfts />
-          <GoldButton label={t.badgeGoGallery} onPress={() => {
-            (navigation.navigate as (n: string, p?: object) => void)(
-              'Rewards', { section: 'badges', nonce: Date.now() });
-          }} />
-        </Card>
+        {/* Web portfolio table: asset / balance / price / value / send. */}
         <View onLayout={(e) => { offsets.current.portfolio = e.nativeEvent.layout.y; }}>
         <Card>
           <Title>{t.portfolio}</Title>
-          <Row><Text style={s.label}>{t.holdingsValue}</Text>
-            <Text style={{ color: colors.gold, fontWeight: '900', fontSize: 18 }}>
-              {app.demoMode && app.demo
-                ? fmt(app.tokens.reduce((acc, tok) => acc + demoValueTusdc(app.demo!, tok.symbol, app.balances[tok.symbol] ?? 0n), 0n), 6, 2)
-                : '—'} tUSDC{app.demoMode ? ` (${t.simulated})` : ''}
-            </Text></Row>
+          <View>
+            <View style={{
+              flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 6,
+              paddingVertical: 8, borderBottomColor: colors.border, borderBottomWidth: 1,
+            }}>
+              {([
+                { label: ar ? 'الأصل' : 'Asset', flex: 1.3 },
+                { label: t.balance, flex: 1.05 },
+                { label: t.price, flex: 0.85 },
+                { label: ar ? 'القيمة' : 'Value', flex: 0.85 },
+                { label: '', flex: 0.85 },
+              ]).map((col, i) => (
+                <Text key={i} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+                  style={{
+                    flex: col.flex, minWidth: 0, color: colors.muted, fontSize: 12, fontWeight: '700',
+                    textAlign: rtl ? 'right' : 'left',
+                  }}>
+                  {col.label}
+                </Text>
+              ))}
+            </View>
+            {portfolioRows.map(({ tok, b, val, price }, idx) => (
+              <View key={tok.symbol} style={{
+                flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 6,
+                paddingVertical: 8,
+                borderBottomColor: colors.border,
+                borderBottomWidth: idx === portfolioRows.length - 1 ? 0 : 1,
+              }}>
+                <View style={{
+                  flex: 1.3, minWidth: 0, alignItems: 'center', gap: 6,
+                  flexDirection: rtl ? 'row-reverse' : 'row',
+                }}>
+                  <TokenIcon symbol={tok.symbol} size={26} />
+                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+                    style={{ flexShrink: 1, color: colors.text, fontSize: 14, fontWeight: '800' }}>
+                    {tok.symbol}
+                  </Text>
+                </View>
+                {([fmt(b, tok.decimals, 6), fmtUsdCompact(price), fmtUsdCompact(val)]).map((cell, i) => (
+                  <Text key={i} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65}
+                    style={{
+                      flex: i === 0 ? 1.05 : 0.85, minWidth: 0, color: colors.text, fontSize: 13,
+                      writingDirection: 'ltr', textAlign: rtl ? 'right' : 'left',
+                    }}>
+                    {cell}
+                  </Text>
+                ))}
+                <View style={{ flex: 0.85, minWidth: 0 }}>
+                  <Pressable disabled={b === 0n} accessibilityRole="button"
+                    accessibilityLabel={`${t.send} ${tok.symbol}`}
+                    accessibilityState={{ disabled: b === 0n }}
+                    onPress={() => {
+                      setSendSym(tok.symbol); setWalletPanel('send');
+                      setTimeout(() => {
+                        const y = offsets.current.send ?? offsets.current.actions;
+                        if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+                      }, 80);
+                    }}
+                    style={({ pressed }) => ({
+                      minHeight: 44, width: '100%', alignItems: 'center', justifyContent: 'center',
+                      paddingHorizontal: 6, borderRadius: 10, borderWidth: 1,
+                      borderColor: 'rgba(155,107,255,0.38)', backgroundColor: colors.card2,
+                      opacity: b === 0n ? 0.5 : pressed ? 0.82 : 1,
+                    })}>
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+                      style={{ color: colors.text, fontSize: 13, fontWeight: '700', textAlign: 'center' }}>
+                      {t.send}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
           <Text style={s.label}>{t.lpPositions}</Text>
           {app.demoMode && app.demo
             ? app.demo.pools.filter((x) => BigInt(x.lpMine) > 0n).length === 0
@@ -260,8 +433,6 @@ export default function Wallet() {
               : app.stakingOnChain
                 ? `${fmt(app.stakingOnChain.positions.filter((x) => x.active).reduce((a, x) => a + x.amount, 0n), 18, 6)} SOUL · ${app.stakingOnChain.positions.filter((x) => x.active).length} ${t.position}`
                 : '—'}</Text></Row>
-          <Row><Text style={s.label}>{t.pointsSummary}</Text>
-            <Text style={s.value}>{app.demoMode && app.demo ? `${app.demo.rewards.points} ${t.pts}` : '—'}</Text></Row>
         </Card>
         </View>
         <View onLayout={(e) => { offsets.current.faucet = e.nativeEvent.layout.y; }}>
@@ -284,6 +455,13 @@ export default function Wallet() {
             onPress={() => void confirmFaucet()} />
         </Card>
         </View>
+        <Card>
+          <OwnedNfts />
+          <GoldButton label={t.badgeGoGallery} onPress={() => {
+            (navigation.navigate as (n: string, p?: object) => void)(
+              'Rewards', { section: 'badges', nonce: Date.now() });
+          }} />
+        </Card>
         <View onLayout={(e) => { offsets.current.history = e.nativeEvent.layout.y; }}>
         <Card>
           <Title>{t.activity}</Title>

@@ -38,7 +38,7 @@
  * Only the non-secret profile (sub/name/email/picture) and wallet-link
  * records (address + signature) are stored locally.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
@@ -82,7 +82,8 @@ let accessToken: string | null = null;
 let accessTokenScopes: string[] = [];
 let accessTokenExpiresAt = 0;
 export const getAccessToken = (scope?: string): string | null =>
-  accessToken && Date.now() < accessTokenExpiresAt
+  // 30s safety margin: a token expiring mid-sync must not fail the sync.
+  accessToken && Date.now() < accessTokenExpiresAt - 30_000
   && (!scope || accessTokenScopes.includes(scope)) ? accessToken : null;
 
 const decodeJwtPayload = (jwt: string): Record<string, unknown> => {
@@ -137,7 +138,14 @@ export const unlinkMessage = (profile: GoogleProfile, address: Address): string 
  * One Google authorization round-trip through the system browser.
  * `drive` adds the incremental Drive appData scope (access token).
  */
-async function authorize(drive: boolean): Promise<GoogleProfile> {
+let authorizeFlight: Promise<GoogleProfile> | null = null;
+/** Single-flight: concurrent sign-in/Drive-consent calls share one
+ *  browser round-trip instead of racing profiles/tokens. */
+function authorize(drive: boolean): Promise<GoogleProfile> {
+  authorizeFlight ??= authorizeOnce(drive).finally(() => { authorizeFlight = null; });
+  return authorizeFlight;
+}
+async function authorizeOnce(drive: boolean): Promise<GoogleProfile> {
   if (!googleConfigured()) throw new Error('GOOGLE_SETUP_NEEDED');
   const state = Crypto.randomUUID();
   const nonce = Crypto.randomUUID();
@@ -173,9 +181,17 @@ async function authorize(drive: boolean): Promise<GoogleProfile> {
     picture: String(c.picture ?? ''), expiresAt,
   };
   if (!prof.sub || !prof.email) throw new Error('GOOGLE_NO_SUB');
+  const grantedScopes = (params.scope ?? '').split(' ').filter(Boolean);
+  if (drive && (!params.access_token
+    || (grantedScopes.length > 0 && !grantedScopes.includes(DRIVE_SCOPE)))) {
+    // The unified wallet vault is unusable without Drive access; fail
+    // the sign-in clearly instead of persisting a profile whose wallet
+    // would have to fall back to an unsynced local one.
+    throw new Error('GOOGLE_DRIVE_SCOPE_DENIED');
+  }
   if (params.access_token) {
     accessToken = params.access_token;
-    accessTokenScopes = (params.scope ?? scopes.join(' ')).split(' ').filter(Boolean);
+    accessTokenScopes = grantedScopes.length > 0 ? grantedScopes : scopes;
     accessTokenExpiresAt = Date.now() + (Number(params.expires_in ?? 3600) || 3600) * 1000;
   }
   await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(prof));
@@ -189,27 +205,51 @@ async function authorize(drive: boolean): Promise<GoogleProfile> {
  */
 export function useGoogleAuth() {
   const [profile, setProfile] = useState<GoogleProfile | null>(null);
+  // Incremented on every FRESH authorization (sign-in or Drive consent),
+  // never for a restored profile. AppContext keys its wallet sync on
+  // this, so signing in again with the SAME account re-syncs the vault
+  // instead of being swallowed by a same-sub check.
+  const [freshAuthNonce, setFreshAuthNonce] = useState(0);
+  const authGenRef = useRef(0);
 
   useEffect(() => { void loadGoogleProfile().then(setProfile); }, []);
 
+  const freshAuthorize = useCallback(async (): Promise<GoogleProfile> => {
+    const gen = authGenRef.current;
+    let prof = await authorize(true);
+    // A sign-out that raced this authorization clears the token; if a
+    // new sign-in shared that flight, run one fresh round-trip rather
+    // than returning a profile with no Drive token.
+    if (gen === authGenRef.current && !getAccessToken(DRIVE_SCOPE)) {
+      prof = await authorize(true);
+    }
+    if (gen !== authGenRef.current) {
+      // Signed out while the browser round-trip was in flight: do not
+      // resurrect the session/profile/token.
+      accessToken = null; accessTokenScopes = []; accessTokenExpiresAt = 0;
+      await AsyncStorage.removeItem(PROFILE_KEY);
+      throw new Error('GOOGLE_CANCELLED');
+    }
+    setProfile(prof);
+    setFreshAuthNonce((n) => n + 1);
+    return prof;
+  }, []);
   const signIn = useCallback(async (): Promise<GoogleProfile> => {
     // Drive appData scope rides along: it carries the unified wallet
     // vault so the same Google account opens the same wallet as web.
-    const prof = await authorize(true);
-    setProfile(prof);
-    return prof;
-  }, []);
+    return freshAuthorize();
+  }, [freshAuthorize]);
   /** Incremental consent: only called when enabling cloud backup/restore. */
   const ensureDriveAccess = useCallback(async (): Promise<string> => {
     const existing = getAccessToken(DRIVE_SCOPE);
     if (existing) return existing;
-    const prof = await authorize(true);
-    setProfile(prof);
+    await freshAuthorize();
     const tok = getAccessToken(DRIVE_SCOPE);
     if (!tok) throw new Error('GOOGLE_DRIVE_SCOPE_DENIED');
     return tok;
-  }, []);
+  }, [freshAuthorize]);
   const signOut = useCallback(async () => {
+    authGenRef.current += 1;
     const tok = accessToken;
     accessToken = null; accessTokenScopes = []; accessTokenExpiresAt = 0;
     setProfile(null);
@@ -222,5 +262,5 @@ export function useGoogleAuth() {
       }).catch(() => undefined);
     }
   }, []);
-  return { profile, signIn, signOut, ensureDriveAccess, configured: googleConfigured() };
+  return { profile, freshAuthNonce, signIn, signOut, ensureDriveAccess, configured: googleConfigured() };
 }
