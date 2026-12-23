@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Image, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { FlatList, Image, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { Card, Row, Screen, Sub, Title, s } from '../components/ui';
 import { OFFICIAL_LINKS } from '../config/contracts';
@@ -11,18 +11,96 @@ const soulFallbackImg = require('../../assets/nft-soul.webp');
 const COLLECTION_IDS = [1203, 5000, 15, 1500, 7, 3, 42, 99] as const;
 const collectionUri = (id: number) => `https://luminasouls.xyz/nft/${id}.webp`;
 
-function CollectionImage({ id, hero = false }: { id: number; hero?: boolean }) {
+function CollectionImage({ id }: { id: number }) {
   const [bad, setBad] = useState(false);
   return (
     <Image
       source={bad ? soulFallbackImg : { uri: collectionUri(id) }}
       onError={() => setBad(true)}
       accessibilityLabel={`Lumina Soul #${id}`}
-      resizeMode="cover"
-      style={hero
-        ? { width: '100%', height: 220, borderRadius: 16 }
-        : { width: '100%', aspectRatio: 1, borderRadius: 14 }}
+      resizeMode="contain"
+      style={{ width: '100%', aspectRatio: 1, borderRadius: 14 }}
     />
+  );
+}
+
+const CAROUSEL_MS = 3000;
+
+// Swipeable hero carousel: every soul shown in full (contain, never cropped),
+// auto-advances every few seconds, pauses while the user interacts.
+function CollectionCarousel() {
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [width, setWidth] = useState(0);
+  const listRef = useRef<FlatList<number>>(null);
+  const resumeRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const indexRef = useRef(0);
+  indexRef.current = index;
+
+  const goTo = (i: number) => {
+    const next = ((i % COLLECTION_IDS.length) + COLLECTION_IDS.length) % COLLECTION_IDS.length;
+    listRef.current?.scrollToIndex({ index: next, animated: true });
+    setIndex(next);
+  };
+
+  useEffect(() => {
+    if (paused || width === 0) return;
+    const t = setInterval(() => goTo(indexRef.current + 1), CAROUSEL_MS);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused, width]);
+
+  const pauseBriefly = () => {
+    setPaused(true);
+    if (resumeRef.current) clearTimeout(resumeRef.current);
+    resumeRef.current = setTimeout(() => setPaused(false), 6000);
+  };
+
+  return (
+    <View
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={{ borderRadius: 16, overflow: 'hidden', backgroundColor: '#120826' }}
+    >
+      {width > 0 && (
+        <FlatList
+          ref={listRef}
+          data={[...COLLECTION_IDS]}
+          keyExtractor={(id) => String(id)}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onTouchStart={pauseBriefly}
+          onMomentumScrollEnd={(e) => {
+            if (width > 0) setIndex(Math.round(e.nativeEvent.contentOffset.x / width));
+          }}
+          getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
+          renderItem={({ item: id }) => (
+            <View style={{ width }}>
+              <CollectionImage id={id} />
+              <View style={{
+                position: 'absolute', left: 12, bottom: 12, paddingHorizontal: 12, paddingVertical: 4,
+                borderRadius: 999, backgroundColor: 'rgba(10,4,28,0.72)',
+              }}>
+                <Text style={{ color: colors.gold, fontWeight: '800', writingDirection: 'ltr' }}>#{id}</Text>
+              </View>
+            </View>
+          )}
+        />
+      )}
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8, paddingVertical: 12 }}>
+        {COLLECTION_IDS.map((id, i) => (
+          <Pressable
+            key={id}
+            accessibilityLabel={`Lumina Soul #${id}`}
+            onPress={() => { pauseBriefly(); goTo(i); }}
+            style={{
+              width: i === index ? 22 : 9, height: 9, borderRadius: 999,
+              backgroundColor: i === index ? colors.gold : 'rgba(245,196,81,0.35)',
+            }}
+          />
+        ))}
+      </View>
+    </View>
   );
 }
 
@@ -79,7 +157,7 @@ export default function NftMint() {
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>✦ {L.title}</Title>
-        <CollectionImage id={COLLECTION_IDS[0]} hero />
+        <CollectionCarousel />
         <Card>
           <Row>
             <Text style={[s.value, { flex: 1 }]}>{L.supply}</Text>

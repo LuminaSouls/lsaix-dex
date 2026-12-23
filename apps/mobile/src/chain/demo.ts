@@ -816,7 +816,7 @@ export function seedBadges(): DemoBadges {
         id: 4, name: 'Soul Staker / مُستيِك الروح (demo)', conditionType: 3,
         threshold: (10n * 10n ** 18n).toString(), claimPriceWei: (2n * 10n ** 15n).toString(),
         minted: 9, maxSupply: '500',
-        description: 'Stake at least 10 SOUL (demo example). / اعمل ستيك لـ 10 SOUL على الأقل (مثال تجريبي).',
+        description: 'Stake at least 10 SOUL (demo example). / اعمل تخزين لـ 10 SOUL على الأقل (مثال تجريبي).',
       }),
       mk({
         id: 5, name: 'Volume Voyager / رحّالة الحجم (demo)', conditionType: 2,

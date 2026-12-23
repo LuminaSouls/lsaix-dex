@@ -119,7 +119,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     { key: 'trade', icon: '⇅', label: t.trade, route: 'Trade', action: () => go('trade', 'Trade') },
     { key: 'pools', icon: '◉', label: t.pools, route: 'Pools', action: () => go('pools', 'Pools') },
     { key: 'stake', icon: '♛', label: t.stake, route: 'Stake', action: () => go('stake', 'Stake') },
-    { key: 'launch', icon: '↗', label: `${t.launch} / ${t.presales}`, route: 'Launch', action: () => go('launch', 'Launch') },
+    { key: 'launch', icon: '↗', label: t.launch, route: 'Launch', action: () => go('launch', 'Launch') },
     { key: 'rewards', icon: '★', label: t.rewards, route: 'Rewards', action: () => go('rewards', 'Rewards') },
     { key: 'referral', icon: '🎁', label: app.lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', route: 'Referral', action: () => go('referral', 'More', { screen: 'Referral' }) },
     { key: 'badges', icon: '⬟', label: t.badges, route: 'Rewards', action: () => tabSection('badges', 'Rewards', 'badges') },

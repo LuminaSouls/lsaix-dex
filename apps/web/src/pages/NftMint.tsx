@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { OFFICIAL_LINKS } from '../config';
 import { NFT_SOUL_IMAGE } from '../assets/images';
 
@@ -7,19 +7,93 @@ import { NFT_SOUL_IMAGE } from '../assets/images';
 const COLLECTION_IDS = [1203, 5000, 15, 1500, 7, 3, 42, 99] as const;
 const collectionUri = (id: number) => `https://luminasouls.xyz/nft/${id}.webp`;
 
-function CollectionImage({ id, hero = false }: { id: number; hero?: boolean }) {
+function CollectionImage({ id }: { id: number }) {
   const [bad, setBad] = useState(false);
   return (
     <img
       src={bad ? NFT_SOUL_IMAGE : collectionUri(id)}
       alt={`Lumina Soul #${id}`}
-      loading={hero ? 'eager' : 'lazy'}
+      loading="lazy"
       referrerPolicy="no-referrer"
+      draggable={false}
       onError={() => setBad(true)}
-      style={hero
-        ? { width: '100%', height: 'clamp(200px, 34vw, 340px)', objectFit: 'cover', display: 'block' }
-        : { width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block' }}
+      style={{ width: '100%', aspectRatio: '1', objectFit: 'contain', display: 'block' }}
     />
+  );
+}
+
+const CAROUSEL_MS = 3000;
+
+// Swipeable hero carousel: every soul shown in full (contain, never cropped),
+// auto-advances every few seconds, pauses while the user interacts.
+function CollectionCarousel() {
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const resumeRef = useRef<number | undefined>(undefined);
+  const indexRef = useRef(0);
+  indexRef.current = index;
+
+  const goTo = (i: number, smooth = true) => {
+    const track = trackRef.current;
+    if (!track) return;
+    const next = ((i % COLLECTION_IDS.length) + COLLECTION_IDS.length) % COLLECTION_IDS.length;
+    track.scrollTo({ left: next * track.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
+    setIndex(next);
+  };
+
+  useEffect(() => {
+    if (paused) return;
+    const t = window.setInterval(() => goTo(indexRef.current + 1), CAROUSEL_MS);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused]);
+
+  const pauseBriefly = () => {
+    setPaused(true);
+    window.clearTimeout(resumeRef.current);
+    resumeRef.current = window.setTimeout(() => setPaused(false), 6000);
+  };
+
+  return (
+    <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 16 }}
+      onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+      <div
+        ref={trackRef}
+        dir="ltr"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (el.clientWidth > 0) setIndex(Math.round(el.scrollLeft / el.clientWidth));
+        }}
+        onTouchStart={pauseBriefly}
+        onPointerDown={pauseBriefly}
+        style={{
+          display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory',
+          scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', background: '#120826',
+        }}
+      >
+        {COLLECTION_IDS.map((id) => (
+          <figure key={id} style={{ margin: 0, flex: '0 0 100%', scrollSnapAlign: 'center', position: 'relative' }}>
+            <CollectionImage id={id} />
+            <figcaption dir="ltr" style={{
+              position: 'absolute', insetInlineStart: 12, bottom: 12, padding: '4px 12px',
+              borderRadius: 999, background: 'rgba(10,4,28,.72)', color: 'var(--gold)', fontWeight: 800,
+            }}>#{id}</figcaption>
+          </figure>
+        ))}
+      </div>
+      <div dir="ltr" style={{ display: 'flex', justifyContent: 'center', gap: 8, padding: '12px 0' }}>
+        {COLLECTION_IDS.map((id, i) => (
+          <button key={id} type="button" aria-label={`Lumina Soul #${id}`}
+            onClick={() => { pauseBriefly(); goTo(i); }}
+            style={{
+              width: i === index ? 22 : 9, height: 9, borderRadius: 999, border: 'none', cursor: 'pointer',
+              padding: 0, transition: 'width .25s ease',
+              background: i === index ? 'var(--gold)' : 'rgba(245,196,81,.35)',
+            }} />
+        ))}
+      </div>
+    </div>
   );
 }
 import { useApp } from '../state/AppContext';
@@ -76,9 +150,7 @@ export function NftMintPage() {
   return (
     <>
       <h2 style={{ marginTop: 0 }}>✦ {L.title}</h2>
-      <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 16 }}>
-        <CollectionImage id={COLLECTION_IDS[0]} hero />
-      </div>
+      <CollectionCarousel />
       <div className="card glow" style={{ marginBottom: 16 }}>
         <div className="row between wrap">
           <h3 style={{ margin: 0 }}>{L.supply}</h3>

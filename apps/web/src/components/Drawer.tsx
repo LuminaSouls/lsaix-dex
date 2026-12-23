@@ -61,7 +61,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     { key: 'trade', icon: '⇄', label: t('navTrade'), route: 'trade', action: () => nav('trade', 'trade') },
     { key: 'pools', icon: '◉', label: t('navPools'), route: 'pools', action: () => nav('pools', 'pools') },
     { key: 'stake', icon: '♛', label: t('navStake'), route: 'stake', action: () => nav('stake', 'stake') },
-    { key: 'launch', icon: '↗', label: `${t('navLaunch')} / ${t('presales')}`, route: 'launch', action: () => nav('launch', 'launch') },
+    { key: 'launch', icon: '↗', label: t('navLaunch'), route: 'launch', action: () => nav('launch', 'launch') },
     { key: 'rewards', icon: '★', label: t('navRewards'), route: 'rewards', action: () => nav('rewards', 'rewards') },
     { key: 'referral', icon: '🎁', label: lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', route: 'referral', action: () => nav('referral', 'referral') },
     { key: 'badges', icon: '⬟', label: t('badges'), route: 'rewards', section: 'badges', action: () => nav('badges', 'rewards', 'badges') },

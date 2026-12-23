@@ -176,7 +176,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       CODE_EXISTS: ['الكود موجود بالفعل', 'Code already exists'],
       ALREADY_APPROVED: ['تم اعتماد متابعتك من قبل', 'Follow already approved'],
       NO_LP: ['لا توجد سيولة لسحبها', 'No liquidity to remove'],
-      NO_POSITION: ['لا يوجد مركز ستيك', 'No staking position'],
+      NO_POSITION: ['لا يوجد مركز تخزين', 'No staking position'],
       NOT_LIVE: ['البيع المسبق ليس مباشرًا الآن', 'Presale is not live'],
       BELOW_MIN: ['أقل من الحد الأدنى للمساهمة', 'Below minimum contribution'],
       ABOVE_MAX: ['أعلى من الحد الأقصى للمساهمة', 'Above maximum contribution'],
