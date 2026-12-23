@@ -1,8 +1,9 @@
-/** Automatic Google wallet signing (Sepolia testnet only).
- *  There is NO Connect Wallet and no injected/external wallet: signing in
- *  with Google opens the in-app automatic wallet (see autowallet.ts),
- *  which signs every transaction after the in-app confirmation sheet.
- *  Mainnet is hard-locked: the client is pinned to Sepolia. */
+/** Local wallet signing (Sepolia testnet only).
+ *  There is NO Connect Wallet, no account sign-in and no injected/
+ *  external wallet: the in-app local wallet (see localWallet.ts),
+ *  created/recovered with a recovery phrase and encrypted on this
+ *  device, signs every transaction after the in-app confirmation
+ *  sheet. Mainnet is hard-locked: the client is pinned to Sepolia. */
 import { createPublicClient, createWalletClient, http, type Address, type PublicClient, type WalletClient } from 'viem';
 import { sepolia, mainnet } from 'viem/chains';
 import type { PrivateKeyAccount } from 'viem/accounts';
@@ -25,7 +26,7 @@ export const getWalletClient = (): WalletClient => {
   if (!autoAccount) throw new Error('NO_WALLET');
   return createWalletClient({ account: autoAccount, chain: sepolia, transport: http(SEPOLIA_RPC) });
 };
-/** Guard for every on-chain write: automatic wallet open + Sepolia pinned. */
+/** Guard for every on-chain write: local wallet open + Sepolia pinned. */
 export async function requireTradingWallet(expected?: Address | null): Promise<Address> {
   if (!autoAccount) throw new Error('NO_WALLET');
   assertTradingChain(TRADING_CHAIN_ID);

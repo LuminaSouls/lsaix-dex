@@ -1,6 +1,6 @@
 /** Editable user profile (display name + NFT badge avatar), stored locally
- *  on this device only, keyed by account (Google sub, else wallet address)
- *  so switching accounts never leaks another account's profile. The avatar
+ *  on this device only, keyed by wallet address
+ *  so switching wallets never leaks another wallet's profile. The avatar
  *  can only be chosen from soulbound badges the wallet actually owns; the
  *  resolved image URI is cached here so the drawer renders instantly. */
 import { sanitizeText } from './security';
@@ -16,8 +16,8 @@ export const EMPTY_PROFILE: UserProfile = { displayName: '', avatarBadgeId: null
 const KEY = 'lsaix.userProfiles.v1';
 type Store = Record<string, UserProfile>;
 
-export const profileAccountKey = (sub: string | null | undefined, address: string | null | undefined): string | null =>
-  sub ? `g:${sub}` : address ? `w:${address.toLowerCase()}` : null;
+export const profileAccountKey = (address: string | null | undefined): string | null =>
+  address ? `w:${address.toLowerCase()}` : null;
 
 const clean = (v: unknown): UserProfile => {
   const o = (v ?? {}) as Partial<UserProfile>;

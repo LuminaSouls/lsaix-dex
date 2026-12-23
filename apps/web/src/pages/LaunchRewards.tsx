@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { OFFICIAL_LINKS } from '../config';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { DemoBadge, Empty, GoogleG, Progress, Stat, TestnetBadge, TokenIcon } from '../components/ui';
+import { DemoBadge, Empty, Progress, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import {
   POINTS_PER_THRESHOLD, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
   demoCancelPresale, demoCheckIn, demoClaimPresale, demoContribute, demoCreatePresale,
@@ -27,6 +27,9 @@ import {
 } from '../lib/onchain';
 import type { Address } from 'viem';
 import { BadgesGallery } from '../components/Badges';
+import {
+  FUTURES_VOLUME_POINTS_THRESHOLD_USDT, futuresVolumeProgress, loadFuturesState,
+} from '../lib/futures';
 import { ReferralCard } from '../components/Referral';
 
 const statusKey = (s: PresaleStatus) =>
@@ -308,13 +311,20 @@ export function RewardsPage() {
   const [now, setNow] = useState(Date.now());
   const [chainVolume, setChainVolume] = useState<bigint | null>(null);
   const r = demo.rewards;
-  const points = deployed && onchainPoints !== null ? Number(onchainPoints) : r.points;
-  const volume = Number(BigInt(r.volumeTusdc)) / 1e6;
+  const points = deployed ? Number(onchainPoints ?? 0n) : r.points;
+  const volume = deployed
+    ? (chainVolume !== null ? Number(chainVolume) / 1e6 : 0)
+    : Number(BigInt(r.volumeTusdc)) / 1e6;
+  // Futures volume points are local to this wallet/device and are
+  // shown separately — never added to the on-chain points above.
+  const futuresVol = futuresVolumeProgress(loadFuturesState(address));
   const progress = ((volume % VOLUME_THRESHOLD_TUSDC) / VOLUME_THRESHOLD_TUSDC) * 100;
-  const streak = deployed && chainStreak ? Number(chainStreak.streak) : r.checkin.streak;
+  const streak = deployed
+    ? (chainStreak ? Number(chainStreak.streak) : 0) : r.checkin.streak;
   const today = utcDay(now);
   const checkedToday = justCheckedDay === today
-    || (deployed && chainStreak ? !chainStreak.can : r.checkin.lastDay === today);
+    || (deployed ? (chainStreak ? !chainStreak.can : false)
+      : r.checkin.lastDay === today);
   const cycleDay = cycleDayOfStreak(streak);
   const nextCheckinMs = Math.max(0, (today + 1) * 86400000 - now);
   const nextCheckinText = `${String(Math.floor(nextCheckinMs / 3600000)).padStart(2, '0')}:${String(Math.floor(nextCheckinMs / 60000) % 60).padStart(2, '0')}:${String(Math.floor(nextCheckinMs / 1000) % 60).padStart(2, '0')}`;
@@ -396,7 +406,7 @@ export function RewardsPage() {
           <div style={{ height: 12 }} />
           {deployed && !address ? (
             <button className="btn primary big block" onClick={() => go('settings')}>
-              <GoogleG /> {t('googleSignIn')}
+              {t('connectWallet')}
             </button>
           ) : (
             <button className="btn primary big block" disabled={busy || checkedToday || !balancesLoaded || ethConfirmedZero} onClick={() => tx.confirm({
@@ -430,12 +440,26 @@ export function RewardsPage() {
               <b className="num">{fmtNum(volume % VOLUME_THRESHOLD_TUSDC, 0)} / {fmtNum(VOLUME_THRESHOLD_TUSDC, 0)} tUSDC</b></p>
           </div>
           <div className="card">
+            <h3>{t('futuresVolumePoints')}</h3>
+            <p className="small muted">{t('futuresVolumeNote')}</p>
+            <Progress pct={address ? futuresVol.pct : 0} />
+            <p className="small" style={{ marginTop: 8 }}>{t('futuresVolumeToNext')}:{' '}
+              <b className="num">{address
+                ? `${fmtNum(futuresVol.intoThresholdUsdt, 0)} / ${fmtNum(FUTURES_VOLUME_POINTS_THRESHOLD_USDT, 0)} USDT`
+                : '—'}</b></p>
+            <div className="kv"><span className="k">{t('futuresCumulativeVolume')}</span>
+              <span className="v num">{address ? `${fmtNum(futuresVol.cumulativeVolumeUsdt, 0)} USDT` : '—'}</span></div>
+            <div className="kv"><span className="k">{t('futuresVolumePointsEarned')}</span>
+              <span className="v num">{address ? `+${fmtNum(futuresVol.volumePoints, 0)} ${t('points')}` : '—'}</span></div>
+            <p className="xs muted">{t('futuresVolumeLocalNote')}</p>
+          </div>
+          <div className="card">
             <h3>{t('socialClaim')}</h3>
             <p className="small muted">{t('followFirst')}{' '}
               <a href={OFFICIAL_LINKS.x} target="_blank" rel="noreferrer">@LuminaSoulsNFT</a></p>
-            {r.social.state === 1 && <div className="notice info">{t('claimPending')}: {r.social.handle}</div>}
-            {r.social.state === 2 && <div className="notice ok">✓ {t('claimApproved')}</div>}
-            {r.social.state === 3 && <div className="notice danger">{t('claimRejected')}</div>}
+            {!deployed && r.social.state === 1 && <div className="notice info">{t('claimPending')}: {r.social.handle}</div>}
+            {!deployed && r.social.state === 2 && <div className="notice ok">✓ {t('claimApproved')}</div>}
+            {!deployed && r.social.state === 3 && <div className="notice danger">{t('claimRejected')}</div>}
             <div className="row wrap">
               <input className="input grow" dir="ltr" placeholder="@handle" value={handle}
                 onChange={(e) => setHandle(e.target.value)} aria-label={t('xHandle')} />
@@ -488,7 +512,7 @@ export function RewardsPage() {
         points: BigInt(Math.max(0, Math.floor(points))),
         streak,
         totalCheckIns: deployed ? (streak > 0 || checkedToday ? 1 : 0) : r.checkin.total,
-        volumeRaw: deployed && chainVolume !== null ? chainVolume : BigInt(r.volumeTusdc || '0'),
+        volumeRaw: deployed ? (chainVolume ?? 0n) : BigInt(r.volumeTusdc || '0'),
       }} />
       <div style={{ height: 16 }} />
       <div className="grid cols-2">
@@ -537,7 +561,7 @@ export function RewardsPage() {
         </div>
         <div className="card">
           <h2>{t('pointsHistory')}</h2>
-          {r.pointsLog.length === 0 ? <Empty text={t('noHistory')} /> : (
+          {deployed || r.pointsLog.length === 0 ? <Empty text={t('noHistory')} /> : (
             <div className="list">
               {r.pointsLog.slice(0, 12).map((e) => (
                 <div key={e.id} className="list-item">

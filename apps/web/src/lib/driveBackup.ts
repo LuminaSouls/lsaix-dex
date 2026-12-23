@@ -1,0 +1,215 @@
+/**
+ * OPTIONAL encrypted wallet backup on Google Drive.
+ *
+ * This is NOT sign-in and never gates the app: the wallet is created /
+ * recovered locally with its recovery phrase (see localWallet.ts), and
+ * Drive is only an extra place to keep a password-encrypted copy of
+ * the secret. The secret is encrypted in the browser (PBKDF2-HMAC-
+ * SHA256 210k + AES-256-GCM) BEFORE upload to the app-private Drive
+ * appDataFolder, so Google only ever stores ciphertext and cannot
+ * decrypt it. Restoring downloads that ciphertext, decrypts it with
+ * the user's backup password locally, and re-opens the same address.
+ *
+ * Only a Drive access token is requested (drive.appdata scope, memory
+ * only, never persisted); no profile/identity is read or stored.
+ */
+import {
+  accountFromSecret, type SecretKind, type WalletSecret,
+} from './localWallet';
+
+const GOOGLE_CLIENT_ID = (import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined)
+  || '940494595333-pnilf9qk3jnd5dj0163dko12morvsv6i.apps.googleusercontent.com'; // public ID, project luminasouls-dex
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+const FILE_NAME = 'lsaix-wallet-backup-v2.json';
+const API = 'https://www.googleapis.com/drive/v3';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
+const ITERATIONS = 210_000;
+
+export interface DriveBackupPayload extends WalletSecret {
+  address: string;
+  createdAt: number;
+}
+
+const b64 = (b: Uint8Array): string => btoa(String.fromCharCode(...b));
+const unb64 = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+async function deriveKey(password: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
+  const base = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: salt as BufferSource, iterations },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+/** Encrypt a wallet secret for Drive. Plaintext never leaves the page. */
+export async function encryptDriveBackup(
+  payload: DriveBackupPayload, password: string,
+): Promise<string> {
+  if (password.length < 8) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
+  // Validate before encrypting so a corrupt secret is never backed up.
+  const account = accountFromSecret(payload.kind, payload.secret);
+  if (account.address.toLowerCase() !== payload.address.toLowerCase()) {
+    throw new Error('INVALID_BACKUP');
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(password, salt, ITERATIONS);
+  const ct = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: nonce as BufferSource }, key,
+    new TextEncoder().encode(JSON.stringify(payload)));
+  return JSON.stringify({
+    app: 'luminasouls-dex', type: 'encrypted-wallet-backup', version: 2,
+    address: payload.address, createdAt: payload.createdAt,
+    blob: {
+      v: 1, kdf: 'pbkdf2-sha256', iterations: ITERATIONS,
+      salt: b64(salt), nonce: b64(nonce), ciphertext: b64(new Uint8Array(ct)),
+    },
+  });
+}
+
+/** Decrypt a downloaded backup. Wrong password => BACKUP_DECRYPT_FAILED;
+ *  the recovered secret is re-validated and must derive the stored
+ *  address, so a tampered backup cannot open a different wallet. */
+export async function decryptDriveBackup(
+  json: string, password: string,
+): Promise<DriveBackupPayload> {
+  if (json.length > 16_384) throw new Error('INVALID_BACKUP');
+  let parsed: {
+    app?: string; type?: string; version?: number; address?: string;
+    blob?: { iterations: number; salt: string; nonce: string; ciphertext: string };
+  };
+  try { parsed = JSON.parse(json) as typeof parsed; } catch { throw new Error('INVALID_BACKUP'); }
+  const blob = parsed.blob;
+  if (parsed.app !== 'luminasouls-dex' || parsed.type !== 'encrypted-wallet-backup'
+    || parsed.version !== 2 || !blob
+    || !/^0x[0-9a-fA-F]{40}$/.test(parsed.address ?? '')
+    || !Number.isInteger(blob.iterations)
+    || blob.iterations < 100_000 || blob.iterations > 2_000_000) {
+    throw new Error('INVALID_BACKUP');
+  }
+  let plain: ArrayBuffer;
+  try {
+    const key = await deriveKey(password, unb64(blob.salt), blob.iterations);
+    plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: unb64(blob.nonce) as BufferSource }, key,
+      unb64(blob.ciphertext) as BufferSource);
+  } catch { throw new Error('BACKUP_DECRYPT_FAILED'); }
+  const payload = JSON.parse(new TextDecoder().decode(plain)) as DriveBackupPayload;
+  if ((payload.kind !== 'mnemonic' && payload.kind !== 'privateKey')
+    || typeof payload.secret !== 'string' || payload.secret.length > 512) {
+    throw new Error('INVALID_BACKUP');
+  }
+  const account = accountFromSecret(payload.kind as SecretKind, payload.secret);
+  if (account.address.toLowerCase() !== (parsed.address as string).toLowerCase()
+    || account.address.toLowerCase() !== String(payload.address).toLowerCase()) {
+    throw new Error('INVALID_BACKUP');
+  }
+  return { ...payload, address: account.address };
+}
+
+/* ---- Drive access token (GIS token client, memory only) ---- */
+interface GisOauth2 {
+  initTokenClient: (cfg: Record<string, unknown>) => { requestAccessToken: (o?: object) => void };
+}
+declare global {
+  interface Window { google?: { accounts: { oauth2: GisOauth2 } }; }
+}
+let gisPromise: Promise<void> | null = null;
+function loadGis(): Promise<void> {
+  if (window.google?.accounts) return Promise.resolve();
+  gisPromise ??= new Promise<void>((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true; s.defer = true;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('DRIVE_SCRIPT_FAILED'));
+    document.head.appendChild(s);
+  });
+  return gisPromise;
+}
+let cachedToken: string | null = null;
+let cachedTokenExpiresAt = 0;
+let tokenFlight: Promise<string> | null = null;
+/** Ask for Drive appData access. This only authorizes the optional
+ *  backup file; it does not sign the user into the DEX. */
+export function ensureDriveToken(): Promise<string> {
+  if (cachedToken && Date.now() < cachedTokenExpiresAt - 30_000) {
+    return Promise.resolve(cachedToken);
+  }
+  tokenFlight ??= (async (): Promise<string> => {
+    await loadGis();
+    return new Promise<string>((resolve, reject) => {
+      const client = window.google!.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE_CLIENT_ID,
+        scope: DRIVE_SCOPE,
+        callback: (resp: { access_token?: string; expires_in?: number; error?: string; scope?: string }) => {
+          if (!resp.access_token) {
+            reject(new Error(resp.error ?? 'DRIVE_ACCESS_DENIED'));
+            return;
+          }
+          if (resp.scope && !resp.scope.split(' ').includes(DRIVE_SCOPE)) {
+            reject(new Error('DRIVE_ACCESS_DENIED'));
+            return;
+          }
+          cachedToken = resp.access_token;
+          cachedTokenExpiresAt = Date.now() + (resp.expires_in ?? 3600) * 1000;
+          resolve(resp.access_token);
+        },
+        error_callback: () => reject(new Error('DRIVE_CANCELLED')),
+      });
+      client.requestAccessToken();
+    });
+  })().finally(() => { tokenFlight = null; });
+  return tokenFlight;
+}
+
+/* ---- Drive transport (appDataFolder, one backup file) ---- */
+async function findBackupFile(token: string): Promise<{ id: string } | null> {
+  const q = encodeURIComponent(`name='${FILE_NAME}' and trashed=false`);
+  const r = await fetch(
+    `${API}/files?spaces=appDataFolder&q=${q}&pageSize=10&fields=files(id,createdTime)`,
+    { headers: { Authorization: `Bearer ${token}` } });
+  if (!r.ok) throw new Error(`DRIVE_LIST_${r.status}`);
+  const j = await r.json() as { files?: { id: string }[] };
+  return j.files?.[0] ?? null;
+}
+export async function uploadDriveBackup(payload: string): Promise<void> {
+  const token = await ensureDriveToken();
+  const existing = await findBackupFile(token);
+  const boundary = 'lsaix-wallet-backup-boundary';
+  const metadata = existing
+    ? { name: FILE_NAME } : { name: FILE_NAME, parents: ['appDataFolder'] };
+  const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}`
+    + `\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${payload}\r\n--${boundary}--`;
+  const r = await fetch(existing
+    ? `${UPLOAD}/files/${encodeURIComponent(existing.id)}?uploadType=multipart`
+    : `${UPLOAD}/files?uploadType=multipart`, {
+    method: existing ? 'PATCH' : 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+  if (!r.ok) throw new Error(`DRIVE_UPLOAD_${r.status}`);
+}
+/** Download the encrypted backup JSON, or null when none exists. */
+export async function downloadDriveBackup(): Promise<string | null> {
+  const token = await ensureDriveToken();
+  const file = await findBackupFile(token);
+  if (!file) return null;
+  const r = await fetch(`${API}/files/${encodeURIComponent(file.id)}?alt=media`,
+    { headers: { Authorization: `Bearer ${token}` } });
+  if (!r.ok) throw new Error(`DRIVE_DOWNLOAD_${r.status}`);
+  return r.text();
+}
+export async function deleteDriveBackup(): Promise<boolean> {
+  const token = await ensureDriveToken();
+  const file = await findBackupFile(token);
+  if (!file) return false;
+  const r = await fetch(`${API}/files/${encodeURIComponent(file.id)}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!r.ok && r.status !== 404) throw new Error(`DRIVE_DELETE_${r.status}`);
+  return true;
+}
