@@ -91,7 +91,7 @@ export default function Stake() {
               [t.rewardsPool, `${fmtCompact(rewardsPool, 18)} SOUL`],
             ].map(([k, v]) => (
               <View key={k} style={{ flexGrow: 1, flexBasis: '47%', minWidth: 0, backgroundColor: colors.surface, borderColor: colors.borderSoft, borderWidth: 1, borderRadius: 14, padding: 10, gap: 2 }}>
-                <Text style={s.label} numberOfLines={1} adjustsFontSizeToFit>{k}</Text>
+                <Text style={s.label} numberOfLines={2}>{k}</Text>
                 <Text style={[s.value, { writingDirection: 'ltr' }]} numberOfLines={1} adjustsFontSizeToFit>{v}</Text>
               </View>
             ))}
@@ -105,7 +105,7 @@ export default function Stake() {
               <Pressable key={x.tier} onPress={() => setTier(x.tier)} accessibilityRole="button" accessibilityState={{ selected: sel }}
                 style={{ flexGrow: 1, flexBasis: '47%', minWidth: 0, backgroundColor: sel ? colors.card2 : colors.card, borderColor: sel || best ? colors.gold : colors.border, borderWidth: sel ? 2 : 1, borderRadius: 18, padding: 14, gap: 4 }}>
                 <Row>
-                  <Text style={{ color: colors.text, fontWeight: '900', fontSize: 16, flexShrink: 1 }} numberOfLines={1} adjustsFontSizeToFit>{x.days === 0 ? `🔓 ${t.tierFlexible}` : `🔒 ${x.days} ${t.tierDays}`}</Text>
+                  <Text style={{ color: colors.text, fontWeight: '900', fontSize: 16, flexShrink: 1 }} numberOfLines={2}>{x.days === 0 ? `🔓 ${t.tierFlexible}` : `🔒 ${x.days} ${t.tierDays}`}</Text>
                   {best && <View style={{ backgroundColor: colors.gold, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}><Text style={{ color: colors.goldText, fontWeight: '900', fontSize: 11 }}>{t.bestPlan}</Text></View>}
                 </Row>
                 <Text style={{ color: colors.gold, fontWeight: '900', fontSize: 30, writingDirection: 'ltr' }} numberOfLines={1} adjustsFontSizeToFit>{(x.aprBps / 100).toFixed(0)}%</Text>
@@ -169,11 +169,11 @@ export default function Stake() {
                 </Text></Row>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 <View style={{ flexGrow: 1, flexBasis: '47%', minWidth: 0, backgroundColor: colors.surface, borderRadius: 14, padding: 10, gap: 2 }}>
-                  <Text style={s.label} numberOfLines={1} adjustsFontSizeToFit>{t.pendingRewards}</Text>
+                  <Text style={s.label} numberOfLines={2}>{t.pendingRewards}</Text>
                   <Text style={{ color: colors.gold, fontWeight: '900', writingDirection: 'ltr' }} numberOfLines={1} adjustsFontSizeToFit>{fmt(p.pendingRewards, 18, 8)} SOUL</Text>
                 </View>
                 <View style={{ flexGrow: 1, flexBasis: '47%', minWidth: 0, backgroundColor: colors.surface, borderRadius: 14, padding: 10, gap: 2 }}>
-                  <Text style={s.label} numberOfLines={1} adjustsFontSizeToFit>{t.pendingPoints}</Text>
+                  <Text style={s.label} numberOfLines={2}>{t.pendingPoints}</Text>
                   <Text style={{ color: colors.gold, fontWeight: '900', writingDirection: 'ltr' }} numberOfLines={1} adjustsFontSizeToFit>{p.pendingPoints.toString()} {t.pts}</Text>
                 </View>
               </View>

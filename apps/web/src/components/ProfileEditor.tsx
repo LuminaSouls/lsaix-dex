@@ -131,7 +131,7 @@ export function ProfileEditor() {
         <p className="small muted">{L.none}</p>
       ) : (
         <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: 10,
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(84px, 100%), 1fr))', gap: 10,
         }}>
           <button type="button" className="btn ghost" aria-pressed={badgeId === null}
             onClick={() => { setBadgeId(null); setImage(''); }}

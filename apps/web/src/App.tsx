@@ -36,6 +36,7 @@ const PREFETCH: Partial<Record<Route, () => Promise<unknown>>> = {
 };
 const prefetch = (r: Route) => { void PREFETCH[r]?.(); };
 import { OfficialFooterLinks } from './components/OfficialLinks';
+import { LegalLinks } from './components/Legal';
 import { Drawer, HamburgerButton } from './components/Drawer';
 
 const NAV: { route: Route; key: MsgKey; icon: NavIconName; tab?: boolean; primary?: boolean }[] = [
@@ -53,7 +54,6 @@ const NAV: { route: Route; key: MsgKey; icon: NavIconName; tab?: boolean; primar
 
 function Shell() {
   const { t, route, section, go, address, chainId, googleProfile, isOwner, isAdminEmail, deployed, modRecord, demo, onchainBalances } = useApp();
-  const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [lastDrawerKey, setLastDrawerKey] = useState<string | null>(null);
   // Drawer deep-link: scroll to the targeted section after the page renders.
@@ -130,8 +130,7 @@ function Shell() {
           </div>
           <div className="footer-links">
             <OfficialFooterLinks />
-            <a href="#terms" onClick={(e) => { e.preventDefault(); setLegal('terms'); }}>{t('termsTitle')}</a>
-            <a href="#privacy" onClick={(e) => { e.preventDefault(); setLegal('privacy'); }}>{t('privacyTitle')}</a>
+            <LegalLinks className="footer-legal" />
           </div>
         </div>
       </footer>
@@ -143,17 +142,6 @@ function Shell() {
           </a>
         ))}
       </nav>
-      {legal && (
-        <div className="wallet-modal-backdrop" onClick={() => setLegal(null)}>
-          <div className="wallet-modal" onClick={(e) => e.stopPropagation()} role="dialog">
-            <h2>{legal === 'terms' ? t('termsTitle') : t('privacyTitle')}</h2>
-            <p className="muted" style={{ lineHeight: 1.8 }}>
-              {legal === 'terms' ? t('termsBody') : t('privacyBody')}
-            </p>
-            <button className="btn ghost block" onClick={() => setLegal(null)}>{t('close')}</button>
-          </div>
-        </div>
-      )}
       <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)}
         lastKey={lastDrawerKey} onSelect={setLastDrawerKey} />
       <Toasts />

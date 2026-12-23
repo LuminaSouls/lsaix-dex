@@ -142,15 +142,15 @@ export default function Wallet() {
             <Pressable key={a.key} onPress={a.onPress} accessibilityRole="button"
               accessibilityLabel={a.label} accessibilityState={{ selected: a.active }}
               style={({ pressed }) => ({
-                flex: 1, minHeight: 76, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 4,
+                flex: 1, minWidth: 0, minHeight: 76, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 4,
                 alignItems: 'center', justifyContent: 'center', gap: 6,
                 backgroundColor: a.active ? colors.gold : colors.card,
                 borderColor: a.active ? colors.gold : 'rgba(155,107,255,0.38)', borderWidth: 1,
                 opacity: pressed ? 0.82 : 1,
               })}>
               <NavIcon name={a.icon} size={25} color={a.active ? colors.goldText : colors.gold} />
-              <Text numberOfLines={1} adjustsFontSizeToFit
-                style={{ color: a.active ? colors.goldText : colors.text, fontWeight: '900', fontSize: 14 }}>
+              <Text numberOfLines={2}
+                style={{ color: a.active ? colors.goldText : colors.text, fontWeight: '900', fontSize: 14, lineHeight: 18, textAlign: 'center', flexShrink: 1, maxWidth: '100%' }}>
                 {a.label}
               </Text>
             </Pressable>
@@ -185,14 +185,14 @@ export default function Wallet() {
                     accessibilityRole="button" accessibilityLabel={`${tok.symbol} ${tokenDisplayName(tok, app.lang)}`}
                     accessibilityState={{ selected }}
                     style={({ pressed }) => ({
-                      minWidth: 112, borderRadius: 18, padding: 10, gap: 6,
+                      width: 132, maxWidth: 160, borderRadius: 18, padding: 10, gap: 6,
                       backgroundColor: selected ? 'rgba(245,196,81,0.16)' : colors.bg2,
                       borderColor: selected ? colors.gold : 'rgba(155,107,255,0.38)',
                       borderWidth: selected ? 2 : 1, opacity: pressed ? 0.82 : 1,
                     })}>
                     <TokenBadge symbol={tok.symbol} />
-                    <Text numberOfLines={1} style={s.label}>{tokenDisplayName(tok, app.lang)}</Text>
-                    <Text numberOfLines={1} style={s.value}>
+                    <Text numberOfLines={2} style={s.label}>{tokenDisplayName(tok, app.lang)}</Text>
+                    <Text numberOfLines={2} style={s.value}>
                       {fmt(app.balances[tok.symbol] ?? 0n, tok.decimals, 6)} {tok.symbol}
                     </Text>
                   </Pressable>

@@ -38,6 +38,7 @@ import { BadgeAdminManager } from '../components/Badges';
 import { badgeArtKey, badgeDisplayName } from '../lib/referral';
 import { BadgeArtImg } from '../components/BadgeArtImg';
 import { ProfileEditor } from '../components/ProfileEditor';
+import { LegalLinks } from '../components/Legal';
 
 export function WalletPage() {
   const app = useApp();
@@ -1246,6 +1247,12 @@ export function GoogleCard() {
           <input className="input mono" dir="ltr" maxLength={80} value={refCode}
             onChange={(e) => { const v = e.target.value.toUpperCase(); setRefCode(v);
               try { localStorage.setItem('lsaix.pendingReferral.v1', v); } catch { /* ignore */ } }} /></label>
+      )}
+      {!prof && (
+        <div className="login-legal">
+          <p className="small muted">{t('agreeTerms')}</p>
+          <LegalLinks />
+        </div>
       )}
       {prof ? (
         <>

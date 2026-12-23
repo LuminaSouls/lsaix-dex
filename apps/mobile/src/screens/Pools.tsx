@@ -140,7 +140,7 @@ export default function Pools() {
                       flex: 1, minWidth: 0, backgroundColor: colors.surface, borderColor: colors.borderSoft, borderWidth: 1,
                       borderRadius: 16, padding: 12, gap: 2,
                     }}>
-                      <Text style={{ color: colors.muted, fontSize: 11 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{k}</Text>
+                      <Text style={{ color: colors.muted, fontSize: 11 }} numberOfLines={2}>{k}</Text>
                       <Text style={{ color: colors.text, fontWeight: '900', fontSize: 15, writingDirection: 'ltr' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{v}</Text>
                     </View>
                   ))}
