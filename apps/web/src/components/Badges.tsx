@@ -4,7 +4,6 @@ import { useApp } from '../state/AppContext';
 import { useTxConfirm } from './TxConfirm';
 import { DemoBadge, Empty, Progress, TestnetBadge } from './ui';
 import { badgesDeployed } from '../config';
-import { FIRST_DAY_BADGE_IMAGE_LOCAL } from '../assets/images';
 import { fmtDate } from '../lib/format';
 import { boundedInt, isAddressLike, sanitizeText } from '../lib/security';
 import {
@@ -21,7 +20,7 @@ import { publicClient } from '../lib/wallet';
 import type { MsgKey } from '../i18n';
 import { CheckinBadges, ReferralBadges } from './Referral';
 import { badgeArtKey, badgeDisplayName } from '../lib/referral';
-import { BADGE_ART } from '../assets/badgeArt';
+import { BadgeArtImg } from './BadgeArtImg';
 
 export interface BadgeStats {
   points: bigint; streak: number; totalCheckIns: number; volumeRaw: bigint;
@@ -78,15 +77,14 @@ function badgeErrorText(t: T, msg: string): string {
 }
 
 function BadgeImage({ b }: { b: BadgeView }) {
-  const local = b.id === 1 && (b.demo || b.imageURI.includes('first-day'));
-  const uri = BADGE_ART[badgeArtKey(b) ?? ''] || safeBadgeImageUri(b.imageURI);
+  const artKey = badgeArtKey(b);
+  const uri = safeBadgeImageUri(b.imageURI);
   const style: React.CSSProperties = {
     width: '100%', aspectRatio: '1', maxHeight: 320, objectFit: 'contain', borderRadius: 14, display: 'block',
     border: `${b.owned ? 2 : 1}px solid ${b.owned ? 'var(--gold)' : 'var(--border-soft)'}`,
     background: 'var(--bg-2)',
   };
-  if (local) return <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={FIRST_DAY_BADGE_IMAGE_LOCAL} alt={b.name} style={style} loading="lazy" />;
-  if (uri) return <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={uri} alt={b.name} style={style} loading="lazy" referrerPolicy="no-referrer" />;
+  if (artKey || uri) return <BadgeArtImg artKey={artKey} fallbackSrc={uri} alt={b.name} style={style} />;
   return (
     <div style={{ ...style, display: 'grid', placeItems: 'center', textAlign: 'center' }} aria-hidden>
       <div><div style={{ color: 'var(--gold)', fontSize: 56, fontWeight: 900 }}>⬟</div>
