@@ -3,7 +3,8 @@ import type { Address } from 'viem';
 /** LuminaSouls DEX web config. Sepolia (11155111) is the ONLY trading chain;
  *  Ethereum mainnet is shown for reference and hard-locked for value transfer.
  *  Live Sepolia deployment (block 12391590, 2026-12-22) is baked in; VITE_* env vars override.
- *  No keys/seeds/secrets anywhere — Google sign-in only, automatic wallet in the browser. */
+ *  No keys/seeds/secrets in config: the user's local wallet (recovery
+ *  phrase, encrypted on-device) is created/recovered in the browser. */
 
 export const ZERO = '0x0000000000000000000000000000000000000000' as Address;
 const env = import.meta.env as Record<string, string | undefined>;

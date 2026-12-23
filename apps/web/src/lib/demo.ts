@@ -49,13 +49,23 @@ export interface DemoModeration {
   invalidCodeAttempts: number; cases: DemoEscrowCase[];
 }
 export interface DemoState {
+  /** Owning wallet (lowercase address) or 'guest'. Demo state is
+   *  stored per wallet: balances, points, points log, volume,
+   *  check-in, social, referral, staking positions, launch
+   *  contributions, faucet cooldown, trades and badges of one wallet
+   *  must never show up — or be saved — under another wallet. */
+  owner?: string;
   balances: Record<string, string>; pools: DemoPool[]; lastFaucetAt: number;
   rewards: DemoRewards; launch: DemoLaunch; trades: DemoTrade[];
   priceHistory: number[]; usersBase: number; txCountBase: number;
   moderation: DemoModeration;
   badges: DemoBadges;
 }
-const KEY = 'lsaix.web.demo.v2'; // v2: SOUL 1 ETH launch + fees in SOUL
+const LEGACY_KEY = 'lsaix.web.demo.v2'; // pre-isolation shared key: dropped, never shown to any wallet
+/** Storage owner for a wallet address ('guest' when none/invalid). */
+export const demoOwnerKey = (address: string | null | undefined): string =>
+  address && /^0x[0-9a-fA-F]{40}$/.test(address) ? address.toLowerCase() : 'guest';
+const demoKey = (owner: string): string => `lsaix.web.demo.v3.${owner}`;
 const U = (n: number, sym: TokenSymbol) =>
   (BigInt(Math.round(n * 1e6)) * 10n ** BigInt(tokenBySymbol(sym).decimals - 6)).toString();
 const ETH = (n: number) => (BigInt(Math.round(n * 1e6)) * 10n ** 12n).toString();
@@ -178,9 +188,14 @@ function isPlausibleDemo(p: DemoState): boolean {
     || p.launch.tokens.length > 200 || p.launch.presales.length > 200)) return false;
   return true;
 }
-export function loadDemo(): DemoState {
+/** Load ONLY this wallet's demo state. The legacy shared demo blob
+ *  (unowned) is dropped rather than attributed to whichever wallet
+ *  happens to open first. */
+export function loadDemo(address?: string | null): DemoState {
+  const owner = demoOwnerKey(address);
   try {
-    const raw = localStorage.getItem(KEY);
+    try { localStorage.removeItem(LEGACY_KEY); } catch { /* ignore */ }
+    const raw = localStorage.getItem(demoKey(owner));
     if (raw && raw.length <= 2_000_000) {
       const parsed = JSON.parse(raw) as DemoState;
       const seed = seedDemo();
@@ -192,13 +207,25 @@ export function loadDemo(): DemoState {
       if (!parsed.moderation || !Array.isArray(parsed.moderation.records)) parsed.moderation = seedModeration();
       if (!Array.isArray(parsed.moderation.cases)) parsed.moderation.cases = seedModeration().cases;
       parsed.badges = ensureBadges(parsed);
-      if (isPlausibleDemo(parsed)) return parsed;
+      if (isPlausibleDemo(parsed)) return { ...parsed, owner };
     }
   } catch { /* reseed */ }
-  return seedDemo();
+  return { ...seedDemo(), owner };
 }
-export const saveDemo = (s: DemoState) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* quota */ } };
-export const resetDemo = (): DemoState => { const s = seedDemo(); saveDemo(s); return s; };
+/** Save under the state's OWN owner (stamped at load and preserved by
+ *  every demo mutation clone), so a late async completion for wallet
+ *  A can never overwrite wallet B's demo state after a switch. */
+export const saveDemo = (s: DemoState, address?: string | null): void => {
+  const owner = s.owner === 'guest' || (s.owner && /^0x[0-9a-f]{40}$/.test(s.owner))
+    ? s.owner : demoOwnerKey(address);
+  try { localStorage.setItem(demoKey(owner), JSON.stringify({ ...s, owner })); } catch { /* quota */ }
+};
+/** Reset only this wallet's demo state; other wallets are untouched. */
+export const resetDemo = (address?: string | null): DemoState => {
+  const s = { ...seedDemo(), owner: demoOwnerKey(address) };
+  saveDemo(s);
+  return s;
+};
 
 /* ---------------- AMM ---------------- */
 export const poolKey = (a: TokenSymbol, b: TokenSymbol) => [a, b].sort().join('/');
@@ -855,7 +882,7 @@ export function demoBadgeProgress(s: DemoState, b: DemoBadge): { current: bigint
     case 2: return { current: BigInt(s.rewards.volumeTusdc || '0'), target };
     case 3: return { current: demoTotalStaked(s), target };
     case 4: return { current: BigInt(demoPresaleCount(s)), target: target === 0n ? 1n : target };
-    case 7: return { current: BigInt(Math.max(1, s.rewards.checkin.total)), target: 1n }; // open from first sign-in
+    case 7: return { current: BigInt(Math.max(1, s.rewards.checkin.total)), target: 1n }; // open from first check-in
     default: return null; // leaderboard / manual: whitelist decides
   }
 }

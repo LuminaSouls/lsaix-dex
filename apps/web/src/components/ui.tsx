@@ -4,19 +4,6 @@ import { useApp } from '../state/AppContext';
 import { LANGS, isLang } from '../i18n';
 import { fmtRaw } from '../lib/format';
 
-/** Official multicolor Google "G" mark (inline SVG, no external asset). */
-export function GoogleG({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden focusable="false"
-      style={{ flex: '0 0 auto', verticalAlign: '-3px' }}>
-      <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z" />
-      <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
-      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
-      <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z" />
-    </svg>
-  );
-}
-
 /** Real token logos drawn as embedded SVG in official brand colors;
  *  SOUL uses the project logo. Unknown/custom tokens keep a glyph badge. */
 export const TokenIcon = React.memo(function TokenIcon({ sym, size = 30 }: { sym: TokenSymbol; size?: number }) {
@@ -77,7 +64,7 @@ export const TokenIcon = React.memo(function TokenIcon({ sym, size = 30 }: { sym
   }
 });
 export type NavIconName =
-  | 'swap' | 'pools' | 'stake' | 'launch' | 'rewards'
+  | 'swap' | 'pools' | 'stake' | 'futures' | 'launch' | 'rewards'
   | 'home' | 'referral' | 'badges' | 'leaderboard' | 'checkin' | 'promo'
   | 'wallet' | 'portfolio' | 'history' | 'faucet'
   | 'nft' | 'about' | 'howto' | 'links' | 'transparency' | 'security'
@@ -103,6 +90,11 @@ export const NavIcon = ({ name, size = 23 }: { name: NavIconName; size?: number 
         <path d="M15.8 14.6v-1.5a2.4 2.4 0 0 1 4.8 0v1.5" {...p} />
         <rect x="14.6" y="14.6" width="7.2" height="5.8" rx="1.6" fill="currentColor" />
         <circle cx="18.2" cy="17.5" r="1" fill="var(--bg-2, #1d0f3d)" />
+      </>}
+      {name === 'futures' && <>
+        <path d="M4 19.5h16.5" {...p} />
+        <path d="M6.5 16.5v-5M6.5 8.5v-2M10.5 18v-8M10.5 6.5v-2M14.5 15.5v-6M14.5 6v-1.5M18.5 17v-9M18.5 5V3.5" {...p} />
+        <path d="M5 11.5h3M9 10h3M13 9.5h3M17 8h3" {...p} />
       </>}
       {name === 'launch' && <>
         <path d="M12 2.8c2.9 1.9 4.4 5.2 4.4 8.7L12 15.9l-4.4-4.4C7.6 8 9.1 4.7 12 2.8z" {...p} />
