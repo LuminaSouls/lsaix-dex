@@ -14,9 +14,9 @@
   --gold-dark: #c9932b;
   --gold-text: #2a1a05;
   --text: #fff7e6;
-  --muted: #c9b8e8;
-  --muted-2: #9d8ac4;
-  --violet: #9b6bff;
+  --muted: #ddcff5;
+  --muted-2: #c9b8e8;
+  --violet: #b78cff;
   --violet-glow: #7c4dff;
   --danger: #ff7a7a;
   --success: #7be3a8;
@@ -46,7 +46,7 @@
   /* Layout */
   --maxw: 1280px;
   --header-h: 64px;
-  --tabbar-h: 64px;
+  --tabbar-h: 72px;
   --touch: 44px;
   --transition: 160ms ease;
 }
