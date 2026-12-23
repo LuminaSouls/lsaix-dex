@@ -94,18 +94,21 @@ export function TermsCheckbox({ agreed, setAgreed }: {
   const ar = app.lang === 'ar';
   const align = ar ? 'right' : 'left';
   const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
+  // Original sign-in look: the two links sit side by side on one row,
+  // each in exactly half the row (flex: 1, minWidth: 0), so long
+  // translations wrap/shrink inside their own half in all 12 languages
+  // instead of overlapping each other or leaving the screen.
   const link = (kind: 'terms' | 'privacy', label: string) => (
     <Pressable key={kind} onPress={() => setLegal(kind)} accessibilityRole="button"
       accessibilityLabel={label}
       style={({ pressed }) => ({
-        alignSelf: 'stretch', width: '100%', maxWidth: '100%', minHeight: 48,
-        justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 14,
-        borderRadius: 14, borderWidth: 1, borderColor: 'rgba(245,196,81,0.45)',
-        backgroundColor: 'rgba(245,196,81,0.07)', opacity: pressed ? 0.8 : 1,
+        flex: 1, minWidth: 0, maxWidth: '50%', minHeight: 44,
+        justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 4,
+        opacity: pressed ? 0.8 : 1,
       })}>
-      <Text style={{
-        color: colors.gold, fontWeight: '800', fontSize: 14, lineHeight: 20,
-        textDecorationLine: 'underline', textAlign: align, flexShrink: 1,
+      <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={2} style={{
+        color: colors.gold, fontWeight: '800', fontSize: 14, lineHeight: 19,
+        textDecorationLine: 'underline', textAlign: 'center', flexShrink: 1,
       }}>{label}</Text>
     </Pressable>
   );
@@ -128,9 +131,10 @@ export function TermsCheckbox({ agreed, setAgreed }: {
           {t.agreeTerms}
         </Text>
       </Pressable>
-      {/* Each legal link gets its own full-width row/button so long
-          translations wrap inside it instead of colliding or overflowing. */}
-      <View style={{ gap: 8, width: '100%', maxWidth: '100%' }}>
+      <View style={{
+        flexDirection: ar ? 'row-reverse' : 'row', alignItems: 'center',
+        gap: 16, paddingHorizontal: 36, width: '100%', maxWidth: '100%',
+      }}>
         {link('terms', t.termsTitle)}
         {link('privacy', t.privacyTitle)}
       </View>

@@ -610,17 +610,21 @@ pre { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
 }
 
 /* Terms / Privacy: each link is its own full-width row/button. */
-.legal-links { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 100%; min-width: 0; }
+.legal-links {
+  display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center;
+  gap: 16px; width: 100%; max-width: 100%; min-width: 0; padding-inline: 36px;
+  box-sizing: border-box;
+}
 .legal-link {
-  display: flex; align-items: center; width: 100%; max-width: 100%; min-width: 0;
-  min-height: 48px; padding: 10px 14px; text-align: start;
-  border-radius: 14px; border: 1px solid rgba(245, 196, 81, 0.45);
-  background: rgba(245, 196, 81, 0.07); color: var(--gold);
+  flex: 1 1 0; min-width: 0; max-width: 50%;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 6px 4px; text-align: center;
+  border: 0; background: none; color: var(--gold);
   font: inherit; font-size: var(--fs-sm); font-weight: 800; line-height: 1.35;
   text-decoration: underline; overflow-wrap: anywhere; hyphens: auto; cursor: pointer;
 }
-.legal-link:hover { background: rgba(245, 196, 81, 0.14); }
-.footer-legal { flex: 1 1 100%; max-width: 420px; }
+.legal-link:hover { opacity: 0.85; }
+.footer-legal { flex: 1 1 320px; max-width: 420px; padding-inline: 0; }
 .login-legal { display: grid; gap: 8px; margin: var(--sp-3) 0; min-width: 0; max-width: 100%; }
 .login-legal p { margin: 0; overflow-wrap: anywhere; }
 .legal-modal { max-height: min(88dvh, 720px); overflow-y: auto; }

@@ -1,41 +1,52 @@
 /**
  * Sign in with Google (mobile) — profile/session convenience ONLY.
  * Trading/staking/presale always require a wallet signature; Google never
- * holds keys. OAuth 2.0 authorization-code flow with PKCE via
- * expo-auth-session + expo-web-browser (system browser, no WebView).
+ * holds keys.
  *
- * Tokens: the access token lives in memory only (module state below) and is
- * never persisted. Only the non-secret profile (sub/name/email/picture) and
- * wallet-link records (address + signature) are stored locally.
- * The Drive appData scope is requested incrementally, only when the user
- * enables encrypted cloud backup.
+ * Why this flow (verified live against Google on 2026-12-23):
+ * - The Android OAuth clients previously configured in app.json
+ *   (…-f8nk6k9l… and …-avr6l7p8…) DO NOT EXIST in Google Cloud: Google
+ *   answers `401 invalid_client: The OAuth client was not found`.
+ * - The web OAuth client (…-pnilf9qk…) exists and works on the website,
+ *   but Google rejects custom-scheme redirect URIs for WEB clients:
+ *   `400 invalid_request: Custom scheme URIs are not allowed for 'WEB'
+ *   client type`.
+ * So mobile uses the web client with an HTTPS redirect on the project
+ * domain: https://dex.luminasouls.xyz/oauth2redirect.html
+ * (static bridge page at the repo root, `oauth2redirect.html`). Google
+ * redirects there, and the page immediately forwards the result into the
+ * app via a package-qualified Android intent
+ * (scheme xyz.luminasouls.dex, package xyz.luminasouls.dex), which
+ * expo-web-browser's Android auth-session polyfill captures through the
+ * Linking 'url' event. A visible fallback button covers browsers that
+ * block automatic intent navigation.
  *
- * Server/event-ready design: a future backend can verify the ID token
- * (aud = client ID, iss = accounts.google.com), then store
- * (sub, email, address, linkMessage, linkSignature, linkedAt) — the same
- * shape kept locally in `WalletLink` — and emit WalletLinked/Unlinked events.
+ * REQUIRED Google Cloud setup (one-time): in project luminasouls-dex,
+ * open the WEB OAuth client and add exactly this Authorized redirect URI:
+ *   https://dex.luminasouls.xyz/oauth2redirect.html
+ * Until then Google answers `redirect_uri_mismatch` (verified live).
+ *
+ * Response types: basic sign-in requests `id_token` only (no code
+ * exchange, so no client secret is ever needed or embedded — a web
+ * client's code exchange would require its secret, which must never ship
+ * in a public app/repo). The incremental Drive-backup consent requests
+ * `token id_token` so it also receives a short-lived access token.
+ * Every response is checked: `state` must match the request, and the ID
+ * token's `iss`, `aud`, `exp` and `nonce` are validated before use.
+ *
+ * Tokens: the access token lives in memory only and is never persisted.
+ * Only the non-secret profile (sub/name/email/picture) and wallet-link
+ * records (address + signature) are stored locally.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as AuthSession from 'expo-auth-session';
-import * as Google from 'expo-auth-session/providers/google';
+import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import Constants from 'expo-constants';
 import type { Address } from 'viem';
 
 WebBrowser.maybeCompleteAuthSession();
 
-/* This is a browser OAuth flow (expo-auth-session + system browser), so it
- * must use the *web* OAuth client on EVERY platform. Passing the Android/iOS
- * native client IDs here makes Google reject the request with
- * `invalid_client: OAuth client not found` — those clients are not valid for
- * this browser flow/redirect. The android/ios client IDs from app.json
- * `extra` are therefore intentionally NOT read or used anywhere in this file.
- *
- * The web client ID comes from app.json `extra.googleWebClientId` (or an
- * EXPO_PUBLIC_GOOGLE_CLIENT_ID override), falling back to the known-good web
- * client below so a stripped `extra` can never silently break sign-in.
- * Client IDs are public identifiers, not secrets. */
 const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, string | undefined>;
 const clean = (v?: string): string => (v && !v.startsWith('REPLACE') ? v : '');
 const GOOGLE_WEB_CLIENT_ID_FALLBACK =
@@ -47,14 +58,14 @@ export const GOOGLE_CLIENT_ID =
 export const googleConfigured = (): boolean => !!GOOGLE_CLIENT_ID;
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 
-const discovery: AuthSession.DiscoveryDocument = {
-  authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
-  tokenEndpoint: 'https://oauth2.googleapis.com/token',
-  revocationEndpoint: 'https://oauth2.googleapis.com/revoke',
-  userInfoEndpoint: 'https://openidconnect.googleapis.com/v1/userinfo',
-};
-export const googleRedirectUri = (): string =>
-  AuthSession.makeRedirectUri({ scheme: 'xyz.luminasouls.dex', path: 'oauthredirect' });
+/** HTTPS redirect registered on the web OAuth client (see header). */
+export const GOOGLE_REDIRECT_URI = 'https://dex.luminasouls.xyz/oauth2redirect.html';
+/** Deep link the bridge page forwards to; captured by the auth session. */
+export const GOOGLE_APP_RETURN_URL = 'xyz.luminasouls.dex://oauthredirect';
+export const googleRedirectUri = (): string => GOOGLE_REDIRECT_URI;
+
+const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
+const REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
 
 export interface GoogleProfile {
   sub: string; name: string; email: string; picture: string; expiresAt: number;
@@ -84,6 +95,19 @@ const decodeJwtPayload = (jwt: string): Record<string, unknown> => {
   return JSON.parse(json) as Record<string, unknown>;
 };
 
+/** Parse query + fragment params from the deep link returned to the app. */
+const parseReturnParams = (url: string): Record<string, string> => {
+  const params: Record<string, string> = {};
+  const collect = (s: string) => {
+    new URLSearchParams(s.replace(/^[?#]/, '')).forEach((v, k) => { params[k] = v; });
+  };
+  const hashAt = url.indexOf('#');
+  const queryAt = url.indexOf('?');
+  if (queryAt >= 0) collect(url.slice(queryAt + 1, hashAt > queryAt ? hashAt : undefined));
+  if (hashAt >= 0) collect(url.slice(hashAt + 1));
+  return params;
+};
+
 export async function loadGoogleProfile(): Promise<GoogleProfile | null> {
   try {
     const raw = await AsyncStorage.getItem(PROFILE_KEY);
@@ -109,119 +133,91 @@ export const linkMessage = (profile: GoogleProfile, address: Address): string =>
 export const unlinkMessage = (profile: GoogleProfile, address: Address): string =>
   `LuminaSouls DEX: unlink wallet ${address} from Google account ${profile.email} (sub ${profile.sub}).`;
 
-interface Pending { resolve: (p: GoogleProfile) => void; reject: (e: Error) => void; }
+/**
+ * One Google authorization round-trip through the system browser.
+ * `drive` adds the incremental Drive appData scope (access token).
+ */
+async function authorize(drive: boolean): Promise<GoogleProfile> {
+  if (!googleConfigured()) throw new Error('GOOGLE_SETUP_NEEDED');
+  const state = Crypto.randomUUID();
+  const nonce = Crypto.randomUUID();
+  const scopes = drive
+    ? ['openid', 'profile', 'email', DRIVE_SCOPE]
+    : ['openid', 'profile', 'email'];
+  const url = `${AUTH_ENDPOINT}?${new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID,
+    redirect_uri: GOOGLE_REDIRECT_URI,
+    response_type: drive ? 'token id_token' : 'id_token',
+    scope: scopes.join(' '),
+    state,
+    nonce,
+    prompt: 'select_account',
+  }).toString()}`;
+  const result = await WebBrowser.openAuthSessionAsync(url, GOOGLE_APP_RETURN_URL);
+  if (result.type !== 'success' || !result.url) throw new Error('GOOGLE_CANCELLED');
+  const params = parseReturnParams(result.url);
+  if (params.error) throw new Error('GOOGLE_CANCELLED');
+  if (params.state !== state) throw new Error('GOOGLE_STATE_MISMATCH');
+  if (!params.id_token) throw new Error('GOOGLE_NO_SUB');
+  const c = decodeJwtPayload(params.id_token);
+  const iss = String(c.iss ?? '');
+  if (iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') {
+    throw new Error('GOOGLE_BAD_ISSUER');
+  }
+  if (String(c.aud ?? '') !== GOOGLE_CLIENT_ID) throw new Error('GOOGLE_BAD_AUDIENCE');
+  if (String(c.nonce ?? '') !== nonce) throw new Error('GOOGLE_BAD_NONCE');
+  const expiresAt = Number(c.exp ?? 0) * 1000;
+  if (!expiresAt || expiresAt <= Date.now()) throw new Error('GOOGLE_TOKEN_EXPIRED');
+  const prof: GoogleProfile = {
+    sub: String(c.sub ?? ''), name: String(c.name ?? ''), email: String(c.email ?? ''),
+    picture: String(c.picture ?? ''), expiresAt,
+  };
+  if (!prof.sub || !prof.email) throw new Error('GOOGLE_NO_SUB');
+  if (params.access_token) {
+    accessToken = params.access_token;
+    accessTokenScopes = (params.scope ?? scopes.join(' ')).split(' ').filter(Boolean);
+    accessTokenExpiresAt = Date.now() + (Number(params.expires_in ?? 3600) || 3600) * 1000;
+  }
+  await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(prof));
+  return prof;
+}
 
 /**
- * Hook used once by AppProvider. Two auth requests: basic sign-in
- * (openid/profile/email) and incremental Drive backup scope.
- * When no client ID is configured the requests are inert and signIn()
- * throws GOOGLE_SETUP_NEEDED — never a fake login.
+ * Hook used once by AppProvider. Basic sign-in (openid/profile/email)
+ * and incremental Drive backup scope. Never a fake login: failures
+ * throw and the UI shows a localized error.
  */
 export function useGoogleAuth() {
   const [profile, setProfile] = useState<GoogleProfile | null>(null);
-  const pending = useRef<Pending | null>(null);
-  const clientId = GOOGLE_CLIENT_ID;
-  const redirectUri = googleRedirectUri();
-  const base = { clientId, redirectUri, responseType: AuthSession.ResponseType.Code, usePKCE: true };
-  /* No androidClientId/iosClientId: expo-auth-session's Google provider picks
-   * config[Platform.select({ ios: 'iosClientId', android: 'androidClientId',
-   * default: 'webClientId' })] ?? config.clientId, so omitting the native IDs
-   * and passing the web client as both `clientId` and `webClientId` makes
-   * every platform send the web client ID in the browser OAuth request. */
-  const [reqBasic, resBasic, promptBasic] = Google.useIdTokenAuthRequest({
-    clientId: GOOGLE_CLIENT_ID,
-    webClientId: GOOGLE_CLIENT_ID,
-    scopes: ['openid', 'profile', 'email'],
-    selectAccount: true,
-  });
-  const [reqDrive, resDrive, promptDrive] = AuthSession.useAuthRequest(
-    { ...base, scopes: ['openid', 'email', DRIVE_SCOPE] }, discovery);
 
   useEffect(() => { void loadGoogleProfile().then(setProfile); }, []);
 
-  const finish = useCallback(async (
-    res: AuthSession.AuthSessionResult | null, req: AuthSession.AuthRequest | null,
-  ) => {
-    if (!res || !pending.current) return;
-    const p = pending.current; pending.current = null;
-    try {
-      if (res.type !== 'success') throw new Error('GOOGLE_CANCELLED');
-      if (res.params.id_token) {
-        const c = decodeJwtPayload(res.params.id_token);
-        const prof: GoogleProfile = {
-          sub: String(c.sub ?? ''), name: String(c.name ?? ''), email: String(c.email ?? ''),
-          picture: String(c.picture ?? ''), expiresAt: Number(c.exp ?? 0) * 1000,
-        };
-        if (!prof.sub || !prof.email) throw new Error('GOOGLE_NO_SUB');
-        await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(prof));
-        setProfile(prof);
-        p.resolve(prof);
-        return;
-      }
-      if (!res.params.code) throw new Error('GOOGLE_CANCELLED');
-      const tok = await AuthSession.exchangeCodeAsync({
-        clientId: GOOGLE_CLIENT_ID, code: res.params.code, redirectUri,
-        extraParams: req?.codeVerifier ? { code_verifier: req.codeVerifier } : undefined,
-      }, discovery);
-      accessToken = tok.accessToken;
-      accessTokenScopes = (tok.scope ?? '').split(' ').filter(Boolean);
-      accessTokenExpiresAt = Date.now() + (tok.expiresIn ?? 3600) * 1000;
-      let prof: GoogleProfile;
-      if (tok.idToken) {
-        const c = decodeJwtPayload(tok.idToken);
-        prof = {
-          sub: String(c.sub ?? ''), name: String(c.name ?? ''), email: String(c.email ?? ''),
-          picture: String(c.picture ?? ''), expiresAt: Number(c.exp ?? 0) * 1000,
-        };
-      } else {
-        const r = await fetch(discovery.userInfoEndpoint!, {
-          headers: { Authorization: `Bearer ${tok.accessToken}` },
-        });
-        if (!r.ok) throw new Error('GOOGLE_USERINFO_FAILED');
-        const u = await r.json() as Record<string, unknown>;
-        prof = {
-          sub: String(u.sub ?? ''), name: String(u.name ?? ''), email: String(u.email ?? ''),
-          picture: String(u.picture ?? ''), expiresAt: accessTokenExpiresAt,
-        };
-      }
-      if (!prof.sub) throw new Error('GOOGLE_NO_SUB');
-      await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(prof));
-      setProfile(prof);
-      p.resolve(prof);
-    } catch (e) { p.reject(e instanceof Error ? e : new Error('GOOGLE_FAILED')); }
-  }, [redirectUri]);
-
-  useEffect(() => { void finish(resBasic, reqBasic); }, [resBasic, reqBasic, finish]);
-  useEffect(() => { void finish(resDrive, reqDrive); }, [resDrive, reqDrive, finish]);
-
-  const start = useCallback(async (drive: boolean): Promise<GoogleProfile> => {
-    if (!googleConfigured()) throw new Error('GOOGLE_SETUP_NEEDED');
-    return new Promise<GoogleProfile>((resolve, reject) => {
-      pending.current = { resolve, reject };
-      (drive ? promptDrive() : promptBasic()).catch((e: unknown) => {
-        pending.current = null;
-        reject(e instanceof Error ? e : new Error('GOOGLE_FAILED'));
-      });
-    });
-  }, [promptBasic, promptDrive]);
-
-  const signIn = useCallback(() => start(false), [start]);
+  const signIn = useCallback(async (): Promise<GoogleProfile> => {
+    const prof = await authorize(false);
+    setProfile(prof);
+    return prof;
+  }, []);
   /** Incremental consent: only called when enabling cloud backup/restore. */
   const ensureDriveAccess = useCallback(async (): Promise<string> => {
     const existing = getAccessToken(DRIVE_SCOPE);
     if (existing) return existing;
-    await start(true);
+    const prof = await authorize(true);
+    setProfile(prof);
     const tok = getAccessToken(DRIVE_SCOPE);
     if (!tok) throw new Error('GOOGLE_DRIVE_SCOPE_DENIED');
     return tok;
-  }, [start]);
+  }, []);
   const signOut = useCallback(async () => {
     const tok = accessToken;
     accessToken = null; accessTokenScopes = []; accessTokenExpiresAt = 0;
     setProfile(null);
     await AsyncStorage.removeItem(PROFILE_KEY);
     if (tok) {
-      await AuthSession.revokeAsync({ token: tok }, discovery).catch(() => undefined);
+      await fetch(REVOKE_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token: tok }).toString(),
+      }).catch(() => undefined);
     }
   }, []);
   return { profile, signIn, signOut, ensureDriveAccess, configured: googleConfigured() };

@@ -24,9 +24,10 @@ export const MARKET_RISK_NOTICE: Record<Lang, string> = {
 
 /**
  * Terms / Privacy links for the sign-in card and the footer.
- * Each link is its own full-width button on its own row, so long
- * translations (German, French, Russian, Hindi…) wrap inside the button
- * instead of colliding with the neighbouring link or leaving the screen.
+ * Original look: both links side by side on one row, each in exactly
+ * half the row, so long translations (German, French, Russian, Hindi…)
+ * wrap inside their own half in all 12 languages instead of colliding
+ * with the neighbouring link or leaving the screen.
  */
 export function LegalLinks({ className = '' }: { className?: string }) {
   const { t, lang } = useApp();

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>LuminaSouls DEX — Returning to the app</title>
+<style>
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center;
+    background: #160a2e; color: #f5ead2; font-family: system-ui, sans-serif;
+    text-align: center; padding: 24px; box-sizing: border-box; }
+  a.btn { display: inline-block; margin-top: 18px; padding: 14px 28px;
+    border-radius: 999px; background: #f5c451; color: #241203;
+    font-weight: 800; text-decoration: none; }
+  p { color: #cbb8e8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>LuminaSouls DEX</h1>
+  <p>Returning to the app…<br>جارٍ الرجوع إلى التطبيق…</p>
+  <a class="btn" id="back" href="xyz.luminasouls.dex://oauthredirect">Open LuminaSouls DEX · افتح التطبيق</a>
+</main>
+<script>
+  // Google OAuth bridge for the mobile app.
+  // Google redirects here (HTTPS, registered on the WEB OAuth client)
+  // with the result in the query and/or fragment. Forward everything,
+  // untouched, into the app through a package-qualified Android intent
+  // so only xyz.luminasouls.dex can receive it. Nothing is stored,
+  // logged, or sent anywhere else by this page.
+  (function () {
+    var params = new URLSearchParams();
+    [location.search, location.hash].forEach(function (part) {
+      new URLSearchParams(part.replace(/^[?#]/, '')).forEach(function (v, k) {
+        params.set(k, v);
+      });
+    });
+    var qs = params.toString();
+    var deepLink = 'xyz.luminasouls.dex://oauthredirect' + (qs ? '?' + qs : '');
+    var intentUrl = 'intent://oauthredirect' + (qs ? '?' + qs : '')
+      + '#Intent;scheme=xyz.luminasouls.dex;package=xyz.luminasouls.dex;end';
+    document.getElementById('back').href = deepLink;
+    // Automatic return; the button above is the fallback if the
+    // browser blocks automatic intent navigation.
+    location.replace(intentUrl);
+    setTimeout(function () { location.replace(deepLink); }, 1200);
+  })();
+</script>
+</body>
+</html>
