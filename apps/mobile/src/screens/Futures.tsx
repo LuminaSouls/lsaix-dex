@@ -152,16 +152,19 @@ function FuturesSim() {
     <Pressable key={label} onPress={onPress} accessibilityRole="button"
       accessibilityState={{ selected: active }}
       style={({ pressed }) => ({
-        minHeight: 44, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
+        minHeight: 44, maxWidth: '100%', flexShrink: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
         borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
         backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
         opacity: pressed ? 0.8 : 1,
       })}>
-      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14 }}>{label}</Text>
+      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
     </Pressable>
   );
   const confirmRow = (k: string, v: string) => (
-    <Row key={k}><Text style={s.label}>{k}</Text><Text style={s.value}>{v}</Text></Row>
+    <Row key={k}>
+      <Text style={[s.label, { flex: 1 }]}>{k}</Text>
+      <Text style={[s.value, { maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' }]}>{v}</Text>
+    </Row>
   );
   const closeMark = confirmClose ? markPrice(confirmClose.symbol, now) : 0;
   const closePnl = confirmClose ? pnlAt(confirmClose, closeMark) : 0;
@@ -284,6 +287,7 @@ function FuturesSim() {
                   </Text>
                   <Text style={{
                     color: pnl >= 0 ? colors.success : colors.danger, fontWeight: '900',
+                    flexShrink: 1, minWidth: 0, textAlign: app.rtl ? 'left' : 'right',
                   }}>
                     {pnl >= 0 ? '+' : ''}{fmtUsd(pnl)} USDT
                   </Text>
@@ -335,9 +339,11 @@ function FuturesSim() {
         <View style={{
           backgroundColor: colors.bg2, borderTopColor: colors.goldDark, borderTopWidth: 1,
           borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 22, gap: 12,
-          width: '100%', maxWidth: 560, alignSelf: 'center',
+          width: '100%', maxWidth: 560, alignSelf: 'center', maxHeight: '92%',
         }}>
           <Title>{t.confirmOpenPosition}</Title>
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 12 }}
+            keyboardShouldPersistTaps="handled">
           <Sub>{t.futuresConfirmNote}</Sub>
           {confirmRow(t.coin, `${symbol}/USDT`)}
           {confirmRow(t.side, side === 'long' ? t.long : t.short)}
@@ -349,6 +355,7 @@ function FuturesSim() {
           {stopLoss !== null && confirmRow(t.stopLoss, `${fmtPrice(stopLoss)} USDT`)}
           {takeProfit !== null && confirmRow(t.takeProfit, `${fmtPrice(takeProfit)} USDT`)}
           {confirmRow(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
+          </ScrollView>
           <ConfirmPair rejectLabel={t.reject} onReject={() => setConfirmOpen(false)}
             confirmLabel={t.confirm} disabled={!!formError}
             onConfirm={() => run(async () => {
@@ -371,9 +378,11 @@ function FuturesSim() {
         <View style={{
           backgroundColor: colors.bg2, borderTopColor: colors.goldDark, borderTopWidth: 1,
           borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 22, gap: 12,
-          width: '100%', maxWidth: 560, alignSelf: 'center',
+          width: '100%', maxWidth: 560, alignSelf: 'center', maxHeight: '92%',
         }}>
           <Title>{t.confirmClosePosition}</Title>
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 12 }}
+            keyboardShouldPersistTaps="handled">
           <Sub>{t.futuresConfirmNote}</Sub>
           {!!confirmClose && (<>
             {confirmRow(t.coin, `${confirmClose.symbol}/USDT`)}
@@ -384,6 +393,7 @@ function FuturesSim() {
             {confirmRow(t.pnl, `${closePnl >= 0 ? '+' : ''}${fmtUsd(closePnl)} USDT`)}
             {confirmRow(t.futuresFee, `${fmtUsd(closeFee)} USDT`)}
           </>)}
+          </ScrollView>
           <ConfirmPair rejectLabel={t.reject} onReject={() => setConfirmClose(null)}
             confirmLabel={t.closePosition}
             onConfirm={() => run(async () => {
@@ -503,16 +513,19 @@ function FuturesLive() {
     <Pressable key={label} onPress={onPress} accessibilityRole="button"
       accessibilityState={{ selected: active }}
       style={({ pressed }) => ({
-        minHeight: 44, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
+        minHeight: 44, maxWidth: '100%', flexShrink: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
         borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
         backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
         opacity: pressed ? 0.8 : 1,
       })}>
-      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14 }}>{label}</Text>
+      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
     </Pressable>
   );
   const row = (k: string, v: string) => (
-    <Row key={k}><Text style={s.label}>{k}</Text><Text style={s.value}>{v}</Text></Row>
+    <Row key={k}>
+      <Text style={[s.label, { flex: 1 }]}>{k}</Text>
+      <Text style={[s.value, { maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' }]}>{v}</Text>
+    </Row>
   );
   const closeRows = (p: OnchainPosition): [string, string][] => {
     const pMark = markOf(p.symbol);
@@ -699,6 +712,7 @@ function FuturesLive() {
                   </Text>
                   <Text style={{
                     color: p.pnl >= 0 ? colors.success : colors.danger, fontWeight: '900',
+                    flexShrink: 1, minWidth: 0, textAlign: app.rtl ? 'left' : 'right',
                   }}>
                     {p.pnl >= 0 ? '+' : ''}{fmtUsd(p.pnl)} USDT
                   </Text>

@@ -443,7 +443,7 @@ export function FuturesPage() {
         <div className="card">
           <h2>{symbol} / USDT</h2>
           <p className="small muted">{ar ? coin.nameAr : coin.nameEn} · {LIVE ? t('simulatedPrice') : t('futuresLocalBadge')}</p>
-          <p className="num" dir="ltr" style={{ fontSize: 28, fontWeight: 800 }}>
+          <p className="num futures-price" dir="ltr">
             {fmtPrice(price, coin.decimals)} <span className="small muted">USDT</span></p>
           <div className="futures-coins" role="listbox" aria-label={t('navFutures')}>
             {FUTURES_COINS.map((c) => (
@@ -603,7 +603,7 @@ function PositionRow({ pos, mark, onClose, onUpdate, onAddMargin }: {
         <span className={`badge ${pos.direction === 'long' ? 'live' : 'locked'}`}>
           {pos.direction === 'long' ? t('longBtn') : t('shortBtn')} · {pos.leverage}x</span>
         <span className="grow" />
-        <b className="num" style={{ color: pnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+        <b className="num futures-pnl" style={{ color: pnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
           {fmtUsdt(pnl)} ({roe >= 0 ? '+' : ''}{roe.toFixed(2)}%)</b>
       </div>
       <div className="grid cols-3" style={{ marginTop: 10 }}>
@@ -677,7 +677,7 @@ function OnchainPositionRow({ pos, mark, onClose }: {
         <span className={`badge ${pos.isLong ? 'live' : 'locked'}`}>
           {pos.isLong ? t('longBtn') : t('shortBtn')} · {pos.leverage}x</span>
         <span className="grow" />
-        <b className="num" style={{ color: pnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+        <b className="num futures-pnl" style={{ color: pnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
           {fmtUsdt(pnl)} ({roe >= 0 ? '+' : ''}{roe.toFixed(2)}%)</b>
       </div>
       <div className="grid cols-3" style={{ marginTop: 10 }}>

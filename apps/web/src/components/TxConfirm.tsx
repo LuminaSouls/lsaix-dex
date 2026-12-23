@@ -91,6 +91,7 @@ export function useTxConfirm() {
     {req ? (
     <div className="modal-back" onClick={close}>
       <div className="modal tx-modal" role="dialog" aria-modal="true" aria-label={req.title} onClick={(e) => e.stopPropagation()}>
+        <div className="tx-scroll">
         <div className="tx-head">
           <div className="tx-crown" aria-hidden>♛</div>
           <h2>{req.title}</h2>
@@ -115,6 +116,7 @@ export function useTxConfirm() {
               <span className="k"><b>{t('txTotal')} ({t('exclNetworkFee')})</b></span>
               <span className="v num" style={{ color: 'var(--gold)' }}><b>{req.total}</b></span></div>
           )}
+        </div>
         </div>
         <div className="tx-actions">
           <button className="btn ghost" onClick={close}>{t('reject')}</button>

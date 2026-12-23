@@ -789,3 +789,60 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
 }
 .futures-coin.active { border-color: var(--gold); box-shadow: var(--glow-gold); }
 .futures-coin .small { color: var(--muted); }
+
+/* ---------- Trade frame + tx frame containment (all sizes/languages) ----------
+   The futures trade form and the transaction confirmation frame must
+   never drift off-screen or push content outside the viewport, at any
+   width (320px phones to desktop), height (landscape phones), or in
+   any of the 12 languages (long German/French/Russian/Hindi labels,
+   Arabic RTL). Long numbers wrap inside their own cell instead of
+   spilling over the label or past the card edge. */
+/* Tx frame: capped to the viewport, body scrolls inside, the equal
+   accept/reject pair stays pinned and visible at the bottom. */
+.modal-back {
+  padding: max(var(--sp-3), env(safe-area-inset-top, 0px)) var(--sp-3)
+    calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+}
+.tx-modal {
+  display: flex; flex-direction: column; overflow: hidden;
+  width: min(420px, 100%); max-width: min(420px, 100%);
+  max-height: min(92dvh, 720px);
+}
+.tx-scroll {
+  overflow-y: auto; min-height: 0; flex: 1 1 auto;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+.tx-modal .tx-actions { flex: 0 0 auto; }
+.tx-head, .tx-group, .tx-fees { min-width: 0; max-width: 100%; }
+/* Values in kv rows (trade form, positions, tx frame, volume card):
+   wrap at spaces first, anywhere only if a single huge number still
+   does not fit its 62% cell — never overflow the frame. */
+.kv .v.num, .kv .v.mono { white-space: normal; overflow-wrap: anywhere; }
+.stat .v { white-space: normal; overflow-wrap: anywhere; }
+/* Futures price + position PnL: shrink/wrap inside the card. */
+.futures-price {
+  font-size: clamp(22px, 6vw, 28px); font-weight: 800; line-height: 1.2;
+  white-space: normal; overflow-wrap: anywhere; max-width: 100%;
+}
+.futures-pnl {
+  min-width: 0; max-width: 100%; text-align: end;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.futures-coin { min-width: 0; max-width: 100%; }
+.futures-coin b, .futures-coin .num {
+  min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+}
+/* Amount input beside %-buttons / Max / Withdraw: keep a usable
+   minimum and wrap the buttons below on narrow screens instead of
+   squeezing the input or pushing buttons off the card. */
+.row .input.grow { flex: 1 1 120px; min-width: 0; }
+/* Toasts stay fully inside the viewport even at 320px. */
+.toasts { max-width: calc(100vw - 24px); }
+.tx-toast { min-width: min(320px, calc(100vw - 24px)); max-width: 100%; }
+@media (max-width: 359px) {
+  .tx-modal { padding: 14px; }
+  .tx-group { padding: 4px 10px; }
+  .kv { gap: 10px; }
+  .card { padding: var(--sp-3); }
+}
