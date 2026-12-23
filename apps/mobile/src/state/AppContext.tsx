@@ -174,6 +174,17 @@ const ethToWeth = (s0: DemoState, a: TokenSymbol, amtA: bigint, b: TokenSymbol, 
   c.balances.WETH = (BigInt(c.balances.WETH ?? '0') + need).toString();
   return c;
 };
+
+/** Run after the current frame paints (InteractionManager was removed from
+ *  RN core). Background work must never gate entering the app. */
+const deferAfterPaint = (fn: () => void): (() => void) => {
+  let cancelled = false;
+  const raf = requestAnimationFrame(() => {
+    requestAnimationFrame(() => { if (!cancelled) fn(); });
+  });
+  return () => { cancelled = true; cancelAnimationFrame(raf); };
+};
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>('en');
   const [chainId, setChainId] = useState<ChainId>(11155111);
@@ -232,20 +243,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const w = await provisionGoogleWallet(prof.sub);
         if (cancelled) return;
         secretRef.current = w.secret;
+        // Enter immediately: account set = app opens. Everything else
+        // (link record, balances, moderation) runs in the background
+        // after the first frame, never blocking sign-in.
         setMeta(w.meta); setAccount(w.account); setSecretKind('mnemonic');
         setGuest(false);
-        // Record the automatic link (Google account <-> created wallet).
-        const links = await loadWalletLinks();
-        if (!links.some((l) => l.sub === prof.sub
-          && l.address.toLowerCase() === w.account.address.toLowerCase())) {
-          const message = linkMessage(prof, w.account.address);
-          const signature = await w.account.signMessage({ message });
-          const next = [...links, {
-            sub: prof.sub, email: prof.email, address: w.account.address,
-            message, signature, linkedAt: Date.now(),
-          }];
-          setWalletLinks(next); await saveWalletLinks(next);
-        } else setWalletLinks(links);
+        deferAfterPaint(() => {
+          void (async () => {
+            try {
+              const links = await loadWalletLinks();
+              if (!links.some((l) => l.sub === prof.sub
+                && l.address.toLowerCase() === w.account.address.toLowerCase())) {
+                const message = linkMessage(prof, w.account.address);
+                const signature = await w.account.signMessage({ message });
+                const next = [...links, {
+                  sub: prof.sub, email: prof.email, address: w.account.address,
+                  message, signature, linkedAt: Date.now(),
+                }];
+                setWalletLinks(next); await saveWalletLinks(next);
+              } else setWalletLinks(links);
+            } catch { /* link record is bookkeeping; retry next sign-in */ }
+          })();
+        });
       } catch (e) {
         walletSubRef.current = null;
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -372,7 +391,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoMode]);
-  useEffect(() => { if (!demoMode && address) void refresh(); }, [chainId, address, demoMode, refresh]);
+  // Background only: balances/pools load after the first frame paints,
+  // so entering the app right after Google sign-in is never gated on RPC.
+  useEffect(() => {
+    if (demoMode || !address) return;
+    return deferAfterPaint(() => { void refresh(); });
+  }, [chainId, address, demoMode, refresh]);
 
   // No الرمز السري auto-lock: the Google session is the gate; sign-out clears it.
 
@@ -392,7 +416,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     } catch { /* RPC hiccup: keep previous status */ }
   }, [demoMode]);
-  useEffect(() => { setWarnDismissed(false); void refreshModeration(); },
+  useEffect(() => {
+    setWarnDismissed(false);
+    return deferAfterPaint(() => { void refreshModeration(); });
+  },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [address, account?.address]);
   const requireTrading = (allowBanned = false) => {

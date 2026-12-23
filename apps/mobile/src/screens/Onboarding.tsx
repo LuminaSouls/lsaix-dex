@@ -67,7 +67,7 @@ export default function Onboarding() {
           <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 21, textAlign: 'center', flexShrink: 1 }}>
             {t.loginNote}
           </Text>
-          <ErrorText text={err ?? app.error} />
+          <ErrorText text={err ?? (app.error ? localizeError(t, app.error) : null)} />
           {preparing ? (
             <View style={{ alignItems: 'center', gap: 10, paddingVertical: 8 }}>
               {!!app.googleProfile?.picture && (

@@ -22,6 +22,7 @@ import {
 import { isAdminEmail, emailSha256 } from '../src/config/admin';
 import { generateMnemonic, mnemonicToAccount, english } from 'viem/accounts';
 import { sha256 } from '@noble/hashes/sha256';
+import { dict, LANGS } from '../src/i18n';
 
 let pass = 0; let fail = 0;
 const results: string[] = [];
@@ -343,6 +344,18 @@ check('short referral code LS-XXXXXX + legacy decode + registry resolve + self/d
   let dupThrew = false;
   try { demoClaimReferral(res.state, '0x2222222222222222222222222222222222222222', referrer); } catch { dupThrew = true; }
   assert(dupThrew);
+});
+
+check('wallet-creation messages translated in all 12 languages', () => {
+  const en = dict('en');
+  for (const { id } of LANGS) {
+    const d = dict(id);
+    assert(!!d.googlePreparingWallet && !!d.googleProfileOnly && !!d.googleNoWalletYet && !!d.googleWalletReady, id);
+    if (id !== 'en') {
+      assert(d.googlePreparingWallet !== en.googlePreparingWallet, `${id} preparing fell back to English`);
+      assert(d.googleProfileOnly !== en.googleProfileOnly, `${id} profile note fell back to English`);
+    }
+  }
 });
 
 console.log(results.join('\n'));
