@@ -72,14 +72,32 @@ export default function Pools() {
     if (!tv || !p.feesUsd) return '—';
     return `${((p.feesUsd * 365) / tv * 100).toFixed(1)}%`;
   };
-  const amountForm = (a: TokenSymbol, b: TokenSymbol) => (
+  // Existing pool: typing one side quotes the proportional other side from
+  // live reserves, so amounts always match the pool ratio.
+  const amountForm = (a: TokenSymbol, b: TokenSymbol) => {
+    const pool = pools.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+    const fwd = pool?.a === a;
+    const rA = pool ? (fwd ? pool.reserveA : pool.reserveB) : 0n;
+    const rB = pool ? (fwd ? pool.reserveB : pool.reserveA) : 0n;
+    const onA = (v: string) => {
+      setAmtA(v);
+      const inA = parseAmount(v, tokenBySymbol(a).decimals);
+      if (rA > 0n && rB > 0n && inA > 0n) setAmtB(fmt(inA * rB / rA, tokenBySymbol(b).decimals, 8).replace(/,/g, ''));
+    };
+    const onB = (v: string) => {
+      setAmtB(v);
+      const inB = parseAmount(v, tokenBySymbol(b).decimals);
+      if (rA > 0n && rB > 0n && inB > 0n) setAmtA(fmt(inB * rA / rB, tokenBySymbol(a).decimals, 8).replace(/,/g, ''));
+    };
+    return (
     <>
       <Row><TokenBadge symbol={a} /><Text style={s.label}>{t.balance}: {fmt(app.balances[a] ?? 0n, tokenBySymbol(a).decimals)}</Text></Row>
-      <Field value={amtA} onChangeText={setAmtA} placeholder="0.0" keyboardType="decimal-pad" />
+      <Field value={amtA} onChangeText={onA} placeholder="0.0" keyboardType="decimal-pad" />
       <Row><TokenBadge symbol={b} /><Text style={s.label}>{t.balance}: {fmt(app.balances[b] ?? 0n, tokenBySymbol(b).decimals)}</Text></Row>
-      <Field value={amtB} onChangeText={setAmtB} placeholder="0.0" keyboardType="decimal-pad" />
+      <Field value={amtB} onChangeText={onB} placeholder="0.0" keyboardType="decimal-pad" />
     </>
-  );
+    );
+  };
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>

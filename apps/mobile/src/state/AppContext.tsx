@@ -553,7 +553,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (demoMode) { await applyDemo(demoAddLiquidity(ethToWeth(stateRef.current.demo!, a, amtA, b, amtB), a === 'ETH' ? 'WETH' : a, b === 'ETH' ? 'WETH' : b, amtA, amtB)); await logActivity('createPool', `${a}/${b}`, true); }
       else await runTx('createPool', `${a}/${b}`, async () => {
         const acc = requireAccount();
-        const h = await createPairOnChain(acc, a, b); await waitTx(h);
+        const h = await createPairOnChain(acc, a, b); if (!/^0x0+$/.test(h)) await waitTx(h); // zero hash = pair already existed
         return addLiquidityOnChain(acc, a, b, amtA, amtB, 0.5);
       });
     },

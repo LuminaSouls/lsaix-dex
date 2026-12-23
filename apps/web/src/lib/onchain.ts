@@ -155,7 +155,28 @@ export interface OnchainPoolView {
  *  one failing pair read must not hide every other position (the live UI
  *  previously rendered demo pools with lpMine=0, so real LP never showed). */
 export async function readPools(user: Address | null): Promise<OnchainPoolView[]> {
-  const rows = await Promise.all(POOL_PAIRS.map(async ([a, b]): Promise<OnchainPoolView | null> => {
+  // Configured pairs PLUS every pool actually created on the factory whose
+  // tokens are known (e.g. a user-created SOUL/tDAI). Without discovery the
+  // UI treated an existing pool as "create pool", never quoted its ratio,
+  // and add-liquidity reverted InsufficientAAmount on mismatched amounts.
+  const pairs: [TokenSymbol, TokenSymbol][] = [...POOL_PAIRS];
+  try {
+    const addrs = await readAllPairs();
+    const discovered = await Promise.all(addrs.map(async (pair) => {
+      try {
+        const [t0, t1] = await Promise.all([
+          read<Address>(pair, pairAbi as never, 'token0'),
+          read<Address>(pair, pairAbi as never, 'token1'),
+        ]);
+        const s0 = tokenByAddress(t0)?.symbol, s1 = tokenByAddress(t1)?.symbol;
+        return s0 && s1 ? [s0, s1] as [TokenSymbol, TokenSymbol] : null;
+      } catch { return null; }
+    }));
+    for (const d of discovered) {
+      if (d && !pairs.some(([x, y]) => (x === d[0] && y === d[1]) || (x === d[1] && y === d[0]))) pairs.push(d);
+    }
+  } catch { /* factory read failed: configured pairs still load */ }
+  const rows = await Promise.all(pairs.map(async ([a, b]): Promise<OnchainPoolView | null> => {
     try {
       const info = await readPool(a, b);
       if (!info) return null;
@@ -275,20 +296,44 @@ export async function swapOnchain(from: TokenSymbol, to: TokenSymbol, amountIn: 
   }
   return write(CONTRACTS.router, routerAbi as never, 'swapExactTokensForTokens', [amountIn, minOut, path, account, deadline()]);
 }
+/** Router-optimal deposit amounts for an existing pool: the router only
+ *  pulls the proportional side, and mins of 99% of the *desired* amounts
+ *  revert InsufficientAAmount/BAmount whenever the typed ratio differs
+ *  from the pool ratio (exactly the SOUL/tDAI failure). Quote the optimal
+ *  pair from live reserves first; a brand-new pool keeps desired amounts. */
+async function optimalAmounts(a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint): Promise<[bigint, bigint]> {
+  try {
+    const info = await readPool(a, b);
+    if (!info) return [amtA, amtB];
+    const aIs0 = info.token0.toLowerCase() === addrOf(a).toLowerCase();
+    const rA = aIs0 ? info.reserve0 : info.reserve1;
+    const rB = aIs0 ? info.reserve1 : info.reserve0;
+    if (rA === 0n || rB === 0n) return [amtA, amtB];
+    const amtBOptimal = (amtA * rB) / rA;
+    if (amtBOptimal <= amtB) return [amtA, amtBOptimal];
+    return [(amtB * rA) / rB, amtB];
+  } catch { return [amtA, amtB]; }
+}
 export async function addLiquidityOnchain(a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint): Promise<Hash> {
   const account = await requireTradingWallet();
   if (a === 'ETH' || b === 'ETH') {
     const token = a === 'ETH' ? b : a;
-    const amtToken = a === 'ETH' ? amtB : amtA;
-    const amtEth = a === 'ETH' ? amtA : amtB;
+    const [amtToken, amtEth] = await optimalAmounts(token, 'WETH',
+      a === 'ETH' ? amtB : amtA, a === 'ETH' ? amtA : amtB);
+    if (amtToken <= 0n || amtEth <= 0n) throw new Error('INSUFFICIENT');
+    await requireBalance(token, account, amtToken);
     await ensureAllowance(token, account, CONTRACTS.router, amtToken);
     return write(CONTRACTS.router, routerAbi as never, 'addLiquidityETH',
       [addrOf(token), amtToken, (amtToken * 99n) / 100n, (amtEth * 99n) / 100n, account, deadline()], amtEth);
   }
-  await ensureAllowance(a, account, CONTRACTS.router, amtA);
-  await ensureAllowance(b, account, CONTRACTS.router, amtB);
+  const [optA, optB] = await optimalAmounts(a, b, amtA, amtB);
+  if (optA <= 0n || optB <= 0n) throw new Error('INSUFFICIENT');
+  await requireBalance(a, account, optA);
+  await requireBalance(b, account, optB);
+  await ensureAllowance(a, account, CONTRACTS.router, optA);
+  await ensureAllowance(b, account, CONTRACTS.router, optB);
   return write(CONTRACTS.router, routerAbi as never, 'addLiquidity',
-    [addrOf(a), addrOf(b), amtA, amtB, (amtA * 99n) / 100n, (amtB * 99n) / 100n, account, deadline()]);
+    [addrOf(a), addrOf(b), optA, optB, (optA * 99n) / 100n, (optB * 99n) / 100n, account, deadline()]);
 }
 export async function removeLiquidityOnchain(a: TokenSymbol, b: TokenSymbol, liquidity: bigint): Promise<Hash> {
   const account = await requireTradingWallet();

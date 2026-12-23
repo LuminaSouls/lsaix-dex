@@ -45,7 +45,29 @@ export async function fetchPools(address: Address | null): Promise<OnChainPool[]
   const client = publicClient(11155111);
   // Parallel + per-pool resilience: previously one failing pair read threw
   // and refresh() discarded every pool, hiding real LP positions.
-  const rows = await Promise.all(POOL_PAIRS.map(async ([a, b]): Promise<OnChainPool | null> => {
+  // Configured pairs PLUS every pool actually created on the factory whose
+  // tokens are known (e.g. a user-created SOUL/tDAI); otherwise the UI
+  // treats an existing pool as new and add-liquidity reverts on ratio.
+  const pairs: [TokenSymbol, TokenSymbol][] = [...POOL_PAIRS];
+  try {
+    const len = Number(await client.readContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'allPairsLength' }));
+    const addrs = await Promise.all(Array.from({ length: Math.min(len, 64) }, (_, i) =>
+      client.readContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'allPairs', args: [BigInt(i)] })));
+    const discovered = await Promise.all(addrs.map(async (pair) => {
+      try {
+        const [t0, t1] = await Promise.all([
+          client.readContract({ address: pair, abi: pairAbi, functionName: 'token0' }),
+          client.readContract({ address: pair, abi: pairAbi, functionName: 'token1' }),
+        ]);
+        const s0 = tokenByAddress(t0)?.symbol, s1 = tokenByAddress(t1)?.symbol;
+        return s0 && s1 ? [s0, s1] as [TokenSymbol, TokenSymbol] : null;
+      } catch { return null; }
+    }));
+    for (const d of discovered) {
+      if (d && !pairs.some(([x, y]) => (x === d[0] && y === d[1]) || (x === d[1] && y === d[0]))) pairs.push(d);
+    }
+  } catch { /* factory read failed: configured pairs still load */ }
+  const rows = await Promise.all(pairs.map(async ([a, b]): Promise<OnChainPool | null> => {
     try {
       const ta = tokenBySymbol(a).address, tb = tokenBySymbol(b).address;
       if (!ta || !tb || ta === ZERO || tb === ZERO) return null;
@@ -207,18 +229,46 @@ export async function swapOnChain(account: LocalAccount, from: TokenSymbol, to: 
   if (to === 'ETH') return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'swapExactTokensForETH', args: [amountIn, minOut, path, account.address, dl] });
   return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'swapExactTokensForTokens', args: [amountIn, minOut, path, account.address, dl] });
 }
+/** Router-optimal deposit amounts for an existing pool (see web twin):
+ *  mins off the desired amounts revert InsufficientAAmount/BAmount when
+ *  the typed ratio differs from the pool ratio. New pool keeps desired. */
+async function optimalAmounts(a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint): Promise<[bigint, bigint]> {
+  try {
+    const c = publicClient(11155111);
+    const pair = await c.readContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'getPair', args: [pathAddr(a), pathAddr(b)] });
+    if (!pair || pair === ZERO) return [amtA, amtB];
+    const [reserves, token0] = await Promise.all([
+      c.readContract({ address: pair, abi: pairAbi, functionName: 'getReserves' }),
+      c.readContract({ address: pair, abi: pairAbi, functionName: 'token0' }),
+    ]);
+    const aIs0 = token0.toLowerCase() === pathAddr(a).toLowerCase();
+    const rA = aIs0 ? reserves[0] : reserves[1];
+    const rB = aIs0 ? reserves[1] : reserves[0];
+    if (rA === 0n || rB === 0n) return [amtA, amtB];
+    const amtBOptimal = (amtA * rB) / rA;
+    if (amtBOptimal <= amtB) return [amtA, amtBOptimal];
+    return [(amtB * rA) / rB, amtB];
+  } catch { return [amtA, amtB]; }
+}
 export async function addLiquidityOnChain(account: LocalAccount, a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint, slippagePct: number): Promise<Hash> {
   assertTradingChain(11155111);
   const w = walletClient(account);
   const min = (v: bigint) => v * BigInt(Math.round((100 - slippagePct) * 100)) / 10000n;
   if (a === 'ETH' || b === 'ETH') {
-    const token = a === 'ETH' ? b : a; const amtToken = a === 'ETH' ? amtB : amtA; const amtEth = a === 'ETH' ? amtA : amtB;
+    const token = a === 'ETH' ? b : a;
+    const [amtToken, amtEth] = await optimalAmounts(token, 'WETH', a === 'ETH' ? amtB : amtA, a === 'ETH' ? amtA : amtB);
+    if (amtToken <= 0n || amtEth <= 0n) throw new Error('INSUFFICIENT');
+    await requireBalance(account, token, amtToken);
     await ensureAllowance(account, pathAddr(token), CONTRACTS.router, amtToken);
     return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'addLiquidityETH', args: [pathAddr(token), amtToken, min(amtToken), min(amtEth), account.address, deadline()], value: amtEth });
   }
-  await ensureAllowance(account, pathAddr(a), CONTRACTS.router, amtA);
-  await ensureAllowance(account, pathAddr(b), CONTRACTS.router, amtB);
-  return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'addLiquidity', args: [pathAddr(a), pathAddr(b), amtA, amtB, min(amtA), min(amtB), account.address, deadline()] });
+  const [optA, optB] = await optimalAmounts(a, b, amtA, amtB);
+  if (optA <= 0n || optB <= 0n) throw new Error('INSUFFICIENT');
+  await requireBalance(account, a, optA);
+  await requireBalance(account, b, optB);
+  await ensureAllowance(account, pathAddr(a), CONTRACTS.router, optA);
+  await ensureAllowance(account, pathAddr(b), CONTRACTS.router, optB);
+  return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'addLiquidity', args: [pathAddr(a), pathAddr(b), optA, optB, min(optA), min(optB), account.address, deadline()] });
 }
 export async function removeLiquidityOnChain(account: LocalAccount, pool: OnChainPool, pct: number): Promise<Hash> {
   assertTradingChain(11155111);
@@ -233,6 +283,12 @@ export async function removeLiquidityOnChain(account: LocalAccount, pool: OnChai
 }
 export async function createPairOnChain(account: LocalAccount, a: TokenSymbol, b: TokenSymbol): Promise<Hash> {
   assertTradingChain(11155111);
+  // Existing pair: createPair would revert PairExists — adding liquidity
+  // to it is the correct flow, so report success without a transaction.
+  const existing = await publicClient(11155111).readContract({
+    address: CONTRACTS.factory, abi: factoryAbi, functionName: 'getPair', args: [pathAddr(a), pathAddr(b)],
+  }).catch(() => ZERO);
+  if (existing && existing !== ZERO) return '0x0000000000000000000000000000000000000000000000000000000000000000' as Hash;
   return walletClient(account).writeContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'createPair', args: [pathAddr(a), pathAddr(b)] });
 }
 export async function faucetOnChain(account: LocalAccount): Promise<Hash> {

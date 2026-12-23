@@ -447,6 +447,7 @@ export function localizeError(t: Dict, msg: string): string {
   if (has('InsufficientSoulForFee', 'NEED_SOUL_FEE')) return t.needSoulFee;
   if (has('InsufficientFaucetBalance', 'FAUCET_EMPTY')) return t.faucetEmpty;
   if (has('CooldownActive', 'COOLDOWN')) return t.faucetWait;
+  if (has('InsufficientAAmount', 'InsufficientBAmount', '0x8dc525d1', '0xef71d091')) return t.liquidityRatio;
   if (has('InsufficientLiquidity', 'LIQUIDITY_TOO_LOW')) return t.liquidityTooLow;
   if (has('InsufficientOutputAmount', 'SLIPPAGE', 'Expired', 'ExcessiveInputAmount')) return t.swapBalanceChanged;
   if (has('NO_ROUTE', 'PairNotFound', 'SoulFeePairMissing')) return t.noRoute;

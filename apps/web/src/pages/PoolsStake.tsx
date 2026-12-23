@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { POOL_PAIRS, type TokenSymbol } from '../config';
 import { useApp } from '../state/AppContext';
 import { DemoBadge, Empty, Progress, Stat, TestnetBadge, TokenIcon, TokenPicker, useBalance } from '../components/ui';
@@ -33,14 +33,43 @@ export function PoolsPage() {
     : demo.pools;
   const pool = pools.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
 
+  const formRef = useRef<HTMLDivElement>(null);
+  const amtARef = useRef<HTMLInputElement>(null);
+  const quoteOther = (fromA: boolean, v: string, pa: TokenSymbol, pb: TokenSymbol,
+    reserveA: string, reserveB: string) => {
+    const rA = BigInt(reserveA), rB = BigInt(reserveB);
+    if (rA <= 0n || rB <= 0n) return;
+    if (fromA) {
+      const inA = parseAmount(v, pa);
+      if (inA > 0n) setAmtB(fmtRaw((inA * rB) / rA, pb, 8).replace(/,/g, ''));
+    } else {
+      const inB = parseAmount(v, pb);
+      if (inB > 0n) setAmtA(fmtRaw((inB * rA) / rB, pa, 8).replace(/,/g, ''));
+    }
+  };
   const onAmtA = (v: string) => {
     setAmtA(v);
-    if (pool && BigInt(pool.reserveA) > 0n) {
+    if (pool) {
       const fwd = pool.a === a;
-      const rA = BigInt(fwd ? pool.reserveA : pool.reserveB), rB = BigInt(fwd ? pool.reserveB : pool.reserveA);
-      const inA = parseAmount(v, a);
-      if (inA > 0n && rA > 0n) setAmtB(fmtRaw((inA * rB) / rA, b, 8).replace(/,/g, ''));
+      quoteOther(true, v, a, b, fwd ? pool.reserveA : pool.reserveB, fwd ? pool.reserveB : pool.reserveA);
     }
+  };
+  const onAmtB = (v: string) => {
+    setAmtB(v);
+    if (pool) {
+      const fwd = pool.a === a;
+      quoteOther(false, v, a, b, fwd ? pool.reserveA : pool.reserveB, fwd ? pool.reserveB : pool.reserveA);
+    }
+  };
+  // Card "Add liquidity": select that pair, prefill the proportional
+  // second amount, and scroll the add form into view + focus it.
+  const selectPool = (p: { a: TokenSymbol; b: TokenSymbol; reserveA: string; reserveB: string }) => {
+    setA(p.a); setB(p.b);
+    quoteOther(true, amtA, p.a, p.b, p.reserveA, p.reserveB);
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      amtARef.current?.focus({ preventScroll: true });
+    });
   };
   const add = async () => {
     setBusy(true);
@@ -115,7 +144,7 @@ export function PoolsPage() {
                     <span className="v num">{fmtRaw(p.reserveA, p.a, 4)} {p.a} / {fmtRaw(p.reserveB, p.b, 4)} {p.b}</span></div>
                   <div className="kv"><span className="k">{t('yourShare')}</span>
                     <span className="v num">{BigInt(p.lpMine) > 0n ? `${share.toFixed(4)}% · ${fmtRaw(p.lpMine, 'SOUL', 8)} LP` : '—'}</span></div>
-                  <button className="btn primary block" onClick={() => { setA(p.a); setB(p.b); }}>
+                  <button className="btn primary block" onClick={() => selectPool(p)}>
                     {t('addLiquidity')}
                   </button>
                 </div>
@@ -147,18 +176,18 @@ export function PoolsPage() {
             </div>
           )}
         </div>
-        <div className="card glow">
-          <h2>{pool ? t('addLiquidity') : t('createPool')}</h2>
+        <div className="card glow" ref={formRef} id="add-liquidity-form" style={{ scrollMarginTop: 90 }}>
+          <h2>{pool ? `${t('addLiquidity')}: ${a}/${b}` : t('createPool')}</h2>
           <label className="field"><span>{t('amountA')} · {t('balance')}: <span className="num">{fmtRaw(balA, a, 6)}</span></span>
             <div className="row">
-              <input className="input grow" dir="ltr" inputMode="decimal" value={amtA}
+              <input ref={amtARef} className="input grow" dir="ltr" inputMode="decimal" value={amtA}
                 onChange={(e) => onAmtA(e.target.value.replace(/[^0-9.]/g, ''))} />
               <button className="token-btn" onClick={() => setPicker('a')}><TokenIcon sym={a} size={26} />{a} ▾</button>
             </div></label>
           <label className="field"><span>{t('amountB')} · {t('balance')}: <span className="num">{fmtRaw(balB, b, 6)}</span></span>
             <div className="row">
               <input className="input grow" dir="ltr" inputMode="decimal" value={amtB}
-                onChange={(e) => setAmtB(e.target.value.replace(/[^0-9.]/g, ''))} />
+                onChange={(e) => onAmtB(e.target.value.replace(/[^0-9.]/g, ''))} />
               <button className="token-btn" onClick={() => setPicker('b')}><TokenIcon sym={b} size={26} />{b} ▾</button>
             </div></label>
           {pool && (
