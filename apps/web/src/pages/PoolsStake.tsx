@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { POOL_PAIRS, type TokenSymbol } from '../config';
 import { useApp } from '../state/AppContext';
-import { DemoBadge, Empty, Progress, Stat, TestnetBadge, TokenIcon, TokenPicker, useBalance } from '../components/ui';
+import { DemoBadge, Empty, GoogleG, Progress, Stat, TestnetBadge, TokenIcon, TokenPicker, useBalance } from '../components/ui';
 import {
   DEMO_REWARDS_POOL_SOUL, STAKE_TIERS, demoAddLiquidity, demoClaimRewards, demoClaimStakingPoints,
   demoPendingPoints, demoPendingRewards, demoRemoveLiquidity, demoStake, demoTotalStaked,
@@ -12,7 +12,7 @@ import { useTxConfirm } from '../components/TxConfirm';
 import { addLiquidityOnchain, claimStakingPointsOnchain, claimStakingRewardsOnchain, readLpBalance, readPool, removeLiquidityOnchain, stakeOnchain, unstakeOnchain } from '../lib/onchain';
 
 export function PoolsPage() {
-  const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, refreshOnchain, onchainPools } = useApp();
+  const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, refreshOnchain, onchainPools, onchainBalances, go } = useApp();
   const tx = useTxConfirm();
   const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
   const [a, setA] = useState<TokenSymbol>('SOUL');
@@ -23,6 +23,12 @@ export function PoolsPage() {
   const [busy, setBusy] = useState(false);
   const [removePct, setRemovePct] = useState<Record<string, number>>({});
   const balA = useBalance(a), balB = useBalance(b);
+  const ethBal = useBalance('ETH');
+  const balancesLoaded = !deployed || onchainBalances !== null;
+  const amtARaw = parseAmount(amtA, a), amtBRaw = parseAmount(amtB, b);
+  const liquidityInsufficient = deployed && balancesLoaded && (
+    amtARaw > balA || amtBRaw > balB || ethBal === 0n
+    || (a === 'ETH' && amtARaw >= balA) || (b === 'ETH' && amtBRaw >= balB));
   // Live mode must render chain pools/LP, never the demo simulator state
   // (demo lpMine stays 0, which hid real liquidity positions).
   const pools = deployed
@@ -205,9 +211,20 @@ export function PoolsPage() {
               <button key={`${x}/${y}`} className="chip" onClick={() => { setA(x); setB(y); }}>{x}/{y}</button>
             ))}
           </div>
-          <button className="btn primary big block" disabled={busy} onClick={() => tx.confirm({ title: `${t('addLiquidity')}: ${a}/${b}`, rows: [[a, amtA], [b, amtB]], platformFeeSoul: null, networkFee: netFee, total: `${amtA} ${a} + ${amtB} ${b}`, action: add })}>
-            {pool ? t('addLiquidity') : t('createPool')}
-          </button>
+          {deployed && !address ? (
+            <button className="btn primary big block" onClick={() => go('settings')}>
+              <GoogleG /> {t('googleSignIn')}
+            </button>
+          ) : (
+            <button className="btn primary big block"
+              disabled={busy || !balancesLoaded || amtARaw <= 0n || amtBRaw <= 0n || liquidityInsufficient}
+              onClick={() => tx.confirm({ title: `${t('addLiquidity')}: ${a}/${b}`, rows: [[a, amtA], [b, amtB]], platformFeeSoul: null, networkFee: netFee, total: `${amtA} ${a} + ${amtB} ${b}`, action: add })}>
+              {!balancesLoaded ? t('loading')
+                : amtARaw <= 0n || amtBRaw <= 0n ? t('enterAmount')
+                  : liquidityInsufficient ? t('insufficient')
+                    : pool ? t('addLiquidity') : t('createPool')}
+            </button>
+          )}
         </div>
       </div>
       <TokenPicker open={picker !== null} exclude={picker === 'a' ? b : a} onClose={() => setPicker(null)}

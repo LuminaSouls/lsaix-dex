@@ -156,6 +156,8 @@ export function WalletPage() {
   }, [deployed, address, demo.badges, errText]);
   const qr = address ? qrMatrix(address) : null;
   const claim = () => {
+    if (deployed && !address) { go('settings'); return; }
+    if (ethConfirmedZero || cooldownLeft > 0) return;
     tx.confirm({
       title: t('claimFaucet'),
       rows: FAUCET_AMOUNTS.map((f) => [f.symbol, `+${f.amount} ${f.symbol}`] as [string, string]),
@@ -413,11 +415,17 @@ export function WalletPage() {
                 <a key={f.url} className="btn sm" href={f.url} target="_blank" rel="noopener noreferrer">{f.name} ↗</a>
               ))}
             </div>
-            <button className="btn violet big block" disabled={busy || ethConfirmedZero || cooldownLeft > 0} onClick={() => void claim()}>
-              {cooldownLeft > 0
-                ? <>⏳ {t('faucetCooldown')} <span className="num" dir="ltr">{cooldownText}</span></>
-                : t('claimFaucet')}
-            </button>
+            {deployed && !address ? (
+              <button className="btn primary big block" onClick={() => go('settings')}>
+                <GoogleG /> {t('googleSignIn')}
+              </button>
+            ) : (
+              <button className="btn violet big block" disabled={busy || ethConfirmedZero || cooldownLeft > 0} onClick={() => void claim()}>
+                {cooldownLeft > 0
+                  ? <>⏳ {t('faucetCooldown')} <span className="num" dir="ltr">{cooldownText}</span></>
+                  : t('claimFaucet')}
+              </button>
+            )}
             {deployed && address && (
               <button className="btn ghost block" style={{ marginTop: 8 }}
                 onClick={() => void refreshOnchain()}>
@@ -1233,10 +1241,12 @@ export function GoogleCard() {
     catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
   };
   useEffect(() => {
-    if (agreed && !app.googleProfile && app.googleConfigured && btnRef.current) {
-      renderGoogleButton(btnRef.current, app.setGoogleProfile,
+    const el = btnRef.current;
+    if (agreed && !app.googleProfile && app.googleConfigured && el) {
+      renderGoogleButton(el, app.setGoogleProfile,
         (e) => toast(errText(e), 'err'), app.lang).catch((e) => toast(errText(e), 'err'));
     }
+    return () => { el?.replaceChildren(); };
   }, [agreed, app.googleProfile, app.googleConfigured, app.lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const prof = app.googleProfile;
   return (
@@ -1302,7 +1312,7 @@ export function GoogleCard() {
           <button className="btn" style={{ marginTop: 12 }} onClick={app.googleSignOut}>{t('googleSignOut')}</button>
         </>
       ) : app.googleConfigured && agreed ? (
-        <div className="login-google" ref={btnRef} />
+        <div className="login-google" key={app.lang} ref={btnRef} />
       ) : (
         <>
           <button type="button" className="google-disabled" disabled={!agreed}
