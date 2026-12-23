@@ -17,12 +17,12 @@ import {
 } from '../lib/leaderboard';
 import { demoModRecordOf, demoTotalStaked } from '../lib/demo';
 import { readModRecord } from '../lib/onchain';
-import { renderGoogleButton } from '../lib/google';
 import { useCallback, useEffect, useRef } from 'react';
 import { LANGS } from '../i18n';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { DemoBadge, Empty, GoogleG, NavIcon, Stat, TestnetBadge, TokenIcon } from '../components/ui';
+import { DemoBadge, Empty, NavIcon, Stat, TestnetBadge, TokenIcon } from '../components/ui';
+import { WalletStartCard } from '../components/WalletStart';
 import {
   FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH, demoAwardManual, demoCreateCode, demoDeactivateCode,
   demoFaucet, demoReviewSocial, demoValueTusdc,
@@ -42,7 +42,7 @@ import { LegalLinks } from '../components/Legal';
 
 export function WalletPage() {
   const app = useApp();
-  const { t, demo, setDemo, deployed, address, chainId, connect, disconnect, connecting, toast, errText, addTx, lang, resetDemo, refreshOnchain, onchainBalances, go } = app;
+  const { t, demo, setDemo, deployed, address, chainId, connect, disconnect, connecting, toast, errText, addTx, lang, resetDemo, refreshOnchain, onchainBalances, onchainPoints, go } = app;
   const tx = useTxConfirm();
   const [busy, setBusy] = useState(false);
   const [walletPanel, setWalletPanel] = useState<'send' | 'receive' | null>(null);
@@ -195,7 +195,9 @@ export function WalletPage() {
       {tx.element}
       <div className="grid cols-3 stats" style={{ marginBottom: 16 }}>
         <Stat k={t('totalValue')} v={balancesLoaded ? fmtUsdCompact(total) : '…'} />
-        <Stat k={t('myPoints')} v={fmtNum(demo.rewards.points, 0)} />
+        <Stat k={t('myPoints')} v={deployed
+          ? (onchainPoints !== null ? fmtNum(Number(onchainPoints), 0) : '…')
+          : fmtNum(demo.rewards.points, 0)} />
         <Stat k={t('network')} v={chainId === 1 ? 'Mainnet 🔒' : 'Sepolia'} />
       </div>
       <div className="wallet-quick-actions" role="group" aria-label={t('walletActions')}>
@@ -259,7 +261,7 @@ export function WalletPage() {
           <p className="small danger">{ar ? 'احتفظ بكمية من ETH لرسوم الشبكة؛ لا يمكنك إرسال الرصيد بالكامل.' : 'Keep some ETH for the network fee — you cannot send the full balance.'}</p>)}
         {deployed && !address ? (
           <button className="btn primary big block" onClick={() => go('settings')}>
-            <GoogleG /> {t('googleSignIn')}</button>
+            {t('connectWallet')}</button>
         ) : (
           <button className="btn primary big block" disabled={!sendValid} onClick={doSend}>
             {ar ? `إرسال ${sendTok.symbol}` : `Send ${sendTok.symbol}`}</button>
@@ -297,10 +299,10 @@ export function WalletPage() {
         ) : (
           <>
             <p className="small muted">{ar
-              ? 'سجّل الدخول باستخدام جوجل لفتح محفظتك التلقائية وعرض عنوانك ورمز الاستجابة السريعة.'
-              : 'Sign in with Google so your automatic wallet opens and your address + QR appear.'}</p>
+              ? 'أنشئ محفظة أو استردها لعرض عنوانك ورمز الاستجابة السريعة.'
+              : 'Create or recover your wallet to show your address + QR.'}</p>
             <button className="btn primary big block" onClick={() => go('settings')}>
-              <GoogleG /> {t('googleSignIn')}</button>
+              {t('connectWallet')}</button>
           </>
         )}
       </div>
@@ -368,19 +370,20 @@ export function WalletPage() {
             {address ? (
               <>
                 <p className="mono" dir="ltr" style={{ overflowWrap: 'anywhere', textAlign: 'center' }}>{address}</p>
-                <p className="small muted">Google · Sepolia · {t('network')}: <span className="num">{chainId ?? '—'}</span>
+                <p className="small muted">Sepolia · {t('network')}: <span className="num">{chainId ?? '—'}</span>
                   {chainId === 1 && <> · <span className="danger">{t('mainnetLocked')}</span></>}</p>
                 <div className="row wrap">
                   <button className="btn sm" onClick={() => { void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok'); }}>{t('copyAddress')}</button>
                   <a className="btn sm" target="_blank" rel="noopener noreferrer" href={`https://sepolia.etherscan.io/address/${address}`}>{t('viewExplorer')} ↗</a>
-                  <button className="btn sm danger" onClick={disconnect}>{t('disconnect')}</button>
+                  <button className="btn sm" onClick={disconnect}>{t('disconnect')}</button>
+                  <button className="btn sm danger" onClick={() => go('settings')}>{t('deleteWallet')}</button>
                 </div>
               </>
             ) : (
               <>
                 <p className="small muted">{t('exploreDemo')} · {t('demoAccount')}</p>
                 <button className="btn primary big block" onClick={() => go('settings')}>
-                  <GoogleG /> {t('googleSignIn')}
+                  {t('connectWallet')}
                 </button>
               </>
             )}
@@ -417,7 +420,7 @@ export function WalletPage() {
             </div>
             {deployed && !address ? (
               <button className="btn primary big block" onClick={() => go('settings')}>
-                <GoogleG /> {t('googleSignIn')}
+                {t('connectWallet')}
               </button>
             ) : (
               <button className="btn violet big block" disabled={busy || ethConfirmedZero || cooldownLeft > 0} onClick={() => void claim()}>
@@ -439,8 +442,8 @@ export function WalletPage() {
             {nftErr && <div className="notice danger">{nftErr}</div>}
             {deployed && !address ? (
               <p className="small muted">{ar
-                ? 'سجّل الدخول باستخدام جوجل لعرض الشارات المسكوكة في محفظتك.'
-                : 'Sign in with Google to see the badges minted in your wallet.'}</p>
+                ? 'أنشئ محفظة أو استردها لعرض الشارات المسكوكة في محفظتك.'
+                : 'Create or recover your wallet to see the badges minted in it.'}</p>
             ) : ownedBadges === null ? (
               <p className="small muted">{t('loading')}</p>
             ) : ownedBadges.length === 0 ? (
@@ -530,7 +533,7 @@ export function AboutPage() {
         <p className="muted">{t('transparencyBody')}</p>
         <p className="muted">{t('escrowCopy')}</p>
         <p className="muted">{t('lbTiersNote')}</p>
-        <p className="muted">{t('googlePrivacy')}</p>
+        <p className="muted">{t('privacyNote')}</p>
         <p><a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></p>
         <a className="btn sm" href="https://github.com/LuminaSouls/lsaix-dex"
           target="_blank" rel="noopener noreferrer">{t('transparencyRepo')} ↗</a>
@@ -784,7 +787,7 @@ export function AdminPage() {
           <div className="kv"><span className="k">{t('ownerWallet')}</span><span className="v mono">{OWNER_ADDRESS}</span></div>
           <div className="kv"><span className="k">{t('connected')}</span><span className="v mono">{address ?? '—'}</span></div>
           <div style={{ height: 12 }} />
-          {!address && <button className="btn primary big block" onClick={() => go('settings')}><GoogleG /> {t('googleSignIn')}</button>}
+          {!address && <button className="btn primary big block" onClick={() => go('settings')}>{t('connectWallet')}</button>}
           {!deployed && (
             <label className="row" style={{ marginTop: 16, cursor: 'pointer', minHeight: 44 }}>
               <input type="checkbox" checked={demoAdmin} onChange={(e) => setDemoAdmin(e.target.checked)}
@@ -1228,121 +1231,23 @@ function LeaderboardAdmin() {
   );
 }
 
-export function GoogleCard() {
-  const app = useApp();
-  const { t, toast, errText } = app;
-  const btnRef = useRef<HTMLDivElement>(null);
-  const [password, setPassword] = useState(''); const [busy, setBusy] = useState(false);
-  const [refCode, setRefCode] = useState(() => { try { return localStorage.getItem('lsaix.pendingReferral.v1') ?? ''; } catch { return ''; } });
-  const [agreed, setAgreed] = useState(false);
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
-    try { await fn(); toast(t('success'), 'ok'); }
-    catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
-  };
-  useEffect(() => {
-    const el = btnRef.current;
-    if (agreed && !app.googleProfile && app.googleConfigured && el) {
-      renderGoogleButton(el, app.setGoogleProfile,
-        (e) => toast(errText(e), 'err'), app.lang).catch((e) => toast(errText(e), 'err'));
-    }
-    return () => { el?.replaceChildren(); };
-  }, [agreed, app.googleProfile, app.googleConfigured, app.lang]); // eslint-disable-line react-hooks/exhaustive-deps
-  const prof = app.googleProfile;
-  return (
-    <div className="card login-card">
-      <img className="login-logo" src={LOGO_IMAGE} alt="LuminaSouls DEX" width={76} height={76} />
-      <h2>{t('loginTitle')}</h2>
-      <p className="small muted login-sub">{t('loginNote')}</p>
-      <div><TestnetBadge /></div>
-      {!prof && (
-        <label className="field"><span>{t('inviteCodeOptional')}</span>
-          <input className="input mono" dir="ltr" maxLength={80} value={refCode} placeholder="LS-XXXXXX"
-            onChange={(e) => { const v = e.target.value.toUpperCase(); setRefCode(v);
-              try { localStorage.setItem('lsaix.pendingReferral.v1', v); } catch { /* ignore */ } }} /></label>
-      )}
-      {!prof && (
-        <div className="login-legal">
-          <label className="consent-row">
-            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-            <span>{t('agreeTerms')}</span>
-          </label>
-          <LegalLinks />
-        </div>
-      )}
-      {prof ? (
-        <>
-          <div className="login-profile">
-            {!!prof.picture && <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={prof.picture} alt="" width={44} height={44}
-              referrerPolicy="no-referrer" />}
-            <span><b>{prof.name}</b><br /><span className="small muted">{prof.email}</span></span>
-          </div>
-          {app.walletLinks.filter((l) => l.sub === prof.sub).map((l) => (
-            <div key={l.address} className="kv">
-              <span className="k">✓ {t('googleLinked')}</span>
-              <span className="v mono small">{shortAddr(l.address)}
-                <button className="btn sm" style={{ marginInlineStart: 8 }} disabled={busy}
-                  onClick={() => void run(() => app.unlinkWalletFromGoogle(l.address))}>{t('googleUnlink')}</button>
-              </span>
-            </div>
-          ))}
-          {app.address ? (
-            <button className="btn primary" disabled={busy}
-              onClick={() => void run(app.linkWalletToGoogle)}>{t('googleLinkWallet')}</button>
-          ) : <p className="small muted">{t('googleConnectFirst')}</p>}
-          <h3 style={{ marginTop: 16 }}>{t('cloudBackup')}</h3>
-          <p className="small muted">{t('cloudBackupNote')}</p>
-          <div className="row wrap">
-            <input className="input" type="password" maxLength={128} placeholder={t('cloudBackupPassword')}
-              value={password} onChange={(e) => setPassword(e.target.value)} style={{ maxWidth: 260 }} />
-            <button className="btn" disabled={busy || password.length < 8}
-              onClick={() => void run(async () => { await app.cloudBackupUpload(password); setPassword(''); })}>
-              {t('cloudBackupUpload')}</button>
-            <button className="btn" disabled={busy || password.length < 8}
-              onClick={() => void run(async () => {
-                const ok = await app.cloudBackupRestore(password); setPassword('');
-                if (!ok) throw new Error(t('cloudBackupNone'));
-              })}>{t('cloudBackupRestore')}</button>
-            <button className="btn danger" disabled={busy}
-              onClick={() => void run(async () => {
-                const deleted = await app.cloudBackupDelete();
-                toast(deleted ? t('cloudBackupDeleted') : t('cloudBackupNone'), 'ok');
-              })}>{t('cloudBackupDelete')}</button>
-          </div>
-          <button className="btn" style={{ marginTop: 12 }} onClick={app.googleSignOut}>{t('googleSignOut')}</button>
-        </>
-      ) : app.googleConfigured && agreed ? (
-        <div className="login-google" key={app.lang} ref={btnRef} />
-      ) : (
-        <>
-          <button type="button" className="google-disabled" disabled={!agreed}
-            onClick={() => toast(t('googleSetupNeeded'), 'info')}>
-            <GoogleG size={22} /> {t('googleSignIn')}</button>
-          {!app.googleConfigured && <p className="small muted">{t('googleSetupNeeded')}</p>}
-        </>
-      )}
-      {!prof && <p className="xs muted login-trust">🔒 {t('googleProfileOnly')}</p>}
-    </div>
-  );
-}
-
 export function SettingsPage() {
   const app = useApp();
   const { t, lang, setLang, deployed, slippage, setSlippage, address, chainId, switchChain } = app;
-  const [privKey, setPrivKey] = useState<string | null>(null);
+  const [secret, setSecret] = useState<{ kind: 'mnemonic' | 'privateKey'; secret: string } | null>(null);
   const [exportWarn, setExportWarn] = useState(false);
   const [exportType, setExportType] = useState('');
   useEffect(() => {
-    if (!privKey) return undefined;
-    const id = setTimeout(() => setPrivKey(null), 30_000);
+    if (!secret) return undefined;
+    const id = setTimeout(() => setSecret(null), 30_000);
     return () => clearTimeout(id);
-  }, [privKey]);
+  }, [secret]);
   return (
     <>
       <div className="page-head"><h1>{t('settings')}</h1></div>
       <ProfileEditor />
       <div style={{ height: 16 }} />
-      <GoogleCard />
+      <WalletStartCard />
       <div style={{ height: 16 }} />
       <div className="grid cols-2">
         <div className="card">
@@ -1369,11 +1274,11 @@ export function SettingsPage() {
           <div style={{ height: 16 }} />
           <h2>🔒 {t('security')}</h2>
           <p className="small muted">{t('walletStaysOnDevice')}</p>
-          {!privKey && !exportWarn && (
-            <button className="btn" disabled={!app.googleProfile}
+          {!secret && !exportWarn && (
+            <button className="btn" disabled={!address}
               onClick={() => setExportWarn(true)}>{t('exportPrivateKey')}</button>
           )}
-          {exportWarn && !privKey && (<>
+          {exportWarn && !secret && (<>
             <div className="notice danger">⚠️ {t('privateKeyWarn')}</div>
             <input className="input" dir="ltr" value={exportType}
               onChange={(e) => setExportType(e.target.value)}
@@ -1381,18 +1286,19 @@ export function SettingsPage() {
             <div className="confirm-actions">
               <button className="btn ghost" onClick={() => { setExportWarn(false); setExportType(''); }}>{t('cancel')}</button>
               <button className="btn danger" disabled={exportType !== 'EXPORT'}
-                onClick={() => void app.revealPrivateKey()
-                  .then((k) => { setPrivKey(k); setExportWarn(false); setExportType(''); })
+                onClick={() => void app.revealSecret()
+                  .then((k) => { setSecret(k); setExportWarn(false); setExportType(''); })
                   .catch((e) => app.toast(app.errText(e), 'err'))}>{t('exportPrivateKey')}</button>
             </div>
           </>)}
-          {privKey && (<>
-            <div className="notice danger">⚠️ {t('secretAutoHide')}</div>
-            <p className="mono small" dir="ltr" style={{ wordBreak: 'break-all', userSelect: 'all' }}>{privKey}</p>
+          {secret && (<>
+            <div className="notice danger">⚠️ {t('secretAutoHide')} {t('clipboardWarn')}</div>
+            <p className="small muted">{secret.kind === 'mnemonic' ? t('secretPhraseLabel') : t('secretKeyLabel')}</p>
+            <p className="mono small" dir="ltr" style={{ wordBreak: 'break-all', userSelect: 'all' }}>{secret.secret}</p>
             <div className="row wrap">
-              <button className="btn" onClick={() => void navigator.clipboard.writeText(privKey)
+              <button className="btn" onClick={() => void navigator.clipboard.writeText(secret.secret)
                 .then(() => app.toast(t('copied'), 'ok'))}>{t('copySecret')}</button>
-              <button className="btn ghost" onClick={() => setPrivKey(null)}>{t('hide')}</button>
+              <button className="btn ghost" onClick={() => setSecret(null)}>{t('hide')}</button>
             </div>
           </>)}
         </div>

@@ -3,7 +3,7 @@ import type { Address } from 'viem';
 import { isDeployed, isOwnerAddress, moderationDeployed, escrowDeployed } from '../config';
 import { t as translate, isLang, type Lang, type MsgKey } from '../i18n';
 import {
-  loadDemo, saveDemo, resetDemo as resetDemoState, demoModRecordOf, demoCaseOf,
+  loadDemo, saveDemo, resetDemo as resetDemoState, demoOwnerKey, demoModRecordOf, demoCaseOf,
   demoModAction, demoConfiscate, demoSubmitAppeal, demoEscrowAdmin,
   type DemoState, type DemoModRecord, type DemoEscrowCase,
 } from '../lib/demo';
@@ -15,22 +15,19 @@ import {
   submitAppealOnchain, approveAppealOnchain, rejectAppealOnchain, releaseToProjectOnchain,
   type ModRecord, type EscrowCase,
 } from '../lib/onchain';
-import { setAutoAccount, personalSignAuto } from '../lib/wallet';
-import { exportAutoWalletPrivateKey } from '../lib/autowallet';
-import { openUnifiedWallet, openSyncedWallet } from '../lib/walletVault';
+import { setAutoAccount } from '../lib/wallet';
 import {
-  googleConfigured, loadGoogleProfile, loadWalletLinks, saveWalletLinks,
-  linkMessage, unlinkMessage, googleSignOut as gisSignOut, ensureDriveAccess, getDriveToken, resetDriveAttempt,
-  encryptLinksBackup, decryptLinksBackup, uploadLinksBackup, downloadLinksBackup,
-  deleteLinksBackup, type GoogleProfile, type WalletLink,
-} from '../lib/google';
+  accountFromSecret, deleteSavedWallet, hasSavedWallet, migrateLegacyWallet,
+  openSavedWallet, readSavedSecret, saveWalletSecret, savedWalletMeta,
+  type SecretKind, type WalletSecret,
+} from '../lib/localWallet';
 import { readBalances, readPoints, readPools, readStaking, type OnchainPoolView, type OnchainStaking } from '../lib/onchain';
 import {
   loadUserProfile, saveUserProfile, profileAccountKey, EMPTY_PROFILE, type UserProfile,
 } from '../lib/profile';
 
-export type Route = 'home' | 'trade' | 'pools' | 'stake' | 'launch' | 'rewards' | 'referral' | 'wallet' | 'about' | 'admin' | 'settings' | 'info' | 'nft';
-export const ROUTES: Route[] = ['home', 'trade', 'pools', 'stake', 'launch', 'rewards', 'referral', 'wallet', 'about', 'admin', 'settings', 'info', 'nft'];
+export type Route = 'home' | 'trade' | 'pools' | 'stake' | 'futures' | 'launch' | 'rewards' | 'referral' | 'wallet' | 'about' | 'admin' | 'settings' | 'info' | 'nft';
+export const ROUTES: Route[] = ['home', 'trade', 'pools', 'stake', 'futures', 'launch', 'rewards', 'referral', 'wallet', 'about', 'admin', 'settings', 'info', 'nft'];
 const routeFromHash = (): Route => {
   const h = window.location.hash.replace(/^#\/?/, '').split('?')[0] as Route;
   return ROUTES.includes(h) ? h : 'home';
@@ -53,7 +50,7 @@ interface AppCtx {
   demo: DemoState; setDemo: (s: DemoState) => void; resetDemo: () => void;
   address: Address | null; chainId: number | null; connecting: boolean;
   connect: () => Promise<void>; disconnect: () => void; switchChain: () => Promise<void>;
-  isOwner: boolean; isAdminEmail: boolean; demoAdmin: boolean; setDemoAdmin: (v: boolean) => void; adminUnlocked: boolean;
+  isOwner: boolean; demoAdmin: boolean; setDemoAdmin: (v: boolean) => void; adminUnlocked: boolean;
   deployed: boolean;
   onchainBalances: Record<string, bigint> | null; onchainPoints: bigint | null;
   onchainPools: OnchainPoolView[] | null; onchainStaking: OnchainStaking | null;
@@ -61,6 +58,9 @@ interface AppCtx {
   favorites: string[]; toggleFavorite: (sym: string) => void;
   slippage: number; setSlippage: (v: number) => void;
   txs: TxRecord[]; addTx: (label: string, hash?: string) => void;
+  /** Internal: stamp addTx calls made while `owner`'s confirmed action
+   *  runs with that owner, even if the wallet is switched mid-flight. */
+  setTxOwnerOverride: (owner: Address | null) => void;
   toast: (text: string, kind?: Toast['kind']) => void; toasts: Toast[];
   errText: (e: unknown) => string;
   modRecord: DemoModRecord | ModRecord | null;
@@ -72,15 +72,18 @@ interface AppCtx {
   doConfiscate: (kind: 'points' | 'staking' | 'presale', user: Address, reason: string, presaleId?: number) => Promise<void>;
   doSubmitAppeal: (caseId: number, text: string, evidenceURI: string, contact: string) => Promise<void>;
   doEscrowAdmin: (action: 'approve' | 'reject' | 'release', caseId: number, reason: string, unban: boolean) => Promise<void>;
-  googleProfile: GoogleProfile | null; googleConfigured: boolean;
-  setGoogleProfile: (p: GoogleProfile | null) => void; googleSignOut: () => void;
-  walletLinks: WalletLink[];
-  linkWalletToGoogle: () => Promise<void>;
-  unlinkWalletFromGoogle: (address: Address) => Promise<void>;
-  cloudBackupUpload: (password: string) => Promise<void>;
-  cloudBackupRestore: (password: string) => Promise<boolean>;
-  cloudBackupDelete: () => Promise<boolean>;
-  revealPrivateKey: () => Promise<string>;
+  /** Local wallet lifecycle: 'loading' while the saved wallet is being
+   *  opened on site load, 'none' when no wallet is saved on this
+   *  device (start screen), 'saved' when one is saved but locked in
+   *  this session, 'open' when it is open, 'error' when a saved wallet
+   *  could not be decrypted/validated. */
+  walletStatus: 'loading' | 'none' | 'saved' | 'open' | 'error';
+  savedAddress: Address | null; walletKind: SecretKind | null;
+  /** Validate + save + open a created/recovered wallet secret. */
+  saveWallet: (kind: SecretKind, secret: string) => Promise<Address>;
+  openSaved: () => Promise<void>;
+  deleteWallet: () => void;
+  revealSecret: () => Promise<WalletSecret>;
   userProfile: UserProfile;
   saveUserProfile: (p: UserProfile) => void;
 }
@@ -97,8 +100,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => { const v = ls('lsaix.lang'); return isLang(v) ? v : 'en'; });
   const [route, setRoute] = useState<Route>(() => routeFromHash());
   const [section, setSection] = useState<RouteSection | null>(() => sectionFromHash());
-  const [demo, setDemoState] = useState<DemoState>(() => loadDemo());
   const [address, setAddress] = useState<Address | null>(null);
+  // Demo state is PER WALLET (points/log/volume/check-in/faucet/
+  // positions/badges/...): the box is tagged with its owner and a
+  // wallet switch swaps it synchronously during render, so the new
+  // wallet never sees — even for one frame — the previous wallet's
+  // demo data, and setDemo saves under the state's own owner.
+  const [demoBox, setDemoBox] = useState<{ owner: string; state: DemoState }>(
+    () => ({ owner: 'guest', state: loadDemo(null) }));
   const [chainId, setChainId] = useState<number | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [demoAdmin, setDemoAdmin] = useState(false);
@@ -133,11 +142,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [onchainPoints, setOnchainPoints] = useState<bigint | null>(null);
   const [onchainPools, setOnchainPools] = useState<OnchainPoolView[] | null>(null);
   const [onchainStaking, setOnchainStaking] = useState<OnchainStaking | null>(null);
+  const [chainModRecord, setChainModRecord] = useState<ModRecord | null>(null);
+  const [chainEscrowCase, setChainEscrowCase] = useState<EscrowCase | null>(null);
+  const [chainInvalidAttempts, setChainInvalidAttempts] = useState(0);
+  const [warnDismissed, setWarnDismissed] = useState(false);
   const toastId = useRef(0);
-  useEffect(() => { addressRef.current = address; }, [address]);
+  const txOwnerOverrideRef = useRef<Address | null>(null);
+  const setTxOwnerOverride = useCallback((owner: Address | null) => {
+    txOwnerOverrideRef.current = owner;
+  }, []);
   const txs = useMemo(() => (address
     ? allTxs.filter((x) => x.owner.toLowerCase() === address.toLowerCase()).slice(0, 100)
     : []), [allTxs, address]);
+  const demoOwner = demoOwnerKey(address);
+  let demo = demoBox.state;
+  if (demoBox.owner !== demoOwner) {
+    demo = loadDemo(address);
+    setDemoBox({ owner: demoOwner, state: demo });
+  }
 
   const t = useCallback((k: MsgKey) => translate(lang, k), [lang]);
   const setLang = useCallback((l: Lang) => { setLangState(l); lsSet('lsaix.lang', l); }, []);
@@ -158,15 +180,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const go = useCallback((r: Route, sec?: string) => {
     window.location.hash = sec ? `/${r}?section=${sec}&n=${Date.now()}` : `/${r}`;
   }, []);
-  const setDemo = useCallback((s: DemoState) => { setDemoState(s); saveDemo(s); }, []);
-  const resetDemo = useCallback(() => { setDemoState(resetDemoState()); }, []);
+  const setDemo = useCallback((s: DemoState) => {
+    // Save under the state's own owner; only display it if that owner
+    // is still the open wallet (a late completion for wallet A must
+    // not leak into wallet B's screen after a switch).
+    saveDemo(s, addressRef.current);
+    const owner = s.owner ?? demoOwnerKey(addressRef.current);
+    if (owner === demoOwnerKey(addressRef.current)) {
+      setDemoBox({ owner, state: { ...s, owner } });
+    }
+  }, []);
+  const resetDemo = useCallback(() => {
+    const owner = demoOwnerKey(addressRef.current);
+    setDemoBox({ owner, state: resetDemoState(addressRef.current) });
+  }, []);
   const toast = useCallback((text: string, kind: Toast['kind'] = 'info') => {
     const id = ++toastId.current;
     setToasts((prev) => [...prev.slice(-3), { id, text, kind }]);
     setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 5200);
   }, []);
   const addTx = useCallback((label: string, hash?: string) => {
-    const owner = addressRef.current;
+    const owner = txOwnerOverrideRef.current ?? addressRef.current;
     if (!owner) return; // no open wallet = no one's history to write
     setAllTxs((prev) => {
       const next = [{ id: `${Date.now()}-${Math.random()}`, label, hash, at: Date.now(), demo: !hash, owner }, ...prev].slice(0, 300);
@@ -196,8 +230,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (has('InsufficientLiquidity', 'LIQUIDITY_TOO_LOW')) return t('liquidityTooLow');
     if (has('InsufficientOutputAmount', 'SLIPPAGE', 'Expired', 'ExcessiveInputAmount')) return t('swapBalanceChanged');
     if (has('NO_ROUTE', 'PairNotFound', 'SoulFeePairMissing')) return t('noRoute');
-    if (has('WALLET_SYNC_SIGNIN_REQUIRED', 'GOOGLE_DRIVE_SCOPE_DENIED', 'GOOGLE_CANCELLED', 'GOOGLE_ACCOUNT_MISMATCH')) return t('googleSignInSettings');
-    if (has('WALLET_SYNC_FAILED', 'DRIVE_', 'INVALID_VAULT')) return t('networkError');
+    if (has('INVALID_MNEMONIC')) return t('invalidPhrase');
+    if (has('INVALID_KEY')) return t('invalidPrivateKey');
+    if (has('BACKUP_DECRYPT_FAILED', 'INVALID_BACKUP')) return t('driveWrongPassword');
+    if (has('BACKUP_PASSWORD_TOO_SHORT')) return t('backupPasswordShort');
+    if (has('DRIVE_')) return t('driveError');
+    if (has('INVALID_SL')) return t('invalidSl');
+    if (has('INVALID_TP')) return t('invalidTp');
     if (has('NO_WALLET', 'NO_ACCOUNT', 'WALLET_LOCKED')) return t('noWallet');
     if (has('OWNER_ONLY', 'OwnableUnauthorizedAccount', 'ADMIN_ONLY')) return t('ownerOnly');
     if (has('BANNED', 'Banned')) return t('bannedTitle');
@@ -217,12 +256,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // after the receipt so positions appear right after a transaction.
     // A failed first read settles to empty instead of loading forever.
     const zero = '0x0000000000000000000000000000000000000000' as Address;
+    const forAddress = address;
     const [bals, pts, pools, staking] = await Promise.all([
-      address ? readBalances(address).catch(() => null) : Promise.resolve(null),
-      address ? readPoints(address).catch(() => null) : Promise.resolve(null),
-      readPools(address).catch(() => null),
-      readStaking(address ?? zero).catch(() => null),
+      forAddress ? readBalances(forAddress).catch(() => null) : Promise.resolve(null),
+      forAddress ? readPoints(forAddress).catch(() => null) : Promise.resolve(null),
+      readPools(forAddress).catch(() => null),
+      readStaking(forAddress ?? zero).catch(() => null),
     ]);
+    // Wallet switched while reads were in flight: these balances /
+    // points / pool shares / staking positions belong to the previous
+    // wallet and must never land on the new wallet's screen.
+    if (demoOwnerKey(addressRef.current) !== demoOwnerKey(forAddress)) return;
     if (bals) setOnchainBalances(bals);
     if (pts) setOnchainPoints(pts.points);
     if (pools) setOnchainPools(pools);
@@ -234,83 +278,129 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [address]);
   useEffect(() => { void refreshOnchain(); }, [refreshOnchain]);
 
-  // Automatic Google wallet: opened/created on Google sign-in; there is
-  // no Connect Wallet. `connect` (kept for page call-sites) just ensures
-  // the automatic wallet is open, prompting Google sign-in via Settings.
-  const [googleProfile, setGoogleProfileState] = useState<GoogleProfile | null>(() => loadGoogleProfile());
-  // Which account's synced wallet is currently open, the profile object
-  // that arrived via a fresh sign-in, and a generation guard so a stale
-  // async sync can never reopen a wallet after sign-out/account switch.
-  const openWalletRef = useRef<{ sub: string; address: Address } | null>(null);
-  const freshProfileRef = useRef<GoogleProfile | null>(null);
+  // Local self-custody wallet: created/recovered with a recovery
+  // phrase (or private key), encrypted on this device, and re-opened
+  // automatically when the site loads. No account sign-in anywhere.
+  const [walletStatus, setWalletStatus] = useState<AppCtx['walletStatus']>('loading');
+  const [savedAddress, setSavedAddress] = useState<Address | null>(
+    () => savedWalletMeta()?.address ?? null);
+  const [walletKind, setWalletKind] = useState<SecretKind | null>(
+    () => savedWalletMeta()?.kind ?? null);
   const walletGenRef = useRef(0);
-  const toastRef = useRef(toast); toastRef.current = toast;
-  const errTextRef = useRef(errText); errTextRef.current = errText;
-  const openWalletFor = useCallback(async (prof: GoogleProfile | null, freshSignIn = false) => {
-    const gen = ++walletGenRef.current;
-    if (!prof) {
-      openWalletRef.current = null;
-      setAutoAccount(null); setAddress(null); setChainId(null);
-      return;
+  const applyAccount = useCallback((account: { address: Address } | null) => {
+    const next = account?.address ?? null;
+    const prev = addressRef.current;
+    const switched = demoOwnerKey(prev) !== demoOwnerKey(next);
+    // A pending referral code captured for one wallet must not be
+    // offered to a different wallet after a switch (guest -> first
+    // wallet keeps it: that is the invite-link flow).
+    if (prev && next && switched) {
+      try { localStorage.removeItem('lsaix.pendingReferral.v1'); } catch { /* ignore */ }
     }
-    try {
-      // Unified wallet: same Google account = same wallet web + app.
-      // Fresh sign-in always re-syncs against the Drive vault, even for
-      // the same account. A restored session opens only the previously
-      // synced local wallet. There is NO unsynced local fallback: on
-      // Drive failure nothing is opened/created and the error is shown
-      // so the user can retry (connect / sign in again).
-      const account = freshSignIn
-        ? await openUnifiedWallet(prof.sub, getDriveToken(prof.email) ?? await ensureDriveAccess(false, prof.email))
-        : await openSyncedWallet(prof.sub);
-      if (gen !== walletGenRef.current) return;
-      openWalletRef.current = { sub: prof.sub, address: account.address };
-      setAutoAccount(account);
-      setAddress(account.address);
-      setChainId(11155111);
-    } catch (e) {
-      // Keep an already-open synced wallet for this same account (a
-      // failed re-sync must not kick the user out of a synced wallet);
-      // otherwise clear everything so no divergent wallet stays open.
-      if (gen === walletGenRef.current && openWalletRef.current?.sub !== prof.sub) {
-        openWalletRef.current = null;
-        setAutoAccount(null); setAddress(null); setChainId(null);
-      }
-      throw e;
+    // Synchronous ref update: addTx/setDemo called right after a
+    // switch stamp the NEW wallet, never the previous one.
+    addressRef.current = next;
+    setAutoAccount(account as Parameters<typeof setAutoAccount>[0]);
+    setAddress(next);
+    setChainId(account ? 11155111 : null);
+    if (switched) {
+      // Nothing wallet-scoped survives a switch: balances, points,
+      // pool shares, staking, moderation/escrow, invalid-code count,
+      // demo-admin privilege, warning dismissal and toasts all reset
+      // and reload for the new wallet. (Tx history, demo state,
+      // futures and profile are owner-keyed and filtered/loaded per
+      // wallet; pages remount by wallet key in App.tsx.)
+      setOnchainBalances(null); setOnchainPoints(null);
+      setOnchainPools(null); setOnchainStaking(null);
+      setChainModRecord(null); setChainEscrowCase(null);
+      setChainInvalidAttempts(0); setWarnDismissed(false);
+      setDemoAdmin(false); setToasts([]);
     }
+  }, []);
+  const refreshSavedMeta = useCallback(() => {
+    const meta = savedWalletMeta();
+    setSavedAddress(meta?.address ?? null);
+    setWalletKind(meta?.kind ?? null);
+    return meta;
   }, []);
   useEffect(() => {
-    // The fresh sign-in path already syncs this exact profile object;
-    // the restored-session path must not race it or reopen unsynced.
-    if (googleProfile && googleProfile === freshProfileRef.current) return;
-    void openWalletFor(googleProfile).catch((e) => {
-      if (googleProfile) toastRef.current(errTextRef.current(e), 'err');
-    });
-  }, [googleProfile, openWalletFor]);
-  const setGoogleProfile = useCallback((prof: GoogleProfile | null) => {
-    if (prof) {
-      freshProfileRef.current = prof;
-      resetDriveAttempt();
-      void openWalletFor(prof, true).catch((e) => toastRef.current(errTextRef.current(e), 'err'));
-    } else freshProfileRef.current = null;
-    setGoogleProfileState(prof);
-  }, [openWalletFor]);
+    // Open the saved wallet on site load (migrating the pre-existing
+    // on-device wallet once, if present). A generation guard stops a
+    // stale async open from reopening after lock/delete.
+    const gen = ++walletGenRef.current;
+    void (async () => {
+      try {
+        let account = await openSavedWallet();
+        if (!account) account = await migrateLegacyWallet();
+        if (gen !== walletGenRef.current) return;
+        refreshSavedMeta();
+        if (account) { applyAccount(account); setWalletStatus('open'); }
+        else setWalletStatus(hasSavedWallet() ? 'saved' : 'none');
+      } catch {
+        if (gen !== walletGenRef.current) return;
+        refreshSavedMeta();
+        setWalletStatus(hasSavedWallet() ? 'error' : 'none');
+      }
+    })();
+  }, [applyAccount, refreshSavedMeta]);
+  const saveWallet = useCallback(async (kind: SecretKind, secret: string): Promise<Address> => {
+    // accountFromSecret inside saveWalletSecret rejects a wrong phrase
+    // or key before anything is stored or opened.
+    const account = await saveWalletSecret(kind, secret);
+    walletGenRef.current += 1;
+    refreshSavedMeta();
+    applyAccount(account);
+    setWalletStatus('open');
+    return account.address;
+  }, [applyAccount, refreshSavedMeta]);
+  const openSaved = useCallback(async () => {
+    const gen = ++walletGenRef.current;
+    const account = await openSavedWallet();
+    if (gen !== walletGenRef.current) return;
+    if (!account) { setWalletStatus('none'); throw new Error('NO_WALLET'); }
+    refreshSavedMeta();
+    applyAccount(account);
+    setWalletStatus('open');
+  }, [applyAccount, refreshSavedMeta]);
   const connect = useCallback(async () => {
     if (address) return;
-    if (!googleProfile) { toast(t('googleSignInSettings'), 'info'); go('settings'); return; }
-    setConnecting(true);
-    // User-gesture retry: interactive Drive consent + full vault sync.
-    try { await openWalletFor(googleProfile, true); }
-    catch (e) { toast(errText(e), 'err'); }
-    finally { setConnecting(false); }
-  }, [address, googleProfile, openWalletFor, t, toast, errText, go]);
+    if (hasSavedWallet()) {
+      setConnecting(true);
+      try { await openSaved(); }
+      catch (e) { toast(errText(e), 'err'); }
+      finally { setConnecting(false); }
+      return;
+    }
+    toast(t('walletOpenSettings'), 'info');
+    go('settings');
+  }, [address, openSaved, t, toast, errText, go]);
   const disconnect = useCallback(() => {
-    // Lock the automatic wallet in memory (encrypted copy stays on device)
-    // and invalidate any in-flight sync so it cannot reopen afterwards.
+    // Lock: close the wallet for this session only. The encrypted copy
+    // stays on the device and re-opens on site reload / openSaved.
     walletGenRef.current += 1;
-    openWalletRef.current = null;
-    setAutoAccount(null); setAddress(null); setChainId(null); setOnchainBalances(null); setOnchainPoints(null); setOnchainPools(null); setOnchainStaking(null);
-  }, []);
+    applyAccount(null);
+    setOnchainBalances(null); setOnchainPoints(null);
+    setOnchainPools(null); setOnchainStaking(null);
+    setWalletStatus(hasSavedWallet() ? 'saved' : 'none');
+  }, [applyAccount]);
+  const deleteWallet = useCallback(() => {
+    walletGenRef.current += 1;
+    deleteSavedWallet();
+    applyAccount(null);
+    setOnchainBalances(null); setOnchainPoints(null);
+    setOnchainPools(null); setOnchainStaking(null);
+    refreshSavedMeta();
+    setWalletStatus('none');
+  }, [applyAccount, refreshSavedMeta]);
+  const revealSecret = useCallback(async (): Promise<WalletSecret> => {
+    if (!address) throw new Error('NO_WALLET');
+    const secret = await readSavedSecret();
+    if (!secret) throw new Error('NO_WALLET');
+    // Only the currently open wallet's secret may be revealed.
+    if (accountFromSecret(secret.kind, secret.secret).address.toLowerCase()
+      !== address.toLowerCase()) throw new Error('NO_WALLET');
+    return secret;
+  }, [address]);
   const switchChain = useCallback(async () => { /* pinned to Sepolia */ }, []);
 
   const toggleFavorite = useCallback((sym: string) => {
@@ -325,19 +415,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSlippageState(clamped); lsSet('lsaix.slippage', String(clamped));
   }, []);
 
-  const [chainModRecord, setChainModRecord] = useState<ModRecord | null>(null);
-  const [chainEscrowCase, setChainEscrowCase] = useState<EscrowCase | null>(null);
-  const [chainInvalidAttempts, setChainInvalidAttempts] = useState(0);
-  const [warnDismissed, setWarnDismissed] = useState(false);
   const demoAddress = address ?? ('0x000000000000000000000000000000000000dEaD' as Address);
   const modRecord = isDeployed ? chainModRecord : demoModRecordOf(demo, demoAddress);
   const escrowCase = isDeployed ? chainEscrowCase : demoCaseOf(demo, demoAddress);
   const refreshModeration = useCallback(async () => {
-    if (!isDeployed || !address) return;
+    if (!isDeployed || !address) {
+      setChainModRecord(null); setChainEscrowCase(null); setChainInvalidAttempts(0);
+      return;
+    }
+    const forAddress = address;
     try {
-      if (moderationDeployed) setChainModRecord(await readModRecord(address));
-      if (escrowDeployed) setChainEscrowCase(await readEscrowCaseOf(address));
-      setChainInvalidAttempts(await readInvalidCodeAttempts(address));
+      const mod = moderationDeployed ? await readModRecord(forAddress) : null;
+      const esc = escrowDeployed ? await readEscrowCaseOf(forAddress) : null;
+      const attempts = await readInvalidCodeAttempts(forAddress);
+      if (demoOwnerKey(addressRef.current) !== demoOwnerKey(forAddress)) return;
+      setChainModRecord(mod); setChainEscrowCase(esc);
+      setChainInvalidAttempts(attempts);
     } catch { /* RPC hiccup */ }
   }, [address]);
   useEffect(() => { setWarnDismissed(false); void refreshModeration(); }, [refreshModeration]);
@@ -382,8 +475,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         safeHttpsUrl(evidenceURI), sanitizeText(contact, 120)));
       return;
     }
-    const h = await submitAppealOnchain(caseId, text, safeHttpsUrl(evidenceURI), contact);
-    addTx(`appeal #${caseId}`, h);
+    const owner = addressRef.current;
+    const prevOverride = txOwnerOverrideRef.current;
+    txOwnerOverrideRef.current = owner;
+    try {
+      const h = await submitAppealOnchain(caseId, text, safeHttpsUrl(evidenceURI), contact);
+      addTx(`appeal #${caseId}`, h);
+    } finally { txOwnerOverrideRef.current = prevOverride; }
     void refreshModeration();
   }, [demo, setDemo, addTx, refreshModeration]);
   const doEscrowAdmin = useCallback(async (
@@ -398,92 +496,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void refreshModeration();
   }, [requireAdmin, demo, setDemo, addTx, refreshModeration]);
 
-  const [walletLinks, setWalletLinks] = useState<WalletLink[]>(() => loadWalletLinks());
-  const personalSign = useCallback(async (message: string): Promise<string> => personalSignAuto(message), []);
-  const linkWalletToGoogle = useCallback(async () => {
-    if (!googleProfile) throw new Error('GOOGLE_SETUP_NEEDED');
-    if (!address) throw new Error('NO_WALLET');
-    const message = linkMessage(googleProfile, address);
-    const signature = await personalSign(message);
-    const next = [...walletLinks.filter((l) => l.address.toLowerCase() !== address.toLowerCase()),
-      { sub: googleProfile.sub, email: googleProfile.email, address, message, signature, linkedAt: Date.now() }];
-    setWalletLinks(next); saveWalletLinks(next);
-  }, [googleProfile, address, personalSign, walletLinks]);
-  const unlinkWalletFromGoogle = useCallback(async (addr: Address) => {
-    if (!googleProfile) throw new Error('GOOGLE_SETUP_NEEDED');
-    if (!address || address.toLowerCase() !== addr.toLowerCase()) throw new Error('NO_WALLET');
-    await personalSign(unlinkMessage(googleProfile, addr));
-    const next = walletLinks.filter((l) => !(l.sub === googleProfile.sub
-      && l.address.toLowerCase() === addr.toLowerCase()));
-    setWalletLinks(next); saveWalletLinks(next);
-  }, [googleProfile, address, personalSign, walletLinks]);
-  const cloudBackupUpload = useCallback(async (password: string) => {
-    const tok = await ensureDriveAccess(false, googleProfile?.email);
-    await uploadLinksBackup(tok, await encryptLinksBackup(walletLinks, password));
-  }, [walletLinks]);
-  const cloudBackupRestore = useCallback(async (password: string): Promise<boolean> => {
-    const tok = await ensureDriveAccess(false, googleProfile?.email);
-    const json = await downloadLinksBackup(tok);
-    if (!json) return false;
-    const links = await decryptLinksBackup(json, password);
-    setWalletLinks(links); saveWalletLinks(links);
-    return true;
-  }, []);
-  const cloudBackupDelete = useCallback(async (): Promise<boolean> =>
-    deleteLinksBackup(await ensureDriveAccess(false, googleProfile?.email)), [googleProfile?.email]);
-  const googleSignOut = useCallback(() => { gisSignOut(); setGoogleProfile(null); disconnect(); }, [disconnect]);
-
   const isOwner = isOwnerAddress(address);
-  // Admin-by-email: owner's Google email stored only as SHA-256 hash.
-  const [isAdminEmail, setIsAdminEmail] = useState(false);
-  useEffect(() => {
-    const email = googleProfile?.email?.trim().toLowerCase();
-    if (!email) { setIsAdminEmail(false); return; }
-    let live = true;
-    void crypto.subtle.digest('SHA-256', new TextEncoder().encode(email)).then((buf) => {
-      const hex = Array.from(new Uint8Array(buf))
-        .map((b) => b.toString(16).padStart(2, '0')).join('');
-      if (live) setIsAdminEmail(
-        hex === '24f5bb26776ddfdf9715384bba5f67cd5fc9f61cffc5775261439acfcdc07f35');
-    }).catch(() => { if (live) setIsAdminEmail(false); });
-    return () => { live = false; };
-  }, [googleProfile?.email]);
-  // Editable profile (display name + owned-badge avatar), local per account.
-  const accountKey = profileAccountKey(googleProfile?.sub, address);
-  const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
-  useEffect(() => { setUserProfile(loadUserProfile(accountKey)); }, [accountKey]);
-  const saveProfile = useCallback((p: UserProfile) => {
-    setUserProfile(saveUserProfile(accountKey, p));
-  }, [accountKey]);
-  const revealPrivateKey = useCallback(async (): Promise<string> => {
-    // Only the open, synced wallet's key may be revealed — never an
-    // unsynced local wallet left over from a failed Drive sync.
-    if (!googleProfile || openWalletRef.current?.sub !== googleProfile.sub) {
-      throw new Error('WALLET_SYNC_SIGNIN_REQUIRED');
-    }
-    return exportAutoWalletPrivateKey(googleProfile.sub);
-  }, [googleProfile]);
+  // Editable profile (display name + owned-badge avatar), local per wallet.
+  const accountKey = profileAccountKey(address);
+  const [profileBox, setProfileBox] = useState<{ key: string | null; profile: UserProfile }>(
+    () => ({ key: null, profile: EMPTY_PROFILE }));
+  let userProfile = profileBox.profile;
+  if (profileBox.key !== accountKey) {
+    userProfile = loadUserProfile(accountKey);
+    setProfileBox({ key: accountKey, profile: userProfile });
+  }
+  const saveProfile = useCallback((prof: UserProfile) => {
+    const key = profileAccountKey(addressRef.current);
+    setProfileBox({ key, profile: saveUserProfile(key, prof) });
+  }, []);
   const value = useMemo<AppCtx>(() => ({
     lang, setLang, t, route, go, section, demo, setDemo, resetDemo,
     address, chainId, connecting, connect, disconnect, switchChain,
-    isOwner, isAdminEmail, demoAdmin, setDemoAdmin, adminUnlocked: isOwner || isAdminEmail || (!isDeployed && demoAdmin),
+    isOwner, demoAdmin, setDemoAdmin, adminUnlocked: isOwner || (!isDeployed && demoAdmin),
     deployed: isDeployed, onchainBalances, onchainPoints, onchainPools, onchainStaking, refreshOnchain,
-    favorites, toggleFavorite, slippage, setSlippage, txs, addTx, toast, toasts, errText,
+    favorites, toggleFavorite, slippage, setSlippage, txs, addTx, setTxOwnerOverride, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, dismissWarning: () => setWarnDismissed(true),
     invalidCodeAttempts: isDeployed ? chainInvalidAttempts : demo.moderation.invalidCodeAttempts,
     refreshModeration, doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,
-    googleProfile, googleConfigured: googleConfigured(), setGoogleProfile, googleSignOut,
-    walletLinks, linkWalletToGoogle, unlinkWalletFromGoogle,
-    cloudBackupUpload, cloudBackupRestore, cloudBackupDelete, revealPrivateKey,
+    walletStatus, savedAddress, walletKind, saveWallet, openSaved, deleteWallet, revealSecret,
     userProfile, saveUserProfile: saveProfile,
   }), [lang, setLang, t, route, go, section, demo, setDemo, resetDemo, address, chainId, connecting,
-    connect, disconnect, switchChain, isOwner, isAdminEmail, demoAdmin, onchainBalances, onchainPoints, onchainPools, onchainStaking,
-    refreshOnchain, favorites, toggleFavorite, slippage, setSlippage, txs, addTx, toast, toasts, errText,
+    connect, disconnect, switchChain, isOwner, demoAdmin, onchainBalances, onchainPoints, onchainPools, onchainStaking,
+    refreshOnchain, favorites, toggleFavorite, slippage, setSlippage, txs, addTx, setTxOwnerOverride, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, chainInvalidAttempts, refreshModeration,
     doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,
-    googleProfile, googleSignOut, walletLinks, linkWalletToGoogle,
-    unlinkWalletFromGoogle, cloudBackupUpload, cloudBackupRestore, cloudBackupDelete, revealPrivateKey,
-    userProfile, saveProfile]);
+    walletStatus, savedAddress, walletKind, saveWallet, openSaved, deleteWallet, revealSecret,
+        userProfile, saveProfile]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

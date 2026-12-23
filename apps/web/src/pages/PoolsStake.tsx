@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { POOL_PAIRS, type TokenSymbol } from '../config';
 import { useApp } from '../state/AppContext';
-import { DemoBadge, Empty, GoogleG, Progress, Stat, TestnetBadge, TokenIcon, TokenPicker, useBalance } from '../components/ui';
+import { DemoBadge, Empty, Progress, Stat, TestnetBadge, TokenIcon, TokenPicker, useBalance } from '../components/ui';
 import {
   DEMO_REWARDS_POOL_SOUL, STAKE_TIERS, demoAddLiquidity, demoClaimRewards, demoClaimStakingPoints,
   demoPendingPoints, demoPendingRewards, demoRemoveLiquidity, demoStake, demoTotalStaked,
@@ -213,7 +213,7 @@ export function PoolsPage() {
           </div>
           {deployed && !address ? (
             <button className="btn primary big block" onClick={() => go('settings')}>
-              <GoogleG /> {t('googleSignIn')}
+              {t('connectWallet')}
             </button>
           ) : (
             <button className="btn primary big block"

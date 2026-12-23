@@ -667,8 +667,6 @@ pre { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
 .login-card h2 { margin: 12px 0 4px; font-size: 24px; }
 .login-card .login-sub { margin: 0 auto 16px; max-width: 380px; }
 .login-card .field { text-align: start; }
-.login-google { display: flex; justify-content: center; min-height: 44px; margin: 14px 0 4px; }
-.login-google > div { max-width: 100%; }
 .login-divider { display: flex; align-items: center; gap: 12px; margin: 16px 0 4px; color: var(--muted); font-size: var(--fs-xs); }
 .login-divider::before, .login-divider::after { content: ''; flex: 1; border-top: 1px solid var(--border-soft); }
 .login-trust { margin: 12px 0 0; }
@@ -734,15 +732,6 @@ table.tbl { min-width: 560px; }
   accent-color: var(--gold); cursor: pointer;
 }
 .consent-row span { flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); line-height: 1.45; }
-.login-google { width: 100%; min-height: 54px; align-items: center; }
-.login-google > div { width: 100%; display: flex; justify-content: center; }
-.google-disabled {
-  width: 100%; min-height: 54px; border-radius: 999px;
-  display: flex; align-items: center; justify-content: center; gap: 12px;
-  padding: 0 20px; border: 1px solid #dadce0; background: #fff; color: #1f1f1f;
-  font: inherit; font-size: 16px; font-weight: 700;
-}
-.google-disabled:disabled { opacity: .72; cursor: not-allowed; }
 
 /* Leaderboard fits its card on phones (no 520/560px clipped table), and
    numbers never break mid-digit: they stay on one LTR line. */
@@ -758,3 +747,45 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
 }
 .stat .v { font-size: clamp(17px, 5.2vw, var(--fs-xl)); }
 .kv .v.num, .kv .v.mono { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+
+/* Wallet start gate + recovery phrase + 3-word check */
+.wallet-gate {
+  position: fixed; inset: 0; z-index: 90; overflow-y: auto;
+  background: rgba(8, 3, 24, .88); backdrop-filter: blur(6px);
+  display: grid; place-items: start center; padding: 24px 14px;
+}
+.wallet-gate .login-card { width: min(460px, 100%); }
+.phrase-grid {
+  list-style: none; margin: 14px 0; padding: 0;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+}
+.phrase-grid li {
+  background: var(--bg-3); border: 1px solid var(--border-soft);
+  border-radius: 12px; padding: 10px 8px; font-weight: 700;
+  overflow-wrap: anywhere; min-height: 44px;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+.phrase-num { color: var(--gold); font-size: var(--fs-xs); }
+.verify-selected { display: flex; gap: 8px; justify-content: center; margin: 14px 0; }
+.verify-slot {
+  flex: 1 1 0; min-width: 0; min-height: 48px;
+  display: grid; place-items: center; padding: 8px;
+  border: 1px dashed var(--border); border-radius: 12px;
+  background: var(--bg-3); font-weight: 800; overflow-wrap: anywhere;
+}
+.verify-options { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.verify-options .btn { min-height: 48px; min-width: 88px; }
+.verify-options .btn:disabled { opacity: .45; }
+/* Futures markets grid */
+.futures-coins {
+  display: grid; gap: 8px; margin-top: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(128px, 100%), 1fr));
+}
+.futures-coin {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  min-height: 56px; padding: 10px 12px; border-radius: 14px; cursor: pointer;
+  border: 1px solid var(--border-soft); background: var(--bg-3);
+  color: var(--text); font: inherit; text-align: start;
+}
+.futures-coin.active { border-color: var(--gold); box-shadow: var(--glow-gold); }
+.futures-coin .small { color: var(--muted); }
