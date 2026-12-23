@@ -138,7 +138,7 @@ function Shell() {
         {NAV.filter((n) => n.tab).map((n) => (
           <a key={n.route} href={`#/${n.route}`} className={route === n.route ? 'active' : ''}
             onMouseEnter={() => prefetch(n.route)} onTouchStart={() => prefetch(n.route)} onClick={(e) => { e.preventDefault(); go(n.route); }}>
-            <span className="ic" aria-hidden><NavIcon name={n.icon} /></span>{t(n.key)}
+            <span className="ic" aria-hidden><NavIcon name={n.icon} /></span><span className="tab-label">{t(n.key)}</span>
           </a>
         ))}
       </nav>

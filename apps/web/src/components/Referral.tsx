@@ -188,13 +188,13 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
       {!address && <div className="notice info">{L.signIn}</div>}
       <label className="field"><span>{L.myCode}</span>
         <input className="input mono" dir="ltr" readOnly value={code || '—'} onFocus={(e) => e.target.select()}
-          style={{ fontSize: 26, fontWeight: 900, letterSpacing: 2, color: 'var(--gold)' }} /></label>
+          style={{ fontSize: 26, fontWeight: 900, letterSpacing: 2, color: 'var(--gold)' }} placeholder="LS-XXXXXX" /></label>
       {codeActive === true
         ? <div className="notice ok">{L.codeActive}</div>
         : codeActive === false && (
           <button className="btn primary" disabled={!code} onClick={activateCode}>{L.codeActivate}</button>)}
       <label className="field"><span>{L.myLink}</span>
-        <input className="input mono" dir="ltr" readOnly value={link || '—'} onFocus={(e) => e.target.select()} /></label>
+        <input className="input mono" dir="ltr" readOnly value={link || '—'} onFocus={(e) => e.target.select()} placeholder="https://dex.luminasouls.xyz/#/referral?ref=LS-XXXXXX" /></label>
       <div className="row wrap">
         <button className="btn primary grow" disabled={!code} onClick={() => copy(link)}>{L.copy}</button>
         <button className="btn grow" disabled={!code} onClick={() => void share()}>{L.share}</button>
@@ -290,10 +290,10 @@ export function ReferralAdmin() {
       <div className="grid cols-2">
         <label className="field"><span>{L.refPts}</span>
           <input className="input" dir="ltr" inputMode="numeric" value={settings.referralReferrerPoints}
-            onChange={(e) => setSettings({ ...settings, referralReferrerPoints: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></label>
+            onChange={(e) => setSettings({ ...settings, referralReferrerPoints: Number(e.target.value.replace(/\D/g, '')) || 0 })} placeholder="0" /></label>
         <label className="field"><span>{L.invPts}</span>
           <input className="input" dir="ltr" inputMode="numeric" value={settings.referralInviteePoints}
-            onChange={(e) => setSettings({ ...settings, referralInviteePoints: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></label>
+            onChange={(e) => setSettings({ ...settings, referralInviteePoints: Number(e.target.value.replace(/\D/g, '')) || 0 })} placeholder="0" /></label>
       </div>
       <div className="row wrap">
         <button className="btn primary grow" onClick={save}>{L.savePts}</button>

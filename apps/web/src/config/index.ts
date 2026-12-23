@@ -111,7 +111,7 @@ export const CONTRACT_LABELS: Record<ContractKey, { ar: string; en: string }> = 
   staking: { ar: 'التخزين', en: 'Staking' },
   checkin: { ar: 'التسجيل اليومي', en: 'Daily check-in' },
   tokenFactory: { ar: 'مصنع العملات', en: 'Token factory' },
-  launchpad: { ar: 'منصة الإطلاق', en: 'منصة الإطلاق' },
+  launchpad: { ar: 'منصة الإطلاق', en: 'Launchpad' },
   locker: { ar: 'قفل السيولة', en: 'LP locker' },
   moderation: { ar: 'الإشراف', en: 'Moderation' },
   escrow: { ar: 'الاحتجاز والاستئناف', en: 'Escrow & appeals' },

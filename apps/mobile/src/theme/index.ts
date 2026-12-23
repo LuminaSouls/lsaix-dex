@@ -3,7 +3,7 @@ export const colors = {
   surface: '#1a0d38', surface2: '#22124a',
   border: '#4a2f7d', borderSoft: 'rgba(155,107,255,0.32)',
   gold: '#F5C451', gold2: '#ffd97a', goldDark: '#c9932b', goldText: '#2a1a05',
-  text: '#FFF7E6', muted: '#C9B8E8', muted2: '#9d8ac4', violet: '#9B6BFF', violetGlow: '#7c4dff',
+  text: '#FFF7E6', muted: '#DDCFF5', muted2: '#C9B8E8', violet: '#B78CFF', violetGlow: '#7c4dff',
   danger: '#ff7a7a', success: '#7be3a8', warn: '#ffd27a',
 };
 export const radius = 18;

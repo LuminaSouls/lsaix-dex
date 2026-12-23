@@ -64,10 +64,9 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     { key: 'stake', icon: 'stake', label: t('navStake'), route: 'stake', action: () => nav('stake', 'stake') },
     { key: 'launch', icon: 'launch', label: t('navLaunch'), route: 'launch', action: () => nav('launch', 'launch') },
     { key: 'rewards', icon: 'rewards', label: t('navRewards'), route: 'rewards', action: () => nav('rewards', 'rewards') },
-    { key: 'referral', icon: 'referral', label: lang === 'ar' ? 'دعوة صديق' : 'Invite a friend', route: 'referral', action: () => nav('referral', 'referral') },
+    { key: 'referral', icon: 'referral', label: t('inviteFriend'), route: 'referral', action: () => nav('referral', 'referral') },
     { key: 'badges', icon: 'badges', label: t('badges'), route: 'rewards', section: 'badges', action: () => nav('badges', 'rewards', 'badges') },
     { key: 'leaderboard', icon: 'leaderboard', label: t('leaderboard'), route: 'rewards', section: 'leaderboard', action: () => nav('leaderboard', 'rewards', 'leaderboard') },
-    { key: 'checkin', icon: 'checkin', label: t('dailyCheckin'), route: 'rewards', section: 'checkin', action: () => nav('checkin', 'rewards', 'checkin') },
     { key: 'promo', icon: 'promo', label: t('promoCode'), route: 'rewards', section: 'promo', action: () => nav('promo', 'rewards', 'promo') },
     { key: 'wallet', icon: 'wallet', label: t('navWallet'), route: 'wallet', action: () => nav('wallet', 'wallet') },
     { key: 'portfolio', icon: 'portfolio', label: t('portfolio'), route: 'wallet', section: 'portfolio', action: () => nav('portfolio', 'wallet', 'portfolio') },
@@ -75,7 +74,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     { key: 'faucet', icon: 'faucet', label: t('faucet'), route: 'wallet', section: 'faucet', action: () => nav('faucet', 'wallet', 'faucet') },
   ];
   const infoItems: DrawerItem[] = [
-    { key: 'nftmint', icon: 'nft', label: lang === 'ar' ? 'سك الرموز غير القابلة للاستبدال' : 'NFT Mint', route: 'nft', action: () => nav('nftmint', 'nft') },
+    { key: 'nftmint', icon: 'nft', label: t('nftMint'), route: 'nft', action: () => nav('nftmint', 'nft') },
     { key: 'about', icon: 'about', label: t('navAbout'), route: 'about', action: () => nav('about', 'about') },
     { key: 'howto', icon: 'howto', label: t('howToUse'), route: 'info', section: 'howto', action: () => info('howto', 'howto') },
     { key: 'links', icon: 'links', label: t('projectLinks'), route: 'info', section: 'links', action: () => info('links', 'links') },

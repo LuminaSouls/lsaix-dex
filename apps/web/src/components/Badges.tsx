@@ -19,7 +19,7 @@ import {
 import { publicClient } from '../lib/wallet';
 import type { MsgKey } from '../i18n';
 import { CheckinBadges, ReferralBadges } from './Referral';
-import { badgeArtKey, badgeDisplayName, hasOwnBadgeSection } from '../lib/referral';
+import { badgeArtKey, badgeDisplayDescription, badgeDisplayName, hasOwnBadgeSection } from '../lib/referral';
 import { BadgeArtImg } from './BadgeArtImg';
 
 export interface BadgeStats {
@@ -77,6 +77,7 @@ function badgeErrorText(t: T, msg: string): string {
 }
 
 function BadgeImage({ b }: { b: BadgeView }) {
+  const { lang } = useApp();
   const artKey = badgeArtKey(b);
   const uri = safeBadgeImageUri(b.imageURI);
   const style: React.CSSProperties = {
@@ -84,7 +85,7 @@ function BadgeImage({ b }: { b: BadgeView }) {
     border: `${b.owned ? 2 : 1}px solid ${b.owned ? 'var(--gold)' : 'var(--border-soft)'}`,
     background: 'var(--bg-2)',
   };
-  if (artKey || uri) return <BadgeArtImg artKey={artKey} fallbackSrc={uri} alt={b.name} style={style} />;
+  if (artKey || uri) return <BadgeArtImg artKey={artKey} fallbackSrc={uri} alt={badgeDisplayName(b.name, lang)} style={style} />;
   return (
     <div style={{ ...style, display: 'grid', placeItems: 'center', textAlign: 'center' }} aria-hidden>
       <div><div style={{ color: 'var(--gold)', fontSize: 56, fontWeight: 900 }}>⬟</div>
@@ -202,7 +203,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
                   <b style={{ fontSize: 17 }}>{badgeDisplayName(b.name, lang)}</b>
                   <span className={`badge ${b.owned || eligible ? 'testnet' : 'demo'}`}>{stateLabel}</span>
                 </div>
-                {b.description && <p className="small muted">{b.description}</p>}
+                {badgeDisplayDescription(b.description, lang) && <p className="small muted">{badgeDisplayDescription(b.description, lang)}</p>}
                 {b.demo && <p className="xs muted">✦ {t('demoBadge')}{b.id > 1 ? ` · ${t('badgeDemoExample')}` : ''}</p>}
                 <div className="kv"><span className="k">{t('badgeCondition')}</span>
                   <span className="v">{conditionText(t, b)}</span></div>
@@ -254,12 +255,12 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
               {confirmBadge.claimPriceWei === 0n ? t('badgeClaimConfirmFree') : t('badgeClaimConfirmBody')}
               {!deployed && <> · {t('badgeDemoNote')}</>}
             </p>
-            <div className="row wrap">
-              <button className="btn primary grow" disabled={busyId === confirmBadge.id}
+            <div className="confirm-actions">
+              <button className="btn ghost" onClick={() => setConfirmBadge(null)}>{t('reject')}</button>
+              <button className="btn primary" disabled={busyId === confirmBadge.id}
                 onClick={() => void doClaim(confirmBadge)}>
                 {busyId === confirmBadge.id ? t('loading') : `${t('badgeClaim')} · ${priceText(t, confirmBadge)}`}
               </button>
-              <button className="btn grow" onClick={() => setConfirmBadge(null)}>{t('reject')}</button>
             </div>
           </div>
         </div>
@@ -446,7 +447,7 @@ export function BadgeAdminManager() {
       <h3>{editingId ? `${t('badgeEditing')} #${editingId}` : t('badgeCreate')}</h3>
       <div className="grid cols-2">
         <label className="field"><span>{t('badgeName')}</span>
-          <input className="input" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
+          <input className="input" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={t('badgeName')} /></label>
         <label className="field"><span>{t('badgeConditionType')}</span>
           <select className="input" value={cond} onChange={(e) => setCond(Number(e.target.value))}>
             {COND_KEYS.map((k, i) => <option key={k} value={i}>{i}. {t(k)}</option>)}
@@ -454,7 +455,7 @@ export function BadgeAdminManager() {
       </div>
       <label className="field"><span>{t('badgeDesc')}</span>
         <textarea className="input" value={desc} maxLength={280} rows={2}
-          onChange={(e) => setDesc(e.target.value)} /></label>
+          onChange={(e) => setDesc(e.target.value)} placeholder={t('description')} /></label>
       <div className="grid cols-2">
         <label className="field"><span>{t('badgeImageUrl')}</span>
           <input className="input" dir="ltr" placeholder="https://…" maxLength={1024}
@@ -476,21 +477,21 @@ export function BadgeAdminManager() {
         <label className="field"><span>{t('badgeThreshold')} ({t(HINT_KEYS[cond]!)})</span>
           <input className="input" dir="ltr" inputMode="decimal" value={threshold}
             disabled={cond === 6 || cond === 7}
-            onChange={(e) => setThreshold(e.target.value)} /></label>
+            onChange={(e) => setThreshold(e.target.value)} placeholder="0.0" /></label>
         <label className="field"><span>{t('badgePriceEth')}</span>
           <input className="input" dir="ltr" inputMode="decimal" value={price}
-            onChange={(e) => setPrice(e.target.value)} /></label>
+            onChange={(e) => setPrice(e.target.value)} placeholder="0.0" /></label>
         <label className="field"><span>{t('badgeMaxSupply')}</span>
           <input className="input" dir="ltr" inputMode="numeric" value={maxSupply}
-            onChange={(e) => setMaxSupply(e.target.value.replace(/\D/g, ''))} /></label>
+            onChange={(e) => setMaxSupply(e.target.value.replace(/\D/g, ''))} placeholder="0" /></label>
       </div>
       <div className="grid cols-3">
         <label className="field"><span>{t('badgeClaimStart')}</span>
           <input className="input" dir="ltr" type="date" value={startDate}
-            onChange={(e) => setStartDate(e.target.value)} /></label>
+            onChange={(e) => setStartDate(e.target.value)} placeholder="YYYY-MM-DD" /></label>
         <label className="field"><span>{t('badgeClaimEnd')}</span>
           <input className="input" dir="ltr" type="date" value={endDate}
-            onChange={(e) => setEndDate(e.target.value)} /></label>
+            onChange={(e) => setEndDate(e.target.value)} placeholder="YYYY-MM-DD" /></label>
         <label className="row" style={{ cursor: 'pointer', minHeight: 44, alignSelf: 'end' }}>
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)}
             style={{ width: 22, height: 22 }} />
@@ -565,11 +566,11 @@ export function BadgeAdminManager() {
               <span className="v num">{confirmParams.maxSupply === 0n
                 ? t('badgeUnlimited') : confirmParams.maxSupply.toString()}</span></div>
             <p className="small muted">{t('badgeImageNote')}{!deployed && <> · {t('badgeDemoNote')}</>}</p>
-            <div className="row wrap">
-              <button className="btn primary grow" disabled={busy} onClick={() => void doSubmit()}>
+            <div className="confirm-actions">
+              <button className="btn ghost" onClick={() => setConfirmParams(null)}>{t('cancel')}</button>
+              <button className="btn primary" disabled={busy} onClick={() => void doSubmit()}>
                 {busy ? t('loading') : t('confirm')}
               </button>
-              <button className="btn grow" onClick={() => setConfirmParams(null)}>{t('cancel')}</button>
             </div>
           </div>
         </div>
