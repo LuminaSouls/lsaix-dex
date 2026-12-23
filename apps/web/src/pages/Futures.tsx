@@ -13,6 +13,13 @@ import {
   tickPrices, triggeredExit, type Direction, type FuturesPosition, type FuturesState,
   type PriceMap,
 } from '../lib/futures';
+import { CONTRACTS, futuresDeployed } from '../config';
+import {
+  claimFuturesFaucetOnchain, closeFuturesPositionOnchain,
+  fetchFuturesAccount, fetchFuturesMarkets, liquidateOnchain,
+  openFuturesPositionOnchain, triggerCloseOnchain, withdrawFuturesOnchain,
+  type FuturesAccount, type OnchainPosition,
+} from '../lib/futuresOnchain';
 
 const fmtPrice = (v: number, decimals: number): string =>
   v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
@@ -25,20 +32,31 @@ const countdown = (ms: number): string => {
 };
 
 /**
- * Futures section — LOCAL testnet simulation (no futures contract is
- * deployed; see lib/futures.ts). 20 markets incl. XAU/BTC/ETH,
- * simulated prices, long/short, leverage, margin, estimated
- * liquidation price, PnL, stop-loss/take-profit, add-margin and
- * partial close. Opening/closing/faucet go through the confirmation
- * form with fees shown; every action is labeled local testnet and no
- * transaction is sent on-chain. State is per wallet on this device.
+ * Futures section — LuminaFutures contract on Sepolia testnet
+ * (futuresDeployed): 20 markets incl. XAU/BTC/ETH with reference
+ * prices read from the contract (polled, no random walk), balance /
+ * faucet (1,000 USDT per 24h) / positions / volume points all
+ * on-chain, and open/close/faucet/withdraw as real transactions
+ * through the confirmation form. The contract fixes SL/TP at open
+ * and closes in full, so the live UI has no SL/TP edit, add-margin
+ * or partial close; crossed SL/TP and liquidatable positions get
+ * triggerClose / liquidate buttons. If the contract address is not
+ * configured, the old labeled local simulation (lib/futures.ts)
+ * runs instead.
  */
+const LIVE = futuresDeployed;
 export function FuturesPage() {
   const app = useApp();
   const { t, lang, address, toast, errText, addTx, go } = app;
   const ar = lang === 'ar';
   const tx = useTxConfirm();
-  const [prices, setPrices] = useState<PriceMap>(() => loadPrices());
+  const [simPrices, setSimPrices] = useState<PriceMap>(() => loadPrices());
+  const [livePrices, setLivePrices] = useState<PriceMap>({});
+  const [account, setAccount] = useState<FuturesAccount | null>(null);
+  const [withdrawInput, setWithdrawInput] = useState('');
+  const prices: PriceMap = LIVE
+    ? Object.fromEntries(FUTURES_COINS.map((c) => [c.symbol, livePrices[c.symbol] ?? c.refPrice]))
+    : simPrices;
   const [state, setState] = useState<FuturesState>(() => loadFuturesState(address));
   const [symbol, setSymbol] = useState('BTC');
   const [direction, setDirection] = useState<Direction>('long');
@@ -63,12 +81,34 @@ export function FuturesPage() {
       ...next.history].slice(0, 100),
   }), []);
 
-  // Simulated price ticks + SL/TP/liquidation checks on every tick.
+  // Live mode: market prices + account state from the contract,
+  // refreshed on mount, every ~10s, and after every transaction.
+  const refreshLive = useCallback(async () => {
+    if (!LIVE) return;
+    try {
+      const markets = await fetchFuturesMarkets();
+      setLivePrices(Object.fromEntries(markets.map((m) => [m.symbol, m.price])));
+    } catch { /* keep last known prices */ }
+    if (address) {
+      try { setAccount(await fetchFuturesAccount(address)); }
+      catch { /* keep last known account state */ }
+    } else setAccount(null);
+  }, [address]);
   useEffect(() => {
+    if (!LIVE) return;
+    void refreshLive();
+    const id = setInterval(() => { void refreshLive(); }, 10_000);
+    const tick = setInterval(() => setNow(Date.now()), 1_000);
+    return () => { clearInterval(id); clearInterval(tick); };
+  }, [refreshLive]);
+
+  // Simulation fallback only: price ticks + SL/TP/liquidation checks.
+  useEffect(() => {
+    if (LIVE) return;
     const id = setInterval(() => {
       setNow(Date.now());
       const nextPrices = tickPrices(pricesRef.current);
-      setPrices(nextPrices);
+      setSimPrices(nextPrices);
       savePrices(nextPrices);
       if (!address) return;
       let cur = stateRef.current;
@@ -109,30 +149,52 @@ export function FuturesPage() {
     id: '', symbol, direction, leverage, margin, entryPrice: price, qty,
     stopLoss: sl, takeProfit: tp, openFee, openedAt: 0,
   }) : 0;
-  const canOpen = !!address && margin > 0 && margin + openFee <= state.balance && !slTpErr;
+  const balance = LIVE ? (account?.balance ?? 0) : state.balance;
+  const canOpen = !!address && margin > 0 && margin + openFee <= balance && !slTpErr;
 
-  const marginUsed = state.positions.reduce((a, p) => a + p.margin, 0);
-  const uPnl = state.positions.reduce(
-    (a, p) => a + pnlOf(p, prices[p.symbol] ?? p.entryPrice), 0);
-  const equity = state.balance + marginUsed + uPnl;
-  const volProgress = futuresVolumeProgress(state);
-  const faucetReady = canClaimFaucet(state, now);
-  const faucetWait = faucetReadyAt(state) - now;
+  const livePositions = LIVE ? (account?.positions ?? []) : [];
+  const marginUsed = LIVE
+    ? livePositions.reduce((a, p) => a + p.margin, 0)
+    : state.positions.reduce((a, p) => a + p.margin, 0);
+  const uPnl = LIVE
+    ? livePositions.reduce((a, p) => a + p.pnl, 0)
+    : state.positions.reduce(
+      (a, p) => a + pnlOf(p, prices[p.symbol] ?? p.entryPrice), 0);
+  const equity = balance + marginUsed + uPnl;
+  const volProgress = futuresVolumeProgress(LIVE ? {
+    ...state,
+    cumulativeVolumeUsdt: account?.cumulativeVolume ?? 0,
+    volumePoints: account?.volumePoints ?? 0,
+    volumeThresholdsAwarded: Math.floor(
+      (account?.cumulativeVolume ?? 0) / FUTURES_VOLUME_POINTS_THRESHOLD_USDT),
+  } : state);
+  const faucetState = LIVE
+    ? { ...state, lastFaucetAt: account?.lastFaucetAt ?? 0 } : state;
+  const faucetReady = canClaimFaucet(faucetState, now);
+  const faucetWait = faucetReadyAt(faucetState) - now;
 
   const claimFaucet = () => {
     if (!address) { go('settings'); return; }
     if (!faucetReady) return;
     tx.confirm({
       title: t('futuresFaucet'),
-      local: true,
+      local: !LIVE,
+      to: LIVE ? CONTRACTS.futures : undefined,
       rows: [
         [t('futuresClaim'), `+${FUTURES_FAUCET_USDT.toLocaleString('en-US')} USDT`],
-        [t('futuresBalance'), fmtUsdt(state.balance)],
+        [t('futuresBalance'), fmtUsdt(balance)],
       ],
       feeLabel: t('fee'), feeText: '0 USDT',
-      networkFee: t('futuresLocalBadge'),
+      networkFee: LIVE ? t('gasPaidInEth') : t('futuresLocalBadge'),
       total: `+${FUTURES_FAUCET_USDT.toLocaleString('en-US')} USDT`,
+      after: () => { void refreshLive(); },
       action: async () => {
+        if (LIVE) {
+          const h = await claimFuturesFaucetOnchain();
+          addTx(`${t('futuresFaucet')} +${FUTURES_FAUCET_USDT} USDT`, h);
+          toast(t('success'), 'ok');
+          return h;
+        }
         const cur = stateRef.current;
         if (!canClaimFaucet(cur, Date.now())) throw new Error('COOLDOWN');
         persist(withHistory({
@@ -153,7 +215,8 @@ export function FuturesPage() {
     const dirLabel = direction === 'long' ? t('longBtn') : t('shortBtn');
     tx.confirm({
       title: `${t('openPosition')} · ${symbol}`,
-      local: true,
+      local: !LIVE,
+      to: LIVE ? CONTRACTS.futures : undefined,
       rows: [
         [t('directionLabel'), dirLabel],
         [t('entryPrice'), `${fmtPrice(price, coin.decimals)} USDT`],
@@ -168,9 +231,19 @@ export function FuturesPage() {
         [t('futuresVolume'), fmtUsdt(notional)],
       ],
       feeLabel: t('openFee'), feeText: fmtUsdt(openFee),
-      networkFee: t('futuresLocalBadge'),
+      networkFee: LIVE ? t('gasPaidInEth') : t('futuresLocalBadge'),
       total: fmtUsdt(margin + openFee),
+      after: () => { void refreshLive(); },
       action: async () => {
+        if (LIVE) {
+          const h = await openFuturesPositionOnchain({
+            symbol, isLong: direction === 'long', margin, leverage,
+            stopLoss: sl, takeProfit: tp,
+          });
+          addTx(`${t('navFutures')} ${t('openPosition')} ${symbol} ${dirLabel}`, h);
+          toast(t('positionOpened'), 'ok');
+          return h;
+        }
         const cur = stateRef.current;
         const mark = pricesRef.current[symbol] ?? price;
         const fee = feeOf(notionalOf(margin, leverage));
@@ -232,16 +305,84 @@ export function FuturesPage() {
     });
   };
 
+  // Live close paths: full close only (the contract has no partial
+  // close / add-margin / SL-TP edit). triggerClose executes a
+  // crossed stop-loss/take-profit; liquidate settles a position at
+  // maintenance margin. All are real Sepolia transactions.
+  const liveClose = (pos: OnchainPosition, kind: 'close' | 'trigger' | 'liquidate') => {
+    const mark = prices[pos.symbol] ?? pos.entryPrice;
+    const c = coinOf(pos.symbol);
+    const dirLabel = pos.isLong ? t('longBtn') : t('shortBtn');
+    const closeFee = kind === 'liquidate' ? 0 : feeOf(pos.qty * mark);
+    const title = kind === 'trigger' ? t('futuresTriggerClose')
+      : kind === 'liquidate' ? t('futuresLiquidate') : t('closePosition');
+    tx.confirm({
+      title: `${title} · ${pos.symbol}`,
+      local: false,
+      to: CONTRACTS.futures,
+      rows: [
+        [t('directionLabel'), dirLabel],
+        [t('entryPrice'), `${fmtPrice(pos.entryPrice, c.decimals)} USDT`],
+        [t('markPrice'), `${fmtPrice(mark, c.decimals)} USDT`],
+        [t('marginLabel'), fmtUsdt(pos.margin)],
+        [t('pnlLabel'), fmtUsdt(pos.pnl)],
+        [t('closeFee'), fmtUsdt(closeFee)],
+        [t('futuresVolume'), fmtUsdt(pos.margin * pos.leverage)],
+      ],
+      feeLabel: t('closeFee'), feeText: fmtUsdt(closeFee),
+      networkFee: t('gasPaidInEth'),
+      total: fmtUsdt(Math.max(0, pos.margin + pos.pnl - closeFee)),
+      after: () => { void refreshLive(); },
+      action: async () => {
+        const h = kind === 'trigger' ? await triggerCloseOnchain(pos.id)
+          : kind === 'liquidate' ? await liquidateOnchain(pos.id)
+            : await closeFuturesPositionOnchain(pos.id);
+        addTx(`${t('navFutures')} ${title} ${pos.symbol}`, h);
+        toast(t('positionClosed'), 'ok');
+        return h;
+      },
+    });
+  };
+
+  const withdraw = () => {
+    if (!address) { go('settings'); return; }
+    const amount = Number(withdrawInput) || 0;
+    if (amount <= 0 || amount > balance) {
+      toast(t('futuresInsufficient'), 'err');
+      return;
+    }
+    tx.confirm({
+      title: t('futuresWithdraw'),
+      local: false,
+      to: CONTRACTS.futures,
+      rows: [
+        [t('futuresWithdraw'), fmtUsdt(amount)],
+        [t('futuresBalance'), fmtUsdt(balance)],
+      ],
+      feeLabel: t('fee'), feeText: '0 USDT',
+      networkFee: t('gasPaidInEth'),
+      total: fmtUsdt(amount),
+      after: () => { void refreshLive(); },
+      action: async () => {
+        const h = await withdrawFuturesOnchain(amount);
+        addTx(`${t('futuresWithdraw')} ${fmtUsdt(amount)}`, h);
+        toast(t('success'), 'ok');
+        setWithdrawInput('');
+        return h;
+      },
+    });
+  };
+
   return (
     <>
       <div className="page-head">
         <div className="row wrap"><h1 style={{ margin: 0 }}>{t('navFutures')}</h1>
-          <TestnetBadge /><DemoBadge /></div>
-        <p>{t('futuresNote')}</p>
+          <TestnetBadge />{!LIVE && <DemoBadge />}</div>
+        <p>{LIVE ? t('futuresNote') : t('futuresLocalBadge')}</p>
       </div>
       {tx.element}
       <div className="grid cols-4 stats" style={{ marginBottom: 16 }}>
-        <Stat k={t('futuresBalance')} v={address ? fmtUsdt(state.balance) : '—'} />
+        <Stat k={t('futuresBalance')} v={address ? fmtUsdt(balance) : '—'} />
         <Stat k={t('futuresEquity')} v={address ? fmtUsdt(equity) : '—'} />
         <Stat k={t('futuresMarginUsed')} v={address ? fmtUsdt(marginUsed) : '—'} />
         <Stat k={t('pnlLabel')} v={address ? fmtUsdt(uPnl) : '—'} />
@@ -259,11 +400,25 @@ export function FuturesPage() {
               : <>⏳ {t('futuresNextClaim')} <span className="num" dir="ltr">{countdown(faucetWait)}</span></>}
           </button>
         )}
+        {LIVE && address && (
+          <label className="field" style={{ marginTop: 12 }}>
+            <span>{t('futuresWithdraw')} (USDT)</span>
+            <span className="row">
+              <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
+                value={withdrawInput} onChange={(e) => setWithdrawInput(e.target.value)} />
+              <button type="button" className="btn sm"
+                onClick={() => setWithdrawInput(String(Math.floor(balance * 100) / 100))}>
+                {t('max')}</button>
+              <button type="button" className="btn sm primary"
+                disabled={!(Number(withdrawInput) > 0)} onClick={withdraw}>
+                {t('futuresWithdraw')}</button>
+            </span></label>
+        )}
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h3>{t('futuresVolumePoints')}</h3>
-        <p className="small muted">{t('futuresVolumeNote')}</p>
+        <p className="small muted">{LIVE ? t('futuresVolumeNote') : t('futuresVolumeLocalNote')}</p>
         <Progress pct={address ? volProgress.pct : 0} />
         <p className="small" style={{ marginTop: 8 }}>
           {t('futuresVolumeToNext')}:{' '}
@@ -280,14 +435,14 @@ export function FuturesPage() {
             <span className="v num">{address
               ? `+${fmtNum(volProgress.volumePoints, 0)} ${t('points')}` : '—'}</span></div>
         </div>
-        <p className="xs muted" style={{ marginTop: 8 }}>
-          {t('futuresVolumeLocalNote')} (+{FUTURES_VOLUME_POINTS_PER_THRESHOLD} / {fmtNum(FUTURES_VOLUME_POINTS_THRESHOLD_USDT, 0)} USDT)</p>
+        {LIVE && <p className="xs muted" style={{ marginTop: 8 }}>
+          {t('futuresVolumeLocalNote')} (+{FUTURES_VOLUME_POINTS_PER_THRESHOLD} / {fmtNum(FUTURES_VOLUME_POINTS_THRESHOLD_USDT, 0)} USDT)</p>}
       </div>
 
       <div className="trade-layout">
         <div className="card">
           <h2>{symbol} / USDT</h2>
-          <p className="small muted">{ar ? coin.nameAr : coin.nameEn} · {t('simulatedPrice')}</p>
+          <p className="small muted">{ar ? coin.nameAr : coin.nameEn} · {LIVE ? t('simulatedPrice') : t('futuresLocalBadge')}</p>
           <p className="num" dir="ltr" style={{ fontSize: 28, fontWeight: 800 }}>
             {fmtPrice(price, coin.decimals)} <span className="small muted">USDT</span></p>
           <div className="futures-coins" role="listbox" aria-label={t('navFutures')}>
@@ -331,7 +486,7 @@ export function FuturesPage() {
                 value={marginInput} onChange={(e) => setMarginInput(e.target.value)} />
               {[25, 50, 100].map((pct) => (
                 <button key={pct} type="button" className="btn sm" disabled={!address}
-                  onClick={() => setMarginInput(String(Math.floor(state.balance * pct / 100)))}>
+                  onClick={() => setMarginInput(String(Math.floor(balance * pct / 100)))}>
                   {pct}%</button>
               ))}
             </span></label>
@@ -359,14 +514,22 @@ export function FuturesPage() {
             <button className="btn primary big block" style={{ marginTop: 12 }}
               disabled={!canOpen} onClick={openPos}>{t('openPosition')}</button>
           )}
-          {address && margin > 0 && margin + openFee > state.balance && (
+          {address && margin > 0 && margin + openFee > balance && (
             <p className="small danger">{t('futuresInsufficient')}</p>)}
         </div>
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
         <h2>{t('positionsTitle')}</h2>
-        {!address || state.positions.length === 0
+        {LIVE
+          ? (!address || livePositions.length === 0
+            ? <Empty text={t('futuresNoPositions')} />
+            : livePositions.map((pos) => (
+              <OnchainPositionRow key={pos.id.toString()} pos={pos}
+                mark={prices[pos.symbol] ?? pos.entryPrice}
+                onClose={(kind) => liveClose(pos, kind)} />
+            )))
+          : (!address || state.positions.length === 0
           ? <Empty text={t('futuresNoPositions')} />
           : state.positions.map((pos) => (
             <PositionRow key={pos.id} pos={pos} mark={prices[pos.symbol] ?? pos.entryPrice}
@@ -387,10 +550,10 @@ export function FuturesPage() {
                 });
                 toast(t('success'), 'ok');
               }} />
-          ))}
+          )))}
       </div>
 
-      {address && state.history.length > 0 && (
+      {!LIVE && address && state.history.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
           <h2>{t('futuresHistory')}</h2>
           <div className="list">
@@ -482,6 +645,69 @@ function PositionRow({ pos, mark, onClose, onUpdate, onAddMargin }: {
             {f * 100}%</button>
         ))}
         <button type="button" className="btn sm danger" onClick={() => onClose(1)}>
+          {t('closePosition')}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Live on-chain position: SL/TP are fixed at open (shown read-only),
+ *  close is full only. When the contract price has crossed SL/TP a
+ *  triggerClose button appears; when the mark reaches the contract
+ *  liquidation price (pnl eaten to maintenance margin) a liquidate
+ *  button appears. */
+function OnchainPositionRow({ pos, mark, onClose }: {
+  pos: OnchainPosition; mark: number;
+  onClose: (kind: 'close' | 'trigger' | 'liquidate') => void;
+}) {
+  const { t } = useApp();
+  const c = coinOf(pos.symbol);
+  const pnl = pos.pnl;
+  const roe = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
+  const slCrossed = pos.stopLoss !== null
+    && (pos.isLong ? mark <= pos.stopLoss : mark >= pos.stopLoss);
+  const tpCrossed = pos.takeProfit !== null
+    && (pos.isLong ? mark >= pos.takeProfit : mark <= pos.takeProfit);
+  const liquidatable = pos.liquidationPrice > 0
+    && (pos.isLong ? mark <= pos.liquidationPrice : mark >= pos.liquidationPrice);
+  return (
+    <div className="card" style={{ marginBottom: 12 }}>
+      <div className="row wrap">
+        <b>{pos.symbol} / USDT</b>
+        <span className={`badge ${pos.isLong ? 'live' : 'locked'}`}>
+          {pos.isLong ? t('longBtn') : t('shortBtn')} · {pos.leverage}x</span>
+        <span className="grow" />
+        <b className="num" style={{ color: pnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+          {fmtUsdt(pnl)} ({roe >= 0 ? '+' : ''}{roe.toFixed(2)}%)</b>
+      </div>
+      <div className="grid cols-3" style={{ marginTop: 10 }}>
+        <div className="kv"><span className="k">{t('entryPrice')}</span>
+          <span className="v num">{fmtPrice(pos.entryPrice, c.decimals)}</span></div>
+        <div className="kv"><span className="k">{t('markPrice')}</span>
+          <span className="v num">{fmtPrice(mark, c.decimals)}</span></div>
+        <div className="kv"><span className="k">{t('liqPrice')}</span>
+          <span className="v num">{fmtPrice(pos.liquidationPrice, c.decimals)}</span></div>
+        <div className="kv"><span className="k">{t('marginLabel')}</span>
+          <span className="v num">{fmtUsdt(pos.margin)}</span></div>
+        <div className="kv"><span className="k">{t('sizeLabel')}</span>
+          <span className="v num">{fmtNum(pos.qty, 6)} {pos.symbol}</span></div>
+        <div className="kv"><span className="k">{t('stopLoss')} / {t('takeProfit')}</span>
+          <span className="v num">
+            {pos.stopLoss !== null ? fmtPrice(pos.stopLoss, c.decimals) : '—'}
+            {' / '}
+            {pos.takeProfit !== null ? fmtPrice(pos.takeProfit, c.decimals) : '—'}</span></div>
+      </div>
+      <div className="row wrap" style={{ marginTop: 8 }}>
+        {(slCrossed || tpCrossed) && (
+          <button type="button" className="btn sm violet" onClick={() => onClose('trigger')}>
+            {t('futuresTriggerClose')}</button>
+        )}
+        {liquidatable && (
+          <button type="button" className="btn sm danger" onClick={() => onClose('liquidate')}>
+            {t('futuresLiquidate')}</button>
+        )}
+        <span className="grow" />
+        <button type="button" className="btn sm danger" onClick={() => onClose('close')}>
           {t('closePosition')}</button>
       </div>
     </div>
