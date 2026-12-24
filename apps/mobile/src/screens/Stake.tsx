@@ -184,8 +184,8 @@ export default function Stake() {
         <GhostButton label={t.refresh} onPress={() => { void app.refresh(); void load(); }} />
       </ScrollView>
       <Modal visible={!!confirmPos} transparent animationType="slide" onRequestClose={() => setConfirmPos(null)}>
-        <Pressable style={{ flex: 1, backgroundColor: 'rgba(10,4,24,0.7)', justifyContent: 'flex-end' }} onPress={() => setConfirmPos(null)}>
-          <Pressable style={{ backgroundColor: colors.bg2, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 18, gap: 10, borderColor: colors.danger, borderWidth: 1 }} onPress={() => undefined}>
+        <Pressable style={{ flex: 1, backgroundColor: 'rgba(10,4,24,0.7)', justifyContent: 'flex-end', paddingHorizontal: 12, paddingBottom: 28 }} onPress={() => setConfirmPos(null)}>
+          <Pressable style={{ backgroundColor: colors.bg2, borderRadius: 22, padding: 18, gap: 10, borderColor: colors.danger, borderWidth: 1 }} onPress={() => undefined}>
             <Title>⚠ {t.earlyWarnTitle}</Title>
             <Sub>{t.earlyWarnBody}</Sub>
             {confirmPos && <>

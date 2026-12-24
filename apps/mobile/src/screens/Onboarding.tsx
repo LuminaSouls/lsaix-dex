@@ -372,14 +372,16 @@ export default function Onboarding() {
                   setErr(found ? null : t.cloudBackupNone);
                 })} />
             )}
-            {driveSearched && (
-              <GhostButton label={t.back} disabled={busy}
-                onPress={() => {
+            {/* One back button only: after a search it resets the
+                Drive step (choose another account), before that it
+                returns home. Two stacked "back" buttons confused. */}
+            <GhostButton label={t.back} disabled={busy}
+              onPress={() => {
+                if (driveSearched) {
                   setDriveSearched(false); setDriveFoundAddress(null);
                   setBackupPassword(''); setErr(null);
-                }} />
-            )}
-            <GhostButton label={t.back} onPress={() => setMode('home')} />
+                } else setMode('home');
+              }} />
           </>)}
         </View>
         <View style={{ alignItems: 'center' }}><LanguagePicker /></View>

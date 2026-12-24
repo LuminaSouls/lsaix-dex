@@ -338,10 +338,19 @@ export async function exportPasswordBackup(
 ): Promise<string> {
   if (!password || password.length < 6) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
   const account = accountFromSecret(kind, secret);
-  const blob = await encryptSecret(JSON.stringify({ kind, secret }), password);
-  const meta: WalletMeta = { address: account.address, kind, createdAt: Date.now() };
+  const createdAt = Date.now();
+  // One canonical envelope shared with the web app. Both the top-level
+  // address/createdAt (web) and meta block (mobile) are written, and
+  // the encrypted payload carries the address too, so either client
+  // can restore a backup uploaded by the other.
+  const blob = await encryptSecret(
+    JSON.stringify({ kind, secret, address: account.address, createdAt }), password);
+  const meta: WalletMeta = { address: account.address, kind, createdAt };
   return JSON.stringify(
-    { app: 'luminasouls-dex', type: 'encrypted-wallet-backup', version: 2, meta, blob },
+    {
+      app: 'luminasouls-dex', type: 'encrypted-wallet-backup', version: 2,
+      address: account.address, createdAt, meta, blob,
+    },
     null, 2);
 }
 export async function decryptPasswordBackup(
@@ -349,16 +358,30 @@ export async function decryptPasswordBackup(
 ): Promise<{ kind: SecretKind; secret: string; account: LocalAccount }> {
   if (typeof json !== 'string' || json.length > 16_384) throw new Error('INVALID_BACKUP');
   await assertNotLocked(BACKUP_ATTEMPTS_KEY);
-  let parsed: { blob: EncryptedBlob; meta: WalletMeta };
-  try { parsed = JSON.parse(json) as { blob: EncryptedBlob; meta: WalletMeta }; }
+  let parsed: {
+    app?: string; type?: string; version?: number;
+    blob: EncryptedBlob; meta?: WalletMeta; address?: string;
+  };
+  try { parsed = JSON.parse(json) as typeof parsed; }
   catch { throw new Error('INVALID_BACKUP'); }
-  if (!parsed.blob || !parsed.meta || !isAddress(parsed.meta.address)) {
+  // Accept both historical envelopes: mobile wrote meta.address, web
+  // wrote a top-level address. New uploads write both (see above).
+  const expectedAddress = parsed.meta?.address ?? parsed.address;
+  if ((parsed.app !== undefined && parsed.app !== 'luminasouls-dex')
+    || (parsed.type !== undefined && parsed.type !== 'encrypted-wallet-backup')
+    || (parsed.version !== undefined && parsed.version !== 2)
+    || !parsed.blob || !expectedAddress || !isAddress(expectedAddress)) {
     throw new Error('INVALID_BACKUP');
   }
   try {
-    const { kind, secret } = parseSecretPayload(decryptSecret(parsed.blob, password));
+    const plain = JSON.parse(decryptSecret(parsed.blob, password)) as {
+      kind: SecretKind; secret: string; address?: string;
+    };
+    const { kind, secret } = parseSecretPayload(JSON.stringify(plain));
     const account = accountFromSecret(kind, secret);
-    if (account.address.toLowerCase() !== parsed.meta.address.toLowerCase()) {
+    if (account.address.toLowerCase() !== expectedAddress.toLowerCase()
+      || (plain.address !== undefined
+        && account.address.toLowerCase() !== String(plain.address).toLowerCase())) {
       throw new Error('INVALID_BACKUP');
     }
     await recordSuccess(BACKUP_ATTEMPTS_KEY);

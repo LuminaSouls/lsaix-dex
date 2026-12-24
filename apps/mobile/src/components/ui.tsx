@@ -457,8 +457,11 @@ export const s = StyleSheet.create({
   langRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: 'transparent' },
   langRowActive: { backgroundColor: 'rgba(245,196,81,0.14)', borderColor: colors.goldDark },
   chev: { color: colors.gold, fontSize: 18 },
-  overlay: { flex: 1, backgroundColor: 'rgba(10,4,24,0.7)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: colors.bg2, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, gap: 10, maxHeight: '92%', borderColor: colors.border, borderWidth: 1, width: '100%', maxWidth: 520, alignSelf: 'center' },
+  // Sheets float clear of the Android system navigation bar (28px
+  // minimum; TxConfirm adds the live bottom safe-area inset on top),
+  // so confirm taps never land on the square/home system buttons.
+  overlay: { flex: 1, backgroundColor: 'rgba(10,4,24,0.7)', justifyContent: 'flex-end', paddingHorizontal: 12, paddingBottom: 28 },
+  sheet: { backgroundColor: colors.bg2, borderRadius: 28, padding: 20, gap: 10, maxHeight: '88%', borderColor: colors.border, borderWidth: 1, width: '100%', maxWidth: 520, alignSelf: 'center' },
   tokenRow: { flexDirection: 'row', alignItems: 'center', gap: 12, maxWidth: '100%', minWidth: 0, paddingVertical: 10, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
   tokenName: { color: colors.text, fontWeight: '700', flexShrink: 1 },
   testnet: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#2a1a05', borderColor: colors.gold, borderWidth: 1, borderRadius: 12, padding: 8 },

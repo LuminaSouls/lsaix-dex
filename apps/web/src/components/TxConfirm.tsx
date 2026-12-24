@@ -90,7 +90,7 @@ export function useTxConfirm() {
 
   const element = (<>
     {req ? (
-    <div className="modal-back" onClick={close}>
+    <div className="modal-back tx-modal-back" onClick={close}>
       <div className="modal tx-modal" role="dialog" aria-modal="true" aria-label={req.title} onClick={(e) => e.stopPropagation()}>
         <div className="tx-scroll">
         <div className="tx-head">

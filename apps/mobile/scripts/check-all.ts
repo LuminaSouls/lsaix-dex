@@ -346,6 +346,24 @@ async function freshInstallChecks() {
     let threw = false;
     try { await decryptPasswordBackup(payload, 'wrong-password'); } catch { threw = true; }
     assert(threw, 'wrong backup password must fail');
+    // Cross-client: a backup uploaded from the WEB app (top-level
+    // address, no meta block) must restore in the mobile app — this
+    // exact mismatch made site backups invisible/unreadable here.
+    const webStyle = JSON.parse(payload) as Record<string, unknown>;
+    delete webStyle.meta;
+    const fromWeb = await decryptPasswordBackup(
+      JSON.stringify(webStyle), 'backup-pass-1');
+    assert(fromWeb.secret === phrase
+      && fromWeb.account.address === ok.account.address,
+      'web-format Drive backup must restore in the app');
+    // And the unified envelope carries both address locations, so
+    // the web reader (top-level) and mobile reader (meta) both see it.
+    const unified = JSON.parse(payload) as {
+      address?: string; meta?: { address?: string };
+    };
+    assert(unified.address === ok.account.address
+      && unified.meta?.address === ok.account.address,
+      'unified backup envelope must carry address + meta.address');
   });
   await checkAsync('wallet password/PIN: bound to its wallet address, wrong rejected', async () => {
     secure?.clear();

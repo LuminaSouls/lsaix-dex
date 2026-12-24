@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../state/AppContext';
 import { ConfirmPair, Sub, Title, localizeError, s } from './ui';
 import { colors } from '../theme';
@@ -35,6 +36,7 @@ interface TxToast { id: number; title: string; state: 'pending' | 'success' | 'f
 export function useTxConfirm() {
   const app = useApp();
   const { t } = app;
+  const insets = useSafeAreaInsets();
   const [req, setReq] = useState<TxRequest | null>(null);
   const [toasts, setToasts] = useState<TxToast[]>([]);
   const toastId = useRef(0);
@@ -91,8 +93,17 @@ export function useTxConfirm() {
 
   const element = (<>
     <Modal visible={!!req} transparent animationType="slide" onRequestClose={close}>
-      <Pressable style={s.overlay} onPress={close}>
-        <Pressable style={[s.sheet, { maxHeight: '92%' }]} onPress={() => undefined}>
+      {/* Raised clear of the Android system navigation bar: the sheet
+          floats above the bottom safe-area inset + 28px, so tapping
+          Confirm can never hit the square/home system buttons. */}
+      <Pressable style={[s.overlay, {
+        paddingHorizontal: 12,
+        paddingTop: insets.top + 12,
+        paddingBottom: insets.bottom + 28,
+      }]} onPress={close}>
+        <Pressable style={[s.sheet, {
+          maxHeight: '88%', borderBottomLeftRadius: 28, borderBottomRightRadius: 28,
+        }]} onPress={() => undefined}>
           <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
           <View style={{ alignItems: 'center', gap: 4 }}>
             <Text style={{ color: colors.gold, fontSize: 26 }}>♛</Text>

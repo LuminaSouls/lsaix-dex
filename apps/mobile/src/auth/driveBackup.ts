@@ -11,20 +11,34 @@ import {
   type SecretKind, type WalletMeta,
 } from '../wallet/storage';
 
-const FILE_NAME = 'lsaix-wallet-backup.json';
+// Canonical name shared with the web app. Older mobile builds wrote
+// the legacy name while web wrote the v2 name, so a backup uploaded
+// from the site was invisible in the app (and vice versa). Read both
+// names, newest first; always write the canonical v2 name.
+const FILE_NAME = 'lsaix-wallet-backup-v2.json';
+const LEGACY_FILE_NAME = 'lsaix-wallet-backup.json';
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 
-interface DriveFile { id: string; name: string; modifiedTime?: string; }
+interface DriveFile { id: string; name: string; modifiedTime?: string; createdTime?: string; }
 const headers = (token: string) => ({ Authorization: `Bearer ${token}` });
 
-export async function findCloudBackup(token: string): Promise<DriveFile | null> {
-  const q = encodeURIComponent(`name='${FILE_NAME}' and trashed=false`);
-  const r = await fetch(`${API}/files?spaces=appDataFolder&q=${q}&fields=files(id,name,modifiedTime)`,
+async function listCloudBackups(token: string): Promise<DriveFile[]> {
+  const q = encodeURIComponent(
+    `(name='${FILE_NAME}' or name='${LEGACY_FILE_NAME}') and trashed=false`);
+  const r = await fetch(
+    `${API}/files?spaces=appDataFolder&q=${q}&pageSize=20`
+    + '&fields=files(id,name,modifiedTime,createdTime)',
     { headers: headers(token) });
   if (!r.ok) throw new Error(`DRIVE_LIST_${r.status}`);
   const j = await r.json() as { files?: DriveFile[] };
-  return j.files?.[0] ?? null;
+  return (j.files ?? []).sort((a, b) =>
+    String(b.modifiedTime ?? b.createdTime ?? '')
+      .localeCompare(String(a.modifiedTime ?? a.createdTime ?? '')));
+}
+
+export async function findCloudBackup(token: string): Promise<DriveFile | null> {
+  return (await listCloudBackups(token))[0] ?? null;
 }
 
 /** Upload a fresh password-encrypted backup (ciphertext + public meta). */
@@ -32,7 +46,8 @@ export async function uploadCloudBackup(
   token: string, kind: SecretKind, secret: string, password: string,
 ): Promise<{ updated: boolean }> {
   const payload = await exportPasswordBackup(kind, secret, password);
-  const existing = await findCloudBackup(token);
+  const files = await listCloudBackups(token);
+  const existing = files.find((f) => f.name === FILE_NAME) ?? null;
   const boundary = 'lsaix-backup-boundary';
   const metadata = existing ? { name: FILE_NAME } : { name: FILE_NAME, parents: ['appDataFolder'] };
   const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`
@@ -47,7 +62,15 @@ export async function uploadCloudBackup(
     body,
   });
   if (!r.ok) throw new Error(`DRIVE_UPLOAD_${r.status}`);
-  return { updated: !!existing };
+  // Migration cleanup: once the canonical file holds the new backup,
+  // drop legacy-named copies so no stale backup can shadow it. Best
+  // effort only — reads already prefer the newest file.
+  await Promise.all(files
+    .filter((f) => f.name !== FILE_NAME)
+    .map((f) => fetch(`${API}/files/${f.id}`, {
+      method: 'DELETE', headers: headers(token),
+    }).catch(() => undefined)));
+  return { updated: files.length > 0 };
 }
 
 export async function downloadCloudBackup(token: string): Promise<string | null> {
@@ -94,9 +117,13 @@ export async function restoreCloudBackup(
 }
 
 export async function deleteCloudBackup(token: string): Promise<boolean> {
-  const f = await findCloudBackup(token);
-  if (!f) return false;
-  const r = await fetch(`${API}/files/${f.id}`, { method: 'DELETE', headers: headers(token) });
-  if (!r.ok && r.status !== 404) throw new Error(`DRIVE_DELETE_${r.status}`);
+  const files = await listCloudBackups(token);
+  if (!files.length) return false;
+  // Delete every copy (canonical + legacy names): leaving a legacy
+  // file behind would resurrect a backup the user just deleted.
+  for (const f of files) {
+    const r = await fetch(`${API}/files/${f.id}`, { method: 'DELETE', headers: headers(token) });
+    if (!r.ok && r.status !== 404) throw new Error(`DRIVE_DELETE_${r.status}`);
+  }
   return true;
 }
