@@ -113,11 +113,20 @@ async function addrCall(to,sig,types,vals){
 function wordAt(hex,i){return hex.slice(2+i*64,2+(i+1)*64)}
 async function waitReceipt(hash){
   for(var i=0;i<120;i++){
-    var r=await rpc('eth_getTransactionReceipt',[hash]);
+    var r=await readRpc('eth_getTransactionReceipt',[hash]);
     if(r){if(r.status==='0x0')throw new Error('tx reverted '+hash);return r}
     await new Promise(function(res){setTimeout(res,2000)});
   }
   throw new Error('timeout '+hash);
+}
+function isUserReject(e){
+  return e&&(e.code===4001||/user (rejected|denied|cancel)/i.test(String(e.message||e)));
+}
+function isRetryable(e){
+  var msg=String((e&&e.message)||e);
+  return !isUserReject(e)&&
+    (/unavailable|network|internal|not supported|unsupported|method|does not exist|not available|not implemented|unrecognized|timeout|32601|32602|32603|503/i.test(msg)||
+     (e&&(e.code===-32603||e.code===-32601||e.code===-32602||e.code===4200)));
 }
 function confirmStep(title,detail){
   return new Promise(function(resolve){
@@ -129,21 +138,101 @@ function confirmStep(title,detail){
 }
 async function send(title,to,data,valueWei,detail){
   if(!(await confirmStep(title,detail)))throw new Error('رفض المستخدم: '+title);
-  status('أكد المعاملة في المحفظة: '+title);
+  status('جاري تجهيز المعاملة… أكدها في المحفظة لما تظهر: '+title);
   log('… '+title);
-  // Plain send only: one eth_sendTransaction with the minimal params
-  // (to omitted for contract creation). The wallet fills gas, nonce
-  // and fees and broadcasts itself.
-  var tx={from:account,data:data,value:'0x'+BigInt(valueWei||0).toString(16)};
-  if(to)tx.to=to;
-  var hash;
-  try{hash=await rpc('eth_sendTransaction',[tx])}
+  // NOTE: no chainId field in eth_sendTransaction params (EIP-1193) —
+  // strict wallets reject the whole request when it is present.
+  // chainId belongs only in the eth_signTransaction params below.
+  var base={from:account,data:data,value:'0x'+BigInt(valueWei||0).toString(16)};
+  if(to)base.to=to;
+  // Preflight on the official RPC (wallet provider as fallback, in
+  // case fetch is blocked inside the wallet browser): explicit gas +
+  // gasPrice + nonce so OKX never has to estimate/simulate/fetch tx
+  // data for chain 46630 itself — that is exactly what produced
+  // "Transaction data is unavailable" on the plain-send version,
+  // above all for the contract-creation tx. A revert also surfaces
+  // here, before the wallet opens.
+  var est=null,gp=null,nonce=null;
+  try{est=BigInt(await readRpc('eth_estimateGas',[base]))}
   catch(e){
-    if(e&&(e.code===4001||/user (rejected|denied|cancel)/i.test(String(e.message||e))))
-      throw new Error('رفضت المعاملة في المحفظة: '+title);
-    throw new Error(String((e&&e.message)||e)+' — لو OKX لسه بترفض: احذف شبكة Robinhood المخصصة من OKX ووصّل تاني، أو افتح الصفحة جوه MetaMask من الرابط اللي فوق');
+    if(/revert/i.test(String((e&&e.message)||e)))
+      throw new Error('المعاملة هتفشل على الشبكة: '+String((e&&e.message)||e));
+    log('تقدير الغاز من الشبكة مش متاح ('+String((e&&e.message)||e)+') — هنبعت للمحفظة على طول','warn');
   }
-  if(!hash)throw new Error('المحفظة ما رجعتش رقم معاملة: '+title);
+  if(est!==null){
+    try{
+      gp=BigInt(await readRpc('eth_gasPrice',[]));
+      nonce=await readRpc('eth_getTransactionCount',[account,'pending']);
+    }catch(e){log('سعر الغاز/النونس مش متاحين ('+String((e&&e.message)||e)+')','warn')}
+  }
+  var hash=null,lastErr=null;
+  if(est!==null&&gp!==null&&nonce!==null){
+    var gas='0x'+(est*130n/100n+21000n).toString(16);
+    if(gp<10000000n)gp=10000000n; // 0.01 gwei floor, testnet flat price
+    var gasPrice='0x'+(gp*120n/100n).toString(16);
+    // Route 1 (proven on the Robinhood deploy page): the wallet only
+    // SIGNS the fully-specified tx, the page broadcasts the signed
+    // raw tx through the official RPC. OKX never fetches tx data,
+    // estimates, simulates or broadcasts on chain 46630. A 25s
+    // timeout guards against a sign prompt that never appears (seen
+    // in the OKX in-app browser): a late-confirmed signature is
+    // harmless because signing alone broadcasts nothing, and route 2
+    // reuses the same nonce so nothing can execute twice.
+    try{
+      var signed=await Promise.race([
+        rpc('eth_signTransaction',[Object.assign({},base,
+          {gas:gas,gasPrice:gasPrice,nonce:nonce,chainId:CHAIN_HEX})]),
+        new Promise(function(_,reject){setTimeout(function(){
+          reject(new Error('timeout: المحفظة ما ردتش على طلب التوقيع'));
+        },25000)})
+      ]);
+      if(typeof signed!=='string'||!/^0x[0-9a-fA-F]+$/.test(signed))
+        throw new Error('wallet returned no signed tx');
+      hash=await readRpc('eth_sendRawTransaction',[signed]);
+      log('اتوقعت في المحفظة واتذاعت من الصفحة عبر RPC الرسمي');
+    }catch(e){
+      lastErr=e;
+      if(isUserReject(e))throw new Error('رفضت المعاملة في المحفظة: '+title);
+      if(!isRetryable(e))throw e;
+      log('التوقيع المباشر مش متاح في المحفظة دي ('+String((e&&e.message)||e)+
+        ') — بجرب الإرسال العادي، أكد في المحفظة. لو ظهر طلب توقيع متأخر ارفضه.','warn');
+    }
+    // Route 2: eth_sendTransaction variants (no chainId field), each
+    // fully specified with the same nonce+gas so the wallet fetches
+    // nothing itself; plain minimal params last. A fallback only runs
+    // when the wallet errored before returning a hash with a
+    // data/network/internal error — never after a user rejection.
+    if(!hash){
+      var attempts=[
+        Object.assign({},base,{gas:gas,gasPrice:gasPrice,nonce:nonce}),
+        Object.assign({},base,{gas:gas,nonce:nonce,
+          maxFeePerGas:'0x'+(gp*240n/100n).toString(16),maxPriorityFeePerGas:'0x0'}),
+        Object.assign({},base,{gas:gas,nonce:nonce}),
+        base
+      ];
+      for(var i=0;i<attempts.length;i++){
+        try{hash=await rpc('eth_sendTransaction',[attempts[i]]);break}
+        catch(e){
+          lastErr=e;
+          if(isUserReject(e))throw new Error('رفضت المعاملة في المحفظة: '+title);
+          if(!isRetryable(e)||i===attempts.length-1)
+            throw new Error(String((e&&e.message)||e)+
+              ' — لو OKX لسه بترفض: احذف شبكة Robinhood المخصصة من OKX ووصّل تاني، أو افتح الصفحة جوه MetaMask من الرابط اللي فوق');
+          log('المحفظة رفضت الصيغة '+(i+1)+' ('+String((e&&e.message)||e)+') — بجرب صيغة تانية، أكد في المحفظة','warn');
+        }
+      }
+    }
+  }else{
+    // No preflight possible at all: plain minimal send, wallet fills
+    // gas/nonce/fees itself (the old behaviour, last resort).
+    try{hash=await rpc('eth_sendTransaction',[base])}
+    catch(e){
+      if(isUserReject(e))throw new Error('رفضت المعاملة في المحفظة: '+title);
+      throw new Error(String((e&&e.message)||e)+
+        ' — لو OKX لسه بترفض: احذف شبكة Robinhood المخصصة من OKX ووصّل تاني، أو افتح الصفحة جوه MetaMask من الرابط اللي فوق');
+    }
+  }
+  if(!hash)throw lastErr||new Error('المحفظة ما رجعتش رقم معاملة: '+title);
   log(title+' … '+hash);
   var r=await waitReceipt(hash);
   log('✓ '+title,'done');
