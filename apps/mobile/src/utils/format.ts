@@ -47,6 +47,9 @@ export const fmtCompact = (v: bigint, decimals: number): string =>
   fmtCompactNum(Number(v) / 10 ** decimals);
 /** Compact USD: $1.23M instead of $1,234,567. */
 export const fmtUsdCompact = (n: number): string => (n > 0 ? `$${fmtCompactNum(n)}` : '—');
+/** Like fmtUsdCompact but a real scanned zero shows "$0", not "—"
+ *  (unknown values are rendered "—" by the caller passing null). */
+export const fmtUsdCompact0 = (n: number): string => (n >= 0 ? `$${fmtCompactNum(n)}` : '—');
 export const shortAddr = (a?: string | null) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : '—');
 export const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 20 * 60);
 export const fmtCountdown = (ms: number): string => {

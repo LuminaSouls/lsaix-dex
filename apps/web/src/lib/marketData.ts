@@ -1,9 +1,10 @@
 /**
  * Live market reference data for the futures screen (Binance-style):
  * candlesticks + 24h change from Binance's public
- * USD-M futures REST API (no key). This is REFERENCE data for the
- * chart only — position execution still uses the LuminaFutures
- * contract price on Robinhood Chain, and the UI labels the two separately.
+ * USD-M futures REST API (no key). Market orders fill at this
+ * live price: execution is on-chain at the LuminaFutures contract
+ * price, which the oracle keeper syncs to the live market, and
+ * the UI refuses to open while the two diverge (isPriceSynced).
  * Any fetch failure returns null and the UI falls back to the
  * contract reference price (never fabricated candles presented live).
  */

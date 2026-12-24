@@ -17,8 +17,9 @@ const GREEN = '#0ecb81'; const RED = '#f6465d';
  *   tabs, MA(7)/MA(25)/MA(99), price/time axes, volume, last tag.
  *   order form full-width under the chart (no address/order book)
  *   positions (passed in) under the form, like Binance's tabs.
- * The chart is live public market reference data; execution stays
- * at the LuminaFutures contract price, labeled in the header.
+ * The chart is live public market data; a market order fills at
+ * that live price (the contract execution price is oracle-synced
+ * to it and labeled in the header).
  * There is no order book on this screen.
  */
 export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, children, positions }: {
@@ -116,8 +117,8 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, chi
           <span>{ar ? 'الرسم البياني · الشموع' : 'Chart · Candles'}</span>
           <span className="grow" />
           <span className="xs muted">{ar
-            ? 'شموع السوق الحية؛ التنفيذ بسعر عقد Robinhood Chain'
-            : 'Live market candles; execution at the Robinhood Chain contract price'}</span>
+            ? 'شموع السوق الحية؛ طلب السوق بيلقط السعر اللحظي'
+            : 'Live market candles; market orders fill at the live price'}</span>
         </div>
         <div className="bn-intervals" role="group"
           aria-label={ar ? 'إطار الشموع' : 'Candle interval'}>

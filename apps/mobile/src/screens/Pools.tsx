@@ -4,12 +4,13 @@ import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
 import { Card, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, TokenBadge, TokenIcon, TokenPicker, s, localizeError } from '../components/ui';
 import { PriceChart } from '../components/PriceChart';
-import { fetchRecentTrades, fetchSyncPrices } from '../chain/client';
+import { fetchRecentTrades, fetchSyncPrices, type OnChainPool } from '../chain/client';
+import { fetchPoolVolumes24h, poolTvlUsd, poolUsdPrices } from '../chain/poolStats';
 import { tokenBySymbol, type TokenSymbol } from '../config/tokens';
-import { fmt, fmtCompact, fmtUsdCompact, parseAmount } from '../utils/format';
+import { fmt, fmtCompact, fmtUsdCompact0, parseAmount } from '../utils/format';
 import { colors } from '../theme';
 
-interface PoolView { a: TokenSymbol; b: TokenSymbol; reserveA: bigint; reserveB: bigint; lpMine: bigint; lpTotal: bigint; feesUsd: number; }
+type PoolView = OnChainPool;
 export default function Pools() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
@@ -29,7 +30,7 @@ export default function Pools() {
     if (!selected) { setSyncSeries([]); return; }
     const pool = app.poolsOnChain.find((x) => x.a === selected.a && x.b === selected.b);
     if (!pool) return;
-    fetchSyncPrices(pool.pair, true, tokenBySymbol(selected.a).decimals, tokenBySymbol(selected.b).decimals)
+    fetchSyncPrices(pool.pair, pool.aIsToken0, tokenBySymbol(selected.a).decimals, tokenBySymbol(selected.b).decimals)
       .then(setSyncSeries).catch(() => undefined);
   }, [selected, app.poolsOnChain]);
   // Keep the open pool detail in sync with refreshed LP/reserves.
@@ -37,12 +38,22 @@ export default function Pools() {
     if (!selected) return;
     const fresh = app.poolsOnChain.find((x) => x.a === selected.a && x.b === selected.b);
     if (fresh && (fresh.lpMine !== selected.lpMine || fresh.reserveA !== selected.reserveA || fresh.reserveB !== selected.reserveB)) {
-      setSelected({ ...fresh, feesUsd: 0 });
+      setSelected(fresh);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.poolsOnChain]);
-  const pools: PoolView[] = useMemo(
-    () => app.poolsOnChain.map((p) => ({ ...p, feesUsd: 0 })), [app.poolsOnChain]);
+  const pools: PoolView[] = app.poolsOnChain;
+  // TVL from reserve-derived USD prices (BFS from tUSDC=$1); 24h volume
+  // from Swap events, scanned once and cached 5 min in poolStats.
+  // null volume map = still scanning; null value = unknown ("—").
+  const prices = useMemo(() => poolUsdPrices(pools), [pools]);
+  const [volumes, setVolumes] = useState<Map<string, number | null> | null>(null);
+  useEffect(() => {
+    if (!pools.length) return;
+    let live = true;
+    fetchPoolVolumes24h(pools, prices).then((v) => { if (live) setVolumes(v); });
+    return () => { live = false; };
+  }, [pools, prices]);
   const locked = app.chainId === 1;
   const guestLive = !app.unlocked || !app.address;
   const liquidityState = (a: TokenSymbol, b: TokenSymbol) => {
@@ -59,22 +70,21 @@ export default function Pools() {
     fn().then(() => { Alert.alert(t.success, t.txSent); after?.(); })
       .catch((e) => setErr(localizeError(t, e instanceof Error ? e.message : String(e)))).finally(() => setBusy(false));
   };
-  // Rough USD TVL using tUSDC as numeraire where possible (display only).
-  const tvlNum = (p: PoolView): number => {
-    const num = (v: bigint, sym: TokenSymbol) => Number(v) / 10 ** tokenBySymbol(sym).decimals;
-    if (p.b === 'tUSDC') return num(p.reserveB, p.b) * 2;
-    if (p.a === 'tUSDC') return num(p.reserveA, p.a) * 2;
-    return 0;
+  const tvlNum = (p: PoolView): number | null => poolTvlUsd(p, prices);
+  const tvl = (p: PoolView): string => {
+    const v = tvlNum(p);
+    return v === null ? '—' : fmtUsdCompact0(v);
   };
-  const tvl = (p: PoolView): string => fmtUsdCompact(tvlNum(p));
-  const volume24h = (p: PoolView): string =>
-    p.feesUsd ? fmtUsdCompact(p.feesUsd / 0.025) : '—';
-  const trending = [...pools].sort((a, b) => tvlNum(b) - tvlNum(a)).slice(0, 3);
-  const apy = (p: PoolView): string => {
-    const tv = tvlNum(p);
-    if (!tv || !p.feesUsd) return '—';
-    return `${((p.feesUsd * 365) / tv * 100).toFixed(1)}%`;
+  const volume24h = (p: PoolView): string => {
+    if (!volumes) return '…';
+    const v = volumes.get(p.pair.toLowerCase());
+    return v === null || v === undefined ? '—' : fmtUsdCompact0(v);
   };
+  const trending = [...pools].sort((a, b) => (tvlNum(b) ?? -1) - (tvlNum(a) ?? -1)).slice(0, 3);
+  // LP fee yield is contractually 0%: LuminaPair has no pair-level swap
+  // fee; the 2.5% platform fee goes in SOUL to the project treasury.
+  // See the note under the pool list — never invent an APY.
+  const apy = (): string => '0.00%';
   // Existing pool: typing one side quotes the proportional other side from
   // live reserves, so amounts always match the pool ratio.
   const amountForm = (a: TokenSymbol, b: TokenSymbol) => {
@@ -113,7 +123,7 @@ export default function Pools() {
               {trending.map((p, i) => (
                 <View key={`tr-${p.a}/${p.b}`} style={{ gap: 2 }}>
                   <Text style={[s.value, { writingDirection: 'ltr' }]}>{i + 1}. {p.a}/{p.b}</Text>
-                  <Text style={[s.label, { writingDirection: 'ltr' }]}>{t.tvl} {tvl(p)} · {t.volume24h} {volume24h(p)} · {t.apy} {apy(p)}</Text>
+                  <Text style={[s.label, { writingDirection: 'ltr' }]}>{t.tvl} {tvl(p)} · {t.volume24h} {volume24h(p)} · {t.apy} {apy()}</Text>
                 </View>
               ))}
             </Card>
@@ -136,7 +146,7 @@ export default function Pools() {
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {([
                     [t.tvl, tvl(p)],
-                    [t.apy, apy(p)],
+                    [t.apy, apy()],
                     [t.volume24h, volume24h(p)],
                   ] as const).map(([k, v]) => (
                     <View key={k} style={{
@@ -159,6 +169,11 @@ export default function Pools() {
                 </View>
               </Card>
             ))}
+            {pools.length > 0 && (
+              <Sub>{app.lang === 'ar'
+                ? 'العائد السنوي لمزوّدي السيولة 0.00%: لا توجد رسوم مبادلة لصالح مزوّدي السيولة في عقود المسابح، ورسوم المنصة 2.5% تُحصَّل بـSOUL لصالح خزنة المشروع. القيمة المقفلة وحجم 24 ساعة مقوّمان بأسعار الاحتياطيات الحالية على السلسلة.'
+                : 'LP annual yield is 0.00%: the pool contracts charge no swap fee to liquidity providers, and the 2.5% platform fee is collected in SOUL for the project treasury. TVL and 24h volume are valued at current on-chain reserve prices.'}</Sub>
+            )}
             <Card>
               <Title>{t.recentTrades}</Title>
               {recentTrades.length === 0 ? <Sub>{t.noActivity}</Sub>
@@ -176,7 +191,7 @@ export default function Pools() {
           <Card>
             <Title>{t.addLiquidity}: {selected.a}/{selected.b}</Title>
             <Sub>{t.reserves}: {fmtCompact(selected.reserveA, tokenBySymbol(selected.a).decimals)} {selected.a} · {fmtCompact(selected.reserveB, tokenBySymbol(selected.b).decimals)} {selected.b}</Sub>
-            <Sub>{t.tvl}: {tvl(selected)} · {t.apy}: {apy(selected)} · {t.yourLp}: {fmt(selected.lpMine, 18)}</Sub>
+            <Sub>{t.tvl}: {tvl(selected)} · {t.apy}: {apy()} · {t.yourLp}: {fmt(selected.lpMine, 18)}</Sub>
             {amountForm(selected.a, selected.b)}
             <GoldButton busy={busy} disabled={locked || guestLive || liquidityState(selected.a, selected.b).empty || liquidityState(selected.a, selected.b).insufficient} label={guestLive ? t.createWallet : liquidityState(selected.a, selected.b).empty ? t.enterAmount : liquidityState(selected.a, selected.b).insufficient ? t.insufficient : t.addLiquidity} onPress={() => tx.confirm({ title: `${t.addLiquidity}: ${selected.a}/${selected.b}`, rows: [[selected.a, amtA || '0'], [selected.b, amtB || '0']], platformFeeSoul: null, networkFee: netFee, total: `${amtA || '0'} ${selected.a} + ${amtB || '0'} ${selected.b}`, action: () => app.doAdd(selected.a, selected.b, parseAmount(amtA, tokenBySymbol(selected.a).decimals), parseAmount(amtB, tokenBySymbol(selected.b).decimals)), after: () => setMode('list') })} />
             <GhostButton label={t.removeLiquidity} disabled={selected.lpMine === 0n} onPress={() => setMode('remove')} />

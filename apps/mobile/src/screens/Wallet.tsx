@@ -9,7 +9,8 @@ import { useTxConfirm } from '../components/TxConfirm';
 import { Card, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, NavIcon, Row, Screen, GasFaucetButtons, Sub, Title, TokenBadge, TokenIcon, s } from '../components/ui';
 import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, tokenDisplayName, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtUsdCompact, parseAmount, shortAddr } from '../utils/format';
-import { fetchRewards, registerReferralCodeOnChain, resolveUidOnChain, FAUCET_EST_FEE_ETH } from '../chain/rewards';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { fetchRewards, isUidActivatedOnChain, registerReferralCodeOnChain, resolveUidOnChain, FAUCET_EST_FEE_ETH } from '../chain/rewards';
 import { estimateFaucetFeeWei, faucetStatus, fetchFaucetInventory, publicClient } from '../chain/client';
 import { fetchFuturesAccount } from '../futures/onchain';
 import { OwnedNfts } from '../components/Badges';
@@ -37,6 +38,30 @@ export default function Wallet() {
   }, [route.params?.section, route.params?.nonce]);
   const ar = app.lang === 'ar';
   const rtl = app.rtl;
+  // Activate-UID button: shown only until the UID resolves on-chain
+  // (activation is once, forever). null = still checking, hidden so
+  // it never flashes for an already-activated wallet.
+  const [uidActivated, setUidActivated] = useState<boolean | null>(null);
+  useEffect(() => {
+    const addr = app.address;
+    if (!addr) { setUidActivated(null); return undefined; }
+    const key = `lsaix.uidActivated.v1.${addr.toLowerCase()}`;
+    let live = true;
+    setUidActivated(null);
+    void (async () => {
+      try {
+        if (await AsyncStorage.getItem(key) === '1') {
+          if (live) setUidActivated(true);
+          return;
+        }
+      } catch { /* storage unavailable */ }
+      const on = await isUidActivatedOnChain(addr).catch(() => false);
+      if (!live) return;
+      setUidActivated(on);
+      if (on) void AsyncStorage.setItem(key, '1').catch(() => undefined);
+    })();
+    return () => { live = false; };
+  }, [app.address]);
   // Web wallet head stats: total value / my points / network. Points are
   // read on-chain like the Rewards screen; a failed read shows '—'.
   const [chainPoints, setChainPoints] = useState<bigint | null>(null);
@@ -280,16 +305,24 @@ export default function Wallet() {
             }}>{uidForAddress(app.address)}</Text>
             <GoldButton fill label={ar ? 'نسخ UID' : 'Copy UID'}
               onPress={() => void Clipboard.setStringAsync(uidForAddress(app.address)!).then(() => Alert.alert(t.copied))} />
-            <GoldButton fill label={ar ? 'تفعيل UID' : 'Activate UID'}
-              disabled={!app.account || locked}
-              onPress={() => tx.confirm({
-                title: ar ? 'تفعيل الإرسال عبر UID' : 'Activate send-by-UID',
-                rows: [['UID', uidForAddress(app.address)!],
-                  [ar ? 'المحفظة' : 'Wallet', app.address!]],
-                platformFeeSoul: null,
-                networkFee: t.gasPaidInEth,
-                action: () => registerReferralCodeOnChain(app.account!),
-              })} />
+            {uidActivated === false && (
+              <GoldButton fill label={ar ? 'تفعيل UID' : 'Activate UID'}
+                disabled={!app.account || locked}
+                onPress={() => tx.confirm({
+                  title: ar ? 'تفعيل الإرسال عبر UID' : 'Activate send-by-UID',
+                  rows: [['UID', uidForAddress(app.address)!],
+                    [ar ? 'المحفظة' : 'Wallet', app.address!]],
+                  platformFeeSoul: null,
+                  networkFee: t.gasPaidInEth,
+                  action: () => registerReferralCodeOnChain(app.account!),
+                  after: () => {
+                    setUidActivated(true);
+                    void AsyncStorage.setItem(
+                      `lsaix.uidActivated.v1.${app.address!.toLowerCase()}`, '1')
+                      .catch(() => undefined);
+                  },
+                })} />
+            )}
             <Sub>{ar
               ? 'شارك الـUID ليستلم أي حساب داخل المنصة بإرسال عبر UID، بدل مشاركة عنوان المحفظة.'
               : 'Share your UID so anyone on the platform can send to you by UID instead of your wallet address.'}</Sub>

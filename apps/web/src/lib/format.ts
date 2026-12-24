@@ -52,3 +52,6 @@ export const fmtCompact = (n: number): string => {
   return trim(n);
 };
 export const fmtUsdCompact = (n: number): string => (n > 0 ? `$${fmtCompact(n)}` : '—');
+/** Like fmtUsdCompact but a real scanned zero shows "$0", not "—"
+ *  (unknown values are rendered "—" by the caller passing null). */
+export const fmtUsdCompact0 = (n: number): string => (n >= 0 ? `$${fmtCompact(n)}` : '—');

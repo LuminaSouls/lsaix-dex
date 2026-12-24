@@ -54,6 +54,20 @@ export const MAINTENANCE_MARGIN_RATE = 0.005;
 export type Direction = 'long' | 'short';
 export type PriceMap = Record<string, number>;
 
+/** A market order must fill at the live market price, never at a
+ *  stale contract reference price (the deployed contract seeded
+ *  BTC at 97,400 while the live market was ~47,100). Execution is
+ *  on-chain at the contract price, which the oracle keeper syncs
+ *  to the live market; the UI therefore previews the entry at the
+ *  live price and refuses to send the open transaction while the
+ *  contract price diverges from live by more than this fraction —
+ *  the fill would not be the price the user saw. */
+export const LIVE_PRICE_MAX_DIVERGENCE = 0.005; // 0.5%
+export const priceDivergence = (live: number, contract: number): number =>
+  live > 0 && contract > 0 ? Math.abs(live - contract) / contract : Infinity;
+export const isPriceSynced = (live: number, contract: number): boolean =>
+  priceDivergence(live, contract) <= LIVE_PRICE_MAX_DIVERGENCE;
+
 /* ---- Position math (pure) ---- */
 export const notionalOf = (margin: number, leverage: number): number => margin * leverage;
 export const feeOf = (notional: number): number => notional * FUTURES_FEE_RATE;

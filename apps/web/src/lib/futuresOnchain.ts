@@ -22,6 +22,8 @@ export const futuresAbi = [
   { type: 'function', name: 'closePositionPartial', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }, { name: 'fractionBps', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'setStopLossTakeProfit', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }, { name: 'stopLoss', type: 'uint256' }, { name: 'takeProfit', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'VERSION', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'priceUpdatedAt', stateMutability: 'view', inputs: [{ name: '', type: 'uint256' }], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'maxPriceAge', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'triggerClose', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'liquidate', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'markets', stateMutability: 'view', inputs: [{ name: '', type: 'uint256' }],
@@ -60,6 +62,10 @@ export const fromPrice8 = (v: bigint): number => Number(v) / 1e8;
 
 export interface FuturesMarket {
   id: number; symbol: string; price: number; active: boolean;
+  /** Last oracle sync (ms); null on the v1 deployment, which has no
+   *  priceUpdatedAt — the UI then guards on live-vs-contract
+   *  divergence instead of price age. */
+  priceUpdatedAtMs: number | null;
 }
 export interface OnchainPosition {
   id: bigint;
@@ -110,8 +116,14 @@ export async function fetchFuturesMarkets(): Promise<FuturesMarket[]> {
   const count = Number(await read<bigint>('marketCount'));
   const n = Math.min(Number.isFinite(count) ? count : 0, 64);
   const rows = await Promise.all(Array.from({ length: n }, async (_, i) => {
-    const r = await read<readonly [string, bigint, boolean]>('markets', [BigInt(i)]);
-    return { id: i, symbol: r[0], price: fromPrice8(r[1]), active: r[2] === true };
+    const [r, updatedAt] = await Promise.all([
+      read<readonly [string, bigint, boolean]>('markets', [BigInt(i)]),
+      read<bigint>('priceUpdatedAt', [BigInt(i)]).catch(() => null),
+    ]);
+    return {
+      id: i, symbol: r[0], price: fromPrice8(r[1]), active: r[2] === true,
+      priceUpdatedAtMs: updatedAt === null ? null : Number(updatedAt) * 1000,
+    };
   }));
   return rows.filter((m) => m.symbol && m.price > 0);
 }
