@@ -14,7 +14,7 @@ interface IFuturesPoints {
     function awardPoints(address user, uint256 amount, string calldata reason) external;
 }
 
-/// @title LuminaFutures — perpetual futures on Sepolia testnet.
+/// @title LuminaFutures — perpetual futures on Robinhood Chain testnet.
 /// @notice 20 markets (gold XAU, BTC, ETH, ...), margin in a mintable
 ///         test USDT (6 decimals). The vault is practically unlimited:
 ///         it starts with a virtual reserve above one trillion USDT and
@@ -80,6 +80,7 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     event FaucetClaimed(address indexed user, uint256 amount);
     event Deposited(address indexed user, uint256 amount);
     event Withdrawn(address indexed user, uint256 amount);
+    event InternalTransfer(address indexed from, address indexed to, uint256 amount);
     event PriceUpdated(uint256 indexed marketId, string symbol, uint256 price);
     event PositionOpened(uint256 indexed id, address indexed user, uint256 marketId, bool isLong, uint256 margin, uint256 leverage, uint256 entryPrice, uint256 fee);
     event PositionClosed(uint256 indexed id, address indexed user, uint256 exitPrice, int256 pnl, uint256 fee, uint256 payout, string reason);
@@ -179,6 +180,18 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
         if (held < amount) IMintable(address(usdt)).mint(address(this), amount - held);
         usdt.safeTransfer(msg.sender, amount);
         emit Withdrawn(msg.sender, amount);
+    }
+
+    /// @notice Free internal transfer of futures balance to another
+    /// account (withdraw-by-UID inside the platform): no platform fee,
+    /// no token movement, instant. Withdrawing to the wallet itself
+    /// stays withdraw() above (network gas applies there).
+    function transferBalance(address to, uint256 amount) external whenNotPaused nonReentrant {
+        if (amount == 0 || to == address(0) || to == msg.sender) revert ZeroAmount();
+        if (balance[msg.sender] < amount) revert InsufficientBalance();
+        balance[msg.sender] -= amount;
+        balance[to] += amount;
+        emit InternalTransfer(msg.sender, to, amount);
     }
 
     function openPosition(

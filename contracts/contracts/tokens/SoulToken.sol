@@ -9,7 +9,7 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 ///         once to the deployer/owner at construction; there is no mint
 ///         function, so supply can never increase. Ownership (OpenZeppelin
 ///         Ownable) exists for future admin hooks and should be transferred
-///         to a multisig before any mainnet use. Sepolia testnet only —
+///         to a multisig before any mainnet use. Robinhood Chain testnet only —
 ///         this token has no monetary value.
 ///
 ///         Planned allocation of the 1,000,000 SOUL (see contracts README):

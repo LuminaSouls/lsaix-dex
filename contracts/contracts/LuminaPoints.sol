@@ -8,7 +8,7 @@ import {IModeration} from "./interfaces/IModeration.sol";
 import {IConfiscationEscrow} from "./interfaces/IConfiscationEscrow.sol";
 
 /// @title LuminaPoints
-/// @notice Non-transferable loyalty points for the LuminaSouls DEX (Sepolia
+/// @notice Non-transferable loyalty points for the LuminaSouls DEX (Robinhood Chain testnet
 ///         testnet). There are deliberately NO transfer/approve functions:
 ///         points can only be earned, never moved or spent on-chain.
 ///

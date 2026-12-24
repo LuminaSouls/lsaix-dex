@@ -8,7 +8,7 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 /// @notice Generic fixed-supply test token for the LuminaSouls DEX MVP
 ///         (tUSDT 6 dec, tDAI 18 dec, tWBTC 8 dec, tLINK 18 dec). The whole
 ///         supply is minted once to the deployer/owner at construction;
-///         there is no mint function. These are valueless Sepolia testnet
+///         there is no mint function. These are valueless Robinhood Chain testnet
 ///         stand-ins, NOT the real assets. Ownership should move to a
 ///         multisig before any mainnet use.
 contract TestToken is ERC20, Ownable {

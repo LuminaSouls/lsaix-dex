@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
 /// @title Moderation
-/// @notice Platform moderation registry for the LuminaSouls DEX (Sepolia
+/// @notice Platform moderation registry for the LuminaSouls DEX (Robinhood Chain testnet
 ///         testnet): owner-issued warnings and bans, plus abuse flags raised
 ///         by authorized flagger contracts (LuminaPoints on promo-code brute
 ///         force, Faucet on claim spam) or the owner.

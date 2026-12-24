@@ -34,7 +34,7 @@ interface IBadgeReceiver {
 }
 
 /// @title LuminaBadges
-/// @notice Mintable achievement badges for the LuminaSouls DEX (Sepolia
+/// @notice Mintable achievement badges for the LuminaSouls DEX (Robinhood Chain testnet
 ///         testnet): soulbound ERC1155, one per wallet per badge, minted
 ///         only through `claim` once the badge's condition is met.
 ///

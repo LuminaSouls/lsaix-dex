@@ -5,7 +5,7 @@ import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
 /// @title MintableTestToken
-/// @notice Valueless Sepolia test token that authorized minters can mint on
+/// @notice Valueless Robinhood Chain testnet test token that authorized minters can mint on
 ///         demand. This is what makes the FaucetV2 test-token supply
 ///         effectively unlimited: tokens are created at claim time instead
 ///         of being drawn from a finite pre-funded faucet balance.

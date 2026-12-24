@@ -7,7 +7,7 @@ import {LuminaPair} from "./LuminaPair.sol";
 
 /// @title LuminaFactory
 /// @notice Creates and registers LuminaPair pools (Uniswap-v2-style, own
-///         implementation for the LuminaSouls DEX MVP on Sepolia testnet).
+///         implementation for the LuminaSouls DEX MVP on Robinhood Chain testnet).
 ///
 ///         `feeTo` is the project wallet that receives the router's trading
 ///         fee (default 2.5% of swap input, hard cap 5%, charged once per
