@@ -25,7 +25,8 @@ type RecoverTab = 'phrase' | 'key' | 'drive';
  * passed) or recover with the recovery phrase / private key. An
  * optional encrypted Google Drive backup can be uploaded/restored;
  * it is never the way in. When a wallet is open this card shows the
- * address plus lock / delete (with warning) and the Drive backup.
+ * address and the Drive backup. There is no delete button here:
+ * signing out (drawer) removes the wallet from this device.
  */
 export function WalletStartCard({ gate = false, onDone }: {
   gate?: boolean; onDone?: () => void;
@@ -59,9 +60,6 @@ export function WalletStartCard({ gate = false, onDone }: {
   const [driveJson, setDriveJson] = useState<string | null>(null);
   const [driveFoundAddress, setDriveFoundAddress] = useState<string | null>(null);
   const [driveNoneFound, setDriveNoneFound] = useState(false);
-  // Open-wallet management
-  const [deleteType, setDeleteType] = useState('');
-  const [showDelete, setShowDelete] = useState(false);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -146,7 +144,7 @@ export function WalletStartCard({ gate = false, onDone }: {
     toast(t('driveDone'), 'ok');
   });
 
-  /* ---- Wallet open: address, lock/delete, optional Drive backup ---- */
+  /* ---- Wallet open: address + optional Drive backup ---- */
   if (address && walletStatus === 'open') {
     return (
       <div className="card login-card">
@@ -189,28 +187,6 @@ export function WalletStartCard({ gate = false, onDone }: {
           })}>{t('driveDelete')}</button>
         </div>
 
-        <h3 style={{ marginTop: 18 }}>{t('deleteWallet')}</h3>
-        {!showDelete ? (
-          <button className="btn danger" onClick={() => setShowDelete(true)}>
-            {t('deleteWallet')}</button>
-        ) : (
-          <>
-            <div className="notice danger">⚠️ {t('deleteWalletWarn')}</div>
-            <input className="input" dir="ltr" value={deleteType}
-              onChange={(e) => setDeleteType(e.target.value)}
-              placeholder={t('deleteTypeConfirm')} aria-label={t('deleteTypeConfirm')} />
-            <div className="confirm-actions">
-              <button className="btn ghost" onClick={() => { setShowDelete(false); setDeleteType(''); }}>
-                {t('cancel')}</button>
-              <button className="btn danger" disabled={deleteType !== 'DELETE'}
-                onClick={() => {
-                  app.deleteWallet();
-                  setShowDelete(false); setDeleteType('');
-                  toast(t('walletDeleted'), 'ok');
-                }}>{t('deleteWallet')}</button>
-            </div>
-          </>
-        )}
       </div>
     );
   }
@@ -260,31 +236,6 @@ export function WalletStartCard({ gate = false, onDone }: {
           <div style={{ height: 10 }} />
           <button className="btn big block" disabled={!agreed || busy}
             onClick={() => setMode('recover')}>{t('recoverWallet')}</button>
-          {savedAddress && walletStatus !== 'loading' && (
-            <div style={{ marginTop: 16 }}>
-              {!showDelete ? (
-                <button className="btn danger block" onClick={() => setShowDelete(true)}>
-                  {t('deleteWallet')}</button>
-              ) : (
-                <>
-                  <div className="notice danger">⚠️ {t('deleteWalletWarn')}</div>
-                  <input className="input" dir="ltr" value={deleteType}
-                    onChange={(e) => setDeleteType(e.target.value)}
-                    placeholder={t('deleteTypeConfirm')} aria-label={t('deleteTypeConfirm')} />
-                  <div className="confirm-actions">
-                    <button className="btn ghost"
-                      onClick={() => { setShowDelete(false); setDeleteType(''); }}>{t('cancel')}</button>
-                    <button className="btn danger" disabled={deleteType !== 'DELETE'}
-                      onClick={() => {
-                        app.deleteWallet();
-                        setShowDelete(false); setDeleteType('');
-                        toast(t('walletDeleted'), 'ok');
-                      }}>{t('deleteWallet')}</button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
           {gate && (
             <>
               <div style={{ height: 10 }} />

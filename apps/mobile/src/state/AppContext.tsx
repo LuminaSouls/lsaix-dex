@@ -30,6 +30,9 @@ import * as E from '../chain/escrow';
 import * as B from '../chain/badges';
 import { ensureDriveAccess, clearDriveAccess } from '../auth/driveAuth';
 import {
+  claimFuturesFaucetOnChain, withdrawFuturesOnChain,
+} from '../futures/onchain';
+import {
   uploadCloudBackup, restoreCloudBackup, deleteCloudBackup, findCloudBackup,
   downloadCloudBackup, parseCloudBackupAddress, restoreCloudBackupJson,
 } from '../auth/driveBackup';
@@ -92,7 +95,10 @@ interface Ctx {
   doAdd: (a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint) => Promise<void>;
   doRemove: (a: TokenSymbol, b: TokenSymbol, pct: number) => Promise<void>;
   doCreatePool: (a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint) => Promise<void>;
-  doFaucet: () => Promise<void>;
+  /** Combined faucet: SOUL leg and/or futures USDT leg (withdrawn to
+   *  the wallet) in one flow; resolves with what arrived, throws the
+   *  first failure after trying every requested leg. */
+  doFaucet: (legs: { soul: boolean; futures: boolean }) => Promise<string[]>;
   doSend: (sym: TokenSymbol, to: Address, amount: bigint) => Promise<void>;
   /* stake / rewards / check-in */
   doStake: (amount: bigint, tier: number) => Promise<void>;
@@ -137,8 +143,8 @@ interface Ctx {
   escrowCase: E.EscrowCase | null;
   doSubmitAppeal: (caseId: number, text: string, evidenceURI: string, contact: string) => Promise<void>;
   doEscrowAdmin: (action: 'approve' | 'reject' | 'release', caseId: number, reason: string, unban: boolean) => Promise<void>;
-  /** Lock/exit: clears the open wallet from memory; the encrypted
-   *  wallet stays saved on this device (delete is separate). */
+  /** Sign-out DELETES the wallet from this device (encrypted copy,
+   *  password, data); the Drive backup stays on Drive untouched. */
   signOut: () => Promise<void>;
   platformSettings: PlatformSettings;
   updatePlatformSettings: (patch: Partial<PlatformSettings>) => Promise<void>;
@@ -433,6 +439,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await logActivity(kind, label, hash);
     await refresh();
   };
+  // Sign-out = delete from this device: encrypted wallet + device key
+  // + preserved copies (deleteLocalWallet), wallet password, legacy
+  // Google-keyed copies, this wallet's activity + profile. The Google
+  // Drive backup is NOT touched (only the Drive access token is
+  // cleared); return is by phrase/key or that Drive backup.
+  const wipeWalletFromDevice = async () => {
+    const leaving = stateRef.current.account?.address
+      ?? (await loadLocalMeta().catch(() => null))?.address;
+    await AsyncStorage.removeItem('lsaix.walletLocked.v1').catch(() => undefined);
+    if (leaving) await clearWalletPassword(leaving).catch(() => undefined);
+    await deleteLocalWallet();
+    try {
+      const rawProfile = await AsyncStorage.getItem('lsaix.googleProfile.v1');
+      const sub = rawProfile
+        ? (JSON.parse(rawProfile) as { sub?: string }).sub : undefined;
+      if (sub) await deleteGoogleWallet(sub);
+      await AsyncStorage.removeItem('lsaix.googleProfile.v1');
+      await AsyncStorage.removeItem('lsaix.googleLinks.v1');
+    } catch { /* legacy cleanup is best-effort */ }
+    if (leaving) {
+      await saveUserProfile(profileAccountKey(leaving), EMPTY_PROFILE)
+        .catch(() => undefined);
+      setAllActivity((prev) => {
+        const next = prev.filter(
+          (a) => a.owner?.toLowerCase() !== leaving.toLowerCase());
+        void AsyncStorage.setItem(ACT, JSON.stringify(next));
+        return next;
+      });
+    }
+    secretRef.current = null;
+    setBalances(zeroBalances());
+    setMeta(null); setAccount(null); setSecretKind(null); setError(null);
+    await clearDriveAccess().catch(() => undefined);
+  };
   const value: Ctx = useMemo(() => ({
     lang, t, rtl: lang === 'ar', setLang, chainId,
     setChainId: (c: ChainId) => { if (c === 46630 || c === 1) setChainId(c); },
@@ -483,17 +523,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBalances(zeroBalances());
       setAccount(null); setSecretKind(null); setError(null);
     },
-    signOut: async () => {
-      // Exit/lock only: the encrypted wallet stays saved on this device
-      // and reopens only from an explicit unlock on the start screen —
-      // the lock is persisted so restarting the app does not sign the
-      // wallet back in by itself. Deletion is removeWallet.
-      await AsyncStorage.setItem('lsaix.walletLocked.v1', '1').catch(() => undefined);
-      secretRef.current = null;
-      setBalances(zeroBalances());
-      setAccount(null); setSecretKind(null); setError(null);
-      await clearDriveAccess().catch(() => undefined);
-    },
+    signOut: wipeWalletFromDevice,
     saveAndOpenWallet: async (kind, secret, password) => {
       await AsyncStorage.removeItem('lsaix.walletLocked.v1').catch(() => undefined);
       const w = await saveLocalWalletSecret(kind, secret);
@@ -503,25 +533,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       openWalletRecord(w);
       return w;
     },
-    removeWallet: async () => {
-      await AsyncStorage.removeItem('lsaix.walletLocked.v1').catch(() => undefined);
-      if (meta?.address) await clearWalletPassword(meta.address);
-      await deleteLocalWallet();
-      // Also remove any legacy Google-keyed copy + stored profile so an
-      // explicit delete really deletes this device's wallet copies.
-      try {
-        const rawProfile = await AsyncStorage.getItem('lsaix.googleProfile.v1');
-        const sub = rawProfile
-          ? (JSON.parse(rawProfile) as { sub?: string }).sub : undefined;
-        if (sub) await deleteGoogleWallet(sub);
-        await AsyncStorage.removeItem('lsaix.googleProfile.v1');
-        await AsyncStorage.removeItem('lsaix.googleLinks.v1');
-      } catch { /* legacy cleanup is best-effort */ }
-      secretRef.current = null;
-      setBalances(zeroBalances());
-      setMeta(null); setAccount(null); setSecretKind(null); setError(null);
-      await clearDriveAccess().catch(() => undefined);
-    },
+    removeWallet: wipeWalletFromDevice,
     revealSecret: async (password) => {
       if (meta?.address && await hasWalletPassword(meta.address)
         && !(password && await verifyWalletPassword(meta.address, password))) {
@@ -577,9 +589,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return addLiquidityOnChain(acc, a, b, amtA, amtB, 0.5);
       });
     },
-    doFaucet: async () => {
+    doFaucet: async (legs) => {
       requireTrading();
-      await runTx('faucet', 'claim', async () => faucetOnChain(requireAccount()));
+      const acc = requireAccount();
+      const arrived: string[] = [];
+      const failures: unknown[] = [];
+      const leg = async (label: string, fn: () => Promise<string>) => {
+        const hash = await fn();
+        const status = await waitTx(hash as `0x${string}`);
+        if (status !== 'success') throw new Error('TX_REVERTED');
+        await logActivity('faucet', label, hash);
+        return hash;
+      };
+      if (legs.soul) {
+        try {
+          await leg('claim +0.01 SOUL', () => faucetOnChain(acc));
+          arrived.push('+0.01 SOUL');
+        } catch (e) { failures.push(e); }
+      }
+      if (legs.futures) {
+        try {
+          await leg('claim +1000 USDT', () => claimFuturesFaucetOnChain(acc));
+          // Futures faucet credits the internal futures balance;
+          // withdraw the claimed 1,000 USDT into the wallet in the
+          // same flow so it shows in the wallet USDT row.
+          try {
+            await leg('withdraw 1000 USDT to wallet',
+              () => withdrawFuturesOnChain(acc, 1000));
+            arrived.push('+1000 USDT');
+          } catch (e) {
+            failures.push(new Error('FUTURES_WITHDRAW_FAILED'));
+            void e;
+          }
+        } catch (e) { failures.push(e); }
+      }
+      await refresh();
+      if (failures.length) {
+        const err = failures[0] as Error;
+        // Carry what arrived so the UI can say it precisely.
+        (err as Error & { arrived?: string[] }).arrived = arrived;
+        throw err;
+      }
+      return arrived;
     },
     doSend: async (sym, to, amount) => {
       requireTrading();

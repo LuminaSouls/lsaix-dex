@@ -44,8 +44,8 @@ export default function Stake() {
     ? chain.tiers.map((x) => ({ tier: x.tier, days: Math.round(x.durationSec / 86400), aprBps: x.aprBps, multiplierBps: x.multiplierBps }))
     : STAKE_TIERS.map((x) => ({ ...x }));
   const positions: PosView[] = chain?.positions ?? [];
-  const totalStaked = chain?.totalStaked ?? 0n;
-  const rewardsPool = chain?.rewardsPool ?? 0n;
+  const totalStaked = chain?.totalStaked ?? null;
+  const rewardsPool = chain?.rewardsPool ?? null;
   const amountWei = parseAmount(amount, 18);
   const soulBal = app.balances.SOUL ?? 0n;
   const tierLabel = (x: { days: number }) => (x.days === 0 ? t.tierFlexible : `${x.days} ${t.tierDays}`);
@@ -78,8 +78,8 @@ export default function Stake() {
             {[
               [t.pendingRewards, `${fmtCompact(myPending, 18)} SOUL`],
               [t.pendingPoints, `${myPendingPts.toString()} ${t.pts}`],
-              [t.totalStaked, `${fmtCompact(totalStaked, 18)} SOUL`],
-              [t.rewardsPool, `${fmtCompact(rewardsPool, 18)} SOUL`],
+              [t.totalStaked, totalStaked === null ? '…' : `${fmtCompact(totalStaked, 18)} SOUL`],
+              [t.rewardsPool, rewardsPool === null ? '…' : `${fmtCompact(rewardsPool, 18)} SOUL`],
             ].map(([k, v]) => (
               <View key={k} style={{ flexGrow: 1, flexBasis: '47%', minWidth: 0, backgroundColor: colors.surface, borderColor: colors.borderSoft, borderWidth: 1, borderRadius: 14, padding: 10, gap: 2 }}>
                 <Text style={s.label} numberOfLines={2}>{k}</Text>
@@ -88,6 +88,10 @@ export default function Stake() {
             ))}
           </View>
         </View>
+        {rewardsPool === 0n && (
+          <Sub>⚠️ {app.lang === 'ar'
+            ? 'مسبح المكافآت فارغ حاليًا على السلسلة (0 SOUL) — بانتظار تمويله من محفظة المشروع، فلا تُدفع مكافآت تخزين حتى يُموَّل.'
+            : 'The rewards pool is currently empty on-chain (0 SOUL) — awaiting funding from the project wallet, so no staking rewards are paid until it is funded.'}</Sub>)}
         <Title>{t.choosePlan}</Title>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           {tiers.map((x) => {

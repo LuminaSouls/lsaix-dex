@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { FUTURES_COINS } from '../lib/futures';
 import {
   CANDLE_INTERVALS, fetchChanges24h, fetchMarketSnapshot,
@@ -37,13 +37,28 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, chi
   const [changes, setChanges] = useState<Record<string, number>>({});
   const coin = FUTURES_COINS.find((c) => c.symbol === symbol) ?? FUTURES_COINS[0]!;
 
+  // Live candles: snapshot (incl. the still-forming last candle and
+  // the price-now ticker) refreshes every 3s in the background. An
+  // in-flight guard keeps slow responses from stacking, a failed
+  // fetch keeps the last candles on screen, and changing only the
+  // interval keeps the current chart up until the new one lands —
+  // the form and its buttons are never blocked by a refresh.
+  const snapSymbol = useRef<string | null>(null);
   useEffect(() => {
     let live = true;
+    let inFlight = false;
     const load = () => {
-      void fetchMarketSnapshot(symbol, interval).then((s) => { if (live && s) setSnap(s); });
+      if (inFlight || document.visibilityState !== 'visible') return;
+      inFlight = true;
+      void fetchMarketSnapshot(symbol, interval)
+        .then((s) => {
+          if (live && s) { snapSymbol.current = symbol; setSnap(s); }
+        })
+        .finally(() => { inFlight = false; });
     };
-    setSnap(null); load();
-    const id = setInterval(load, 5000);
+    if (snapSymbol.current !== symbol) setSnap(null);
+    load();
+    const id = setInterval(load, 3000);
     return () => { live = false; clearInterval(id); };
   }, [symbol, interval]);
   useEffect(() => {
@@ -194,7 +209,11 @@ const clampVisible = (n: number) =>
  * on the chart keeps the browser from zooming/scrolling the whole
  * page while pinching on the chart.
  */
-function CandleChart({ snap, decimals, ar }: {
+// Memoized: the parent page re-renders every second (faucet
+// countdown), but the chart only needs to redraw when a new
+// snapshot lands — re-rendering 120 candles + MAs each tick made
+// the whole form feel stuck.
+const CandleChart = memo(function CandleChart({ snap, decimals, ar }: {
   snap: MarketSnapshot; decimals: number; ar: boolean;
 }) {
   const all = snap.candles;
@@ -322,4 +341,4 @@ function CandleChart({ snap, decimals, ar }: {
         : 'Pinch on the candles to zoom in and out.'}</p>
     </>
   );
-}
+});

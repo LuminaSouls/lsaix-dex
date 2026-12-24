@@ -33,6 +33,8 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   const app = useApp();
   const { t, lang, route, section, go, address, isOwner, userProfile } = app;
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [showSignOut, setShowSignOut] = useState(false);
+  const ar = lang === 'ar';
 
   useEffect(() => {
     if (!open) return undefined;
@@ -84,6 +86,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   ];
   const account: DrawerItem[] = [
     { key: 'settings', icon: 'settings', label: t('navSettings'), route: 'settings', action: () => nav('settings', 'settings') },
+    { key: 'kyc', icon: 'security', label: ar ? 'التحقق من الهوية (KYC)' : 'Identity Verification (KYC)', route: 'settings', section: 'kyc', action: () => nav('kyc', 'settings', 'kyc') },
     ...(showAdmin
       ? [{ key: 'admin', icon: 'admin' as NavIconName, label: t('navAdmin'), route: 'admin' as Route, action: () => nav('admin', 'admin') }]
       : []),
@@ -92,8 +95,9 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
       key: 'signout', icon: 'signout', label: t('signOutLock'), route: '', danger: true,
       disabled: !canSignOut,
       action: () => {
-        onClose();
-        if (address) app.disconnect(); // lock wallet for this session
+        // Sign-out deletes the wallet from this device, so it always
+        // goes through the warning first (Drive backup untouched).
+        if (address) setShowSignOut(true);
       },
     },
   ];
@@ -172,6 +176,25 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
           ))}
         </nav>
       </aside>
+      {showSignOut && (
+        <div className="modal-back" onClick={() => setShowSignOut(false)}>
+          <div className="modal tx-modal" role="alertdialog" aria-modal="true"
+            aria-label={t('signOutLock')} onClick={(e) => e.stopPropagation()}>
+            <h2>⚠️ {t('signOutLock')}</h2>
+            <p className="small">{ar
+              ? 'تسجيل الخروج يحذف المحفظة من هذا الجهاز تلقائيًا: النسخة المشفرة وكلمة سرها وبياناتها. نسخة Google Drive (إن وجدت) تبقى على Drive كما هي ولا تُمس. العودة تكون بعبارة الاسترداد أو المفتاح الخاص أو نسخة Drive — تأكد أنك حافظ عبارة الاسترداد قبل الخروج.'
+              : 'Signing out automatically deletes the wallet from this device: the encrypted copy, its password and its data. Your Google Drive backup (if any) stays on Drive untouched. You can return with your recovery phrase, private key, or the Drive backup — make sure you have saved the recovery phrase before leaving.'}</p>
+            <div className="tx-actions">
+              <button className="btn ghost" onClick={() => setShowSignOut(false)}>{t('cancel')}</button>
+              <button className="btn danger" onClick={() => {
+                setShowSignOut(false);
+                onClose();
+                app.disconnect();
+              }}>{t('signOutLock')}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

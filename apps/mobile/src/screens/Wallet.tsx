@@ -10,7 +10,8 @@ import { Card, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, NavIcon
 import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, tokenDisplayName, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtUsdCompact, parseAmount, shortAddr } from '../utils/format';
 import { fetchRewards, registerReferralCodeOnChain, resolveUidOnChain, FAUCET_EST_FEE_ETH } from '../chain/rewards';
-import { estimateFaucetFeeWei, faucetStatus, publicClient } from '../chain/client';
+import { estimateFaucetFeeWei, faucetStatus, fetchFaucetInventory, publicClient } from '../chain/client';
+import { fetchFuturesAccount } from '../futures/onchain';
 import { OwnedNfts } from '../components/Badges';
 import { colors } from '../theme';
 import { addressFromUid, isNumericUid, uidForAddress } from '../wallet/uid';
@@ -67,12 +68,29 @@ export default function Wallet() {
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const [faucetReadyAt, setFaucetReadyAt] = useState(0);
   const [faucetCooldownSec, setFaucetCooldownSec] = useState(86400);
+  // Combined faucet legs: futures USDT clock + confirmed-empty SOUL.
+  const [futuresReadyAt, setFuturesReadyAt] = useState(0);
+  const [soulFaucetEmpty, setSoulFaucetEmpty] = useState<boolean | null>(null);
   const faucetAddressRef = useRef<string | null>(null);
   const locked = app.chainId === 1;
   useEffect(() => {
     if (faucetAddressRef.current !== app.address) {
       faucetAddressRef.current = app.address;
       setFaucetReadyAt(0);
+      setFuturesReadyAt(0);
+      setSoulFaucetEmpty(null);
+    }
+    if (app.address) {
+      fetchFuturesAccount(app.address).then((a) => {
+        if (a.lastFaucetAtMs > 0) {
+          const ready = a.lastFaucetAtMs + 24 * 3600 * 1000;
+          setFuturesReadyAt((prev) => Math.max(prev, ready));
+        }
+      }).catch(() => undefined);
+      fetchFaucetInventory().then((inv) => {
+        const soul = inv.find((x) => x.symbol === 'SOUL');
+        setSoulFaucetEmpty(!!soul && soul.claimsLeft !== null && soul.claimsLeft === 0n);
+      }).catch(() => undefined); // unknown stays unknown, never "empty"
     }
     if (app.address) faucetStatus(app.address).then((st) => {
       if (!st) return;
@@ -108,14 +126,20 @@ export default function Wallet() {
     : (app.balances.ETH ?? 0n) > 0n ? app.balances.ETH!
       : ethWei; // confirmed 0, or null when still unknown
   const ethConfirmedZero = ethWei === 0n && (app.balances.ETH ?? 0n) === 0n;
-  const faucetWait = faucetReadyAt > nowTick;
+  const fmtLeft = (ms: number) => `${String(Math.floor(Math.max(0, ms) / 3600000)).padStart(2, '0')}:${String(Math.floor(Math.max(0, ms) / 60000) % 60).padStart(2, '0')}:${String(Math.floor(Math.max(0, ms) / 1000) % 60).padStart(2, '0')}`;
   const faucetLeftMs = Math.max(0, faucetReadyAt - nowTick);
-  const faucetLeftText = `${String(Math.floor(faucetLeftMs / 3600000)).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 60000) % 60).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 1000) % 60).padStart(2, '0')}`;
+  const faucetLeftText = fmtLeft(faucetLeftMs);
+  const futuresLeftMs = Math.max(0, futuresReadyAt - nowTick);
+  const soulLegReady = faucetReadyAt <= nowTick && soulFaucetEmpty !== true;
+  const futuresLegReady = futuresReadyAt <= nowTick;
+  const anyLegReady = soulLegReady || futuresLegReady;
+  const faucetWait = !anyLegReady;
   const confirmFaucet = async () => {
     if (!app.unlocked || !app.address) {
       setErr(t.walletRequired);
       return;
     }
+    if (!anyLegReady) return;
     // Fresh balance check at tap time: only a confirmed zero blocks here.
     if (app.address) {
       const fresh = await publicClient(46630).getBalance({ address: app.address })
@@ -130,17 +154,48 @@ export default function Wallet() {
       const wei = await estimateFaucetFeeWei(app.address).catch(() => null);
       if (wei !== null) feeText = `~${fmt(wei, 18, 6)} ETH`;
     }
+    const soulReady = soulLegReady;
+    const futReady = futuresLegReady;
     tx.confirm({
       title: t.faucetClaim,
-      // Wallet faucet gives exactly 0.01 SOUL only — nothing else.
-      rows: [['SOUL', '+0.01 SOUL'] as [string, string]],
+      // One frame, both faucets; a skipped leg says why.
+      rows: [
+        ['SOUL', soulReady ? '+0.01 SOUL'
+          : soulFaucetEmpty === true
+            ? (ar ? 'صنبور SOUL فارغ حاليًا — بانتظار إعادة التمويل' : 'SOUL faucet empty — awaiting refill')
+            : (ar ? `في فترة انتظار (${faucetLeftText})` : `On cooldown (${faucetLeftText})`)],
+        ['USDT', futReady
+          ? (ar ? '+1,000 USDT إلى محفظتك' : '+1,000 USDT to your wallet')
+          : (ar ? `في فترة انتظار (${fmtLeft(futuresLeftMs)})` : `On cooldown (${fmtLeft(futuresLeftMs)})`)],
+      ] as [string, string][],
       platformFeeSoul: null,
-      networkFee: feeText, total: '+0.01 SOUL',
-      action: app.doFaucet,
+      networkFee: feeText,
+      action: async () => {
+        try {
+          const arrived = await app.doFaucet({ soul: soulReady, futures: futReady });
+          Alert.alert(ar
+            ? `وصل إلى محفظتك: ${arrived.join(' · ')} ✓`
+            : `Arrived in your wallet: ${arrived.join(' · ')} ✓`);
+        } catch (e) {
+          const arrived = (e as { arrived?: string[] }).arrived ?? [];
+          if (arrived.length) {
+            Alert.alert(ar
+              ? `وصل إلى محفظتك: ${arrived.join(' · ')} ✓ — والباقي لم يكتمل.`
+              : `Arrived in your wallet: ${arrived.join(' · ')} ✓ — the rest did not complete.`);
+          }
+          if (e instanceof Error && e.message === 'FUTURES_WITHDRAW_FAILED') {
+            Alert.alert(ar
+              ? 'وصل 1,000 USDT إلى رصيد العقود الآجلة، وتعذّر سحبه للمحفظة الآن — اسحبه من صفحة العقود الآجلة.'
+              : '1,000 USDT reached your futures balance, but withdrawing to the wallet failed — withdraw it from the Futures page.');
+          }
+          throw e;
+        }
+      },
       closeOnSuccess: true,
-      // Show the next-claim countdown immediately when the sheet closes;
-      // the on-chain status read refreshes the exact ready time.
-      after: () => setFaucetReadyAt(Date.now() + faucetCooldownSec * 1000),
+      after: () => {
+        if (soulReady) setFaucetReadyAt(Date.now() + faucetCooldownSec * 1000);
+        if (futReady) setFuturesReadyAt(Date.now() + 24 * 3600 * 1000);
+      },
     });
   };
   // Portfolio rows exactly like web: asset / balance / price / value / send,
@@ -512,16 +567,29 @@ export default function Wallet() {
           {FAUCET_AMOUNTS.map((f) => (
             <Row key={f.symbol}><TokenBadge symbol={f.symbol} /><Text style={s.value}>+{f.amount} {f.symbol}</Text></Row>
           ))}
+          {soulFaucetEmpty === true && (
+            <Sub>⚠️ {ar
+              ? 'صنبور SOUL فارغ حاليًا — بانتظار إعادة التمويل من الإدارة.'
+              : 'SOUL faucet is empty right now — awaiting refill by the team.'}</Sub>)}
+          <Row><TokenBadge symbol="USDT" /><Text style={s.value}>+1,000 USDT</Text></Row>
+          <Sub>{ar
+            ? 'صنبور العقود الآجلة — يوصل في محفظتك (صف USDT). زر واحد يطالب بالصنبورين معًا؛ إن كان أحدهما في فترة انتظار أو فارغًا يُطلب المتاح فقط.'
+            : 'Futures faucet — lands in your wallet (USDT row). One button claims both together; if one is on cooldown or empty, only the available one is claimed.'}</Sub>
+          {futuresLeftMs > 0 && <Sub>⏳ USDT {t.faucetWait} {fmtLeft(futuresLeftMs)}</Sub>}
           <Sub>{t.faucetEvery24} · {t.faucetEstFee}: ~{FAUCET_EST_FEE_ETH} ETH</Sub>
           <Row><TokenBadge symbol="ETH" />
             <Text style={s.value}>{t.balance}: {ethDisplay !== null
               ? `${fmt(ethDisplay, 18, 6)} ETH`
               : (app.address ? t.loading : '0 ETH')}</Text></Row>
-          {faucetWait && <Sub>⏳ {t.faucetWait} {faucetLeftText}</Sub>}
+          {faucetLeftMs > 0 && <Sub>⏳ SOUL {t.faucetWait} {faucetLeftText}</Sub>}
           {ethConfirmedZero && <Sub>⚠️ {t.needGasEth}</Sub>}
           <GasFaucetButtons />
           <GoldButton busy={busy} disabled={locked || faucetWait || ethConfirmedZero || !app.address || !app.unlocked}
-            label={!app.unlocked ? t.createWallet : faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
+            label={!app.unlocked ? t.createWallet
+              : faucetWait ? `${t.faucetWait} ${fmtLeft(Math.min(
+                  faucetLeftMs > 0 ? faucetLeftMs : Infinity,
+                  futuresLeftMs > 0 ? futuresLeftMs : Infinity))}`
+              : (ar ? 'المطالبة بالصنبورين معًا' : 'Claim both faucets')}
             onPress={() => void confirmFaucet()} />
         </Card>
         </View>

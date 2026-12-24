@@ -170,6 +170,29 @@ export async function fetchFuturesAccount(user: Address): Promise<FuturesAccount
 }
 
 /* ---- Writes (each returns the transaction hash) ---- */
+/** Futures faucet terms (mirror LuminaFutures FAUCET_AMOUNT /
+ *  FAUCET_COOLDOWN): 1,000 USDT credited to the INTERNAL futures
+ *  balance every 24h; withdraw() then moves it to the wallet as
+ *  fUSDT (the wallet's USDT row). */
+export const FUTURES_FAUCET_AMOUNT_USDT = 1000;
+export const FUTURES_FAUCET_COOLDOWN_MS = 24 * 3600 * 1000;
+/** Faucet clock + internal balance only (no positions), for the
+ *  combined wallet faucet flow outside the Futures page. */
+export async function fetchFuturesFaucetStatus(user: Address): Promise<{
+  lastFaucetAtMs: number; readyAtMs: number; balanceUsdt: number;
+}> {
+  if (CONTRACTS.futures === ZERO) throw new Error('FUTURES_UNAVAILABLE');
+  const [lastFaucetAt, balance] = await Promise.all([
+    read<bigint>('lastFaucetAt', [user]),
+    read<bigint>('balance', [user]),
+  ]);
+  const lastFaucetAtMs = Number(lastFaucetAt) * 1000;
+  return {
+    lastFaucetAtMs,
+    readyAtMs: lastFaucetAtMs > 0 ? lastFaucetAtMs + FUTURES_FAUCET_COOLDOWN_MS : 0,
+    balanceUsdt: fromUsdt6(balance),
+  };
+}
 export const claimFuturesFaucetOnchain = (): Promise<Hash> => write('claimFaucet', []);
 export const openFuturesPositionOnchain = (a: {
   symbol: string; isLong: boolean; margin: number; leverage: number;
