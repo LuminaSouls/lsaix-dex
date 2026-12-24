@@ -5,11 +5,10 @@ Responsive web app for the LuminaSouls DEX. **Robinhood Chain Testnet only**
 `https://explorer.testnet.chain.robinhood.com`, gas faucet
 `https://faucet.testnet.chain.robinhood.com`, gas currency ETH);
 trading/value transfer on any other network is hard-locked
-(`assertTradingChain` guards every write path). Contracts are not
-deployed on Robinhood Chain Testnet yet: all contract addresses default
-to zero (unpublished) and must be injected via `VITE_*` env vars after
-deployment, so until then `isDeployed=false` and the app runs the
-clearly labeled local simulator.
+(`assertTradingChain` guards every write path). Contracts are deployed
+on Robinhood Chain Testnet (deployment block 168414804); their public
+addresses are the baked-in defaults in `src/config/index.ts` and may be
+overridden via `VITE_*` env vars on a future redeployment.
 Arabic RTL by default with an English toggle. Purple/gold cosmic brand,
 matching the mobile app's design tokens.
 
@@ -31,7 +30,7 @@ npm run preview    # preview the production build
 
 ## Demo mode vs on-chain
 
-With no contract addresses configured (the default), the app runs a **local
+Only if contract addresses are explicitly overridden to zero does the app run a **local
 AMM simulator** persisted in `localStorage`, clearly labeled
 «وضع تجريبي — محاكاة» everywhere relevant:
 
@@ -51,7 +50,7 @@ AMM simulator** persisted in `localStorage`, clearly labeled
   the owner address; in demo mode a clearly-labeled demo-admin toggle
   previews the panel.
 
-When `VITE_*_ADDRESS` values are set (see `.env.example`), reads switch to
+With the deployed addresses (the default; see `.env.example`), reads use
 viem public-client calls (balances, reserves, `getAmountsOut`, `feeBps`,
 points, staking positions, check-in streak, presales) and writes go through
 the injected wallet (approve → swap/liquidity/stake/check-in/redeem/
@@ -60,17 +59,17 @@ setting). ABIs live in `src/abi/` and mirror the mobile app / contracts.
 
 ## Configuration
 
-Copy `.env.example` to `.env` and fill public addresses after deployment:
+Copy `.env.example` to `.env` only to override the deployed public addresses:
 
 ```bash
 VITE_ROBINHOOD_RPC_URL=https://rpc.testnet.chain.robinhood.com
-VITE_OWNER_ADDRESS=0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6
-VITE_FACTORY_ADDRESS=0x…
-VITE_ROUTER_ADDRESS=0x…
+VITE_OWNER_ADDRESS=0x42633262a611ca54ef0c1b984fe822cb9a3af38c
+VITE_FACTORY_ADDRESS=0x05a825f522d25b81fa1103b0d83dccd0eff3316d
+VITE_ROUTER_ADDRESS=0x1539d8dcb05a591bc5e3378920db7b5fc86b5dcf
 # … faucet, faucetV2, soul, weth, tusdc, tusdt, tdai, twbtc, tlink,
 # points, staking, checkin, tokenFactory, launchpad, locker, moderation,
 # escrow, badges, futures, fusdt (all VITE_<NAME>_ADDRESS), plus
-# VITE_DEPLOYMENT_BLOCK=<deployment block on Robinhood Chain Testnet>
+# VITE_DEPLOYMENT_BLOCK=168414804
 ```
 
 Core DEX is considered deployed when factory + router are set; rewards /
