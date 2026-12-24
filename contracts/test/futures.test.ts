@@ -92,10 +92,74 @@ describe("LuminaFutures", () => {
     expect(await fut.volumePoints(alice.address)).to.equal(20n);
   });
 
+  it("leverage up to 150x, 151x rejected", async () => {
+    const { fut, alice } = await deploy();
+    expect(await fut.MAX_LEVERAGE()).to.equal(150n);
+    await fut.connect(alice).claimFaucet();
+    await fut.connect(alice).openPosition(0, true, U(10), 150, 0, 0);
+    expect((await fut.positions(0)).leverage).to.equal(150n);
+    await expect(fut.connect(alice).openPosition(0, true, U(10), 151, 0, 0))
+      .to.be.revertedWithCustomError(fut, "BadLeverage");
+  });
+
   it("per-wallet isolation: bob cannot close alice position", async () => {
     const { fut, alice, bob } = await deploy();
     await fut.connect(alice).claimFaucet();
     await fut.connect(alice).openPosition(0, true, U(10), 2, 0, 0);
     await expect(fut.connect(bob).closePosition(0)).to.be.revertedWithCustomError(fut, "NotPositionOwner");
+  });
+
+  it("attack: faucet is unlimited over time — 1000 every 24h, forever", async () => {
+    const { fut, alice } = await deploy();
+    for (let day = 0; day < 30; day++) {
+      await fut.connect(alice).claimFaucet();
+      await time.increase(24 * 3600);
+    }
+    expect(await fut.balance(alice.address)).to.equal(U(30_000));
+    // And it never runs dry: day 31 still pays the full 1000.
+    await fut.connect(alice).claimFaucet();
+    expect(await fut.balance(alice.address)).to.equal(U(31_000));
+  });
+
+  it("attack: many wallets each claim 1000 (sybil is inherent on testnet)", async () => {
+    const { fut } = await deploy();
+    const signers = await ethers.getSigners();
+    for (const w of signers.slice(1, 11)) {
+      await fut.connect(w).claimFaucet();
+      expect(await fut.balance(w.address)).to.equal(U(1000));
+    }
+  });
+
+  it("attack: non-oracle cannot move prices; zero price rejected", async () => {
+    const { fut, alice, owner } = await deploy();
+    await expect(fut.connect(alice).setPrice(0, P(1)))
+      .to.be.revertedWithCustomError(fut, "NotOracle");
+    await expect(fut.connect(owner).setPrice(0, 0))
+      .to.be.revertedWithCustomError(fut, "BadMarket");
+    await expect(fut.connect(alice).setOracle(alice.address, true))
+      .to.be.revertedWithCustomError(fut, "OwnableUnauthorizedAccount");
+  });
+
+  it("attack: cannot withdraw more than balance or drain others", async () => {
+    const { fut, alice, bob } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    await expect(fut.connect(bob).withdraw(U(1)))
+      .to.be.revertedWithCustomError(fut, "InsufficientBalance");
+    await expect(fut.connect(alice).withdraw(U(1001)))
+      .to.be.revertedWithCustomError(fut, "InsufficientBalance");
+    await fut.connect(alice).withdraw(U(1000));
+    expect(await fut.balance(alice.address)).to.equal(0n);
+  });
+
+  it("attack: huge win at 150x still pays out in full (mint-on-profit)", async () => {
+    const { fut, usdt, alice, owner } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    await fut.connect(alice).openPosition(0, true, U(100), 150, 0, 0);
+    await fut.connect(owner).setPrice(0, P(97400 * 2)); // +100% => pnl +15,000
+    await fut.connect(alice).closePosition(0);
+    const bal = await fut.balance(alice.address);
+    expect(bal).to.be.gt(U(15_000));
+    await fut.connect(alice).withdraw(bal);
+    expect(await usdt.balanceOf(alice.address)).to.equal(bal);
   });
 });

@@ -31,6 +31,7 @@ import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, parseAmount, shortAddr, timeAgo
 import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, sendOnchain, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
 import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
 import { qrMatrix } from '../lib/qr';
+import { addressFromUid, uidForAddress } from '../lib/uid';
 import { ReferralAdmin } from '../components/Referral';
 import { loadSettings, saveSettings } from '../lib/settings';
 import { Hero } from './HomeTrade';
@@ -92,27 +93,35 @@ export function WalletPage() {
     && (onchainBalances.ETH ?? 0n) === 0n;
   /* ---- send ---- */
   const [sendSym, setSendSym] = useState('SOUL');
+  const [sendMode, setSendMode] = useState<'address' | 'uid'>('address');
   const [sendTo, setSendTo] = useState('');
   const [sendAmt, setSendAmt] = useState('');
   const sendTok = tokenList.find((x) => x.symbol === sendSym) ?? tokenList[0]!;
   const sendBalance = bal(sendTok.symbol);
   const sendRaw = parseAmount(sendAmt, sendTok.symbol);
   const sendToTrim = sendTo.trim();
-  const sendSelf = !!address && sendToTrim.toLowerCase() === address.toLowerCase();
+  // Send by UID resolves the checksummed LuminaSouls UID to its wallet
+  // address locally; send by address stays the raw 0x path.
+  const uidResolved = sendMode === 'uid' ? addressFromUid(sendToTrim) : null;
+  const sendDest = sendMode === 'uid' ? (uidResolved ?? '') : sendToTrim;
+  const sendSelf = !!address && sendDest.toLowerCase() === address.toLowerCase();
   // Sending the full ETH balance can never cover gas on top.
   const sendEthAll = deployed && sendTok.symbol === 'ETH' && sendRaw >= sendBalance && sendRaw > 0n;
-  const sendValid = isAddressLike(sendToTrim) && !sendSelf && sendRaw > 0n
+  const sendValid = isAddressLike(sendDest) && !sendSelf && sendRaw > 0n
     && sendRaw <= sendBalance && !sendEthAll && balancesLoaded && !busy;
   const doSend = () => {
     if (!sendValid) return;
-    const sym = sendTok.symbol; const to = sendToTrim as Address; const amount = sendRaw;
+    const sym = sendTok.symbol; const to = sendDest as Address; const amount = sendRaw;
     tx.confirm({
       title: ar ? `إرسال ${sym}` : `Send ${sym}`,
       to,
       rows: [
         [ar ? 'العملة' : 'Token', sym],
         [ar ? 'المبلغ' : 'Amount', `${fmtRaw(amount, sym, 6)} ${sym}`],
-        [ar ? 'إلى' : 'To', shortAddr(to)],
+        ...(sendMode === 'uid'
+          ? [[ar ? 'إلى UID' : 'To UID', sendToTrim.toUpperCase()] as [string, string],
+             [ar ? 'عنوان المحفظة' : 'Wallet address', to] as [string, string]]
+          : [[ar ? 'إلى' : 'To', shortAddr(to)] as [string, string]]),
       ],
       platformFeeSoul: null,
       networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
@@ -200,6 +209,22 @@ export function WalletPage() {
           : fmtNum(demo.rewards.points, 0)} />
         <Stat k={t('network')} v={chainId === 1 ? 'Mainnet 🔒' : 'Sepolia'} />
       </div>
+      {address && uidForAddress(address) && (
+        <div className="card uid-card" style={{ marginBottom: 16 }}>
+          <div className="row wrap" style={{ gap: 10, alignItems: 'center' }}>
+            <span className="grow" style={{ minWidth: 0 }}>
+              <span className="small muted">{ar ? 'معرّف حسابك (UID)' : 'Your account UID'}</span><br />
+              <b className="mono num" dir="ltr">{uidForAddress(address)}</b>
+            </span>
+            <button type="button" className="btn sm primary" onClick={() => {
+              void navigator.clipboard?.writeText(uidForAddress(address)!); toast(t('copied'), 'ok');
+            }}>{ar ? 'نسخ UID' : 'Copy UID'}</button>
+          </div>
+          <p className="xs muted" style={{ marginTop: 8 }}>{ar
+            ? 'شارك الـUID ليستلم أي حساب داخل المنصة بإرسال عبر UID، بدل مشاركة عنوان المحفظة.'
+            : 'Share your UID so anyone on the platform can send to you by UID instead of your wallet address.'}</p>
+        </div>
+      )}
       <div className="wallet-quick-actions" role="group" aria-label={t('walletActions')}>
         <button type="button" className={`wallet-action${walletPanel === 'send' ? ' active' : ''}`}
           aria-pressed={walletPanel === 'send'}
@@ -237,12 +262,32 @@ export function WalletPage() {
             ))}
           </div>
         </div>
-        <label className="field"><span>{ar ? 'عنوان المستلم (Sepolia)' : 'Recipient address (Sepolia)'}</span>
-          <input className="input mono" dir="ltr" maxLength={42} placeholder="0x…"
+        <div className="row" style={{ gap: 10 }} role="group"
+          aria-label={ar ? 'طريقة الإرسال' : 'Send method'}>
+          <button type="button" className={`btn grow${sendMode === 'address' ? ' primary' : ''}`}
+            aria-pressed={sendMode === 'address'}
+            onClick={() => { setSendMode('address'); setSendTo(''); }}>
+            {ar ? 'إرسال إلى عنوان' : 'Send to address'}</button>
+          <button type="button" className={`btn grow${sendMode === 'uid' ? ' primary' : ''}`}
+            aria-pressed={sendMode === 'uid'}
+            onClick={() => { setSendMode('uid'); setSendTo(''); }}>
+            {ar ? 'إرسال عبر UID' : 'Send by UID'}</button>
+        </div>
+        <label className="field"><span>{sendMode === 'uid'
+          ? (ar ? 'UID المستلم' : 'Recipient UID')
+          : (ar ? 'عنوان المستلم (Sepolia)' : 'Recipient address (Sepolia)')}</span>
+          <input className="input mono" dir="ltr"
+            maxLength={sendMode === 'uid' ? 48 : 42}
+            placeholder={sendMode === 'uid' ? 'LS-XXXX-XXXX-…' : '0x…'}
             value={sendTo} onChange={(e) => setSendTo(e.target.value)} /></label>
-        {sendToTrim !== '' && !isAddressLike(sendToTrim) && (
+        {sendMode === 'uid' && uidResolved && (
+          <p className="small muted">{ar ? 'محفظة المستلم: ' : 'Recipient wallet: '}
+            <b className="mono num" dir="ltr">{uidResolved}</b></p>)}
+        {sendToTrim !== '' && sendMode === 'address' && !isAddressLike(sendToTrim) && (
           <p className="small danger">{ar ? 'العنوان غير صالح؛ يجب أن يبدأ بـ0x متبوعًا بـ40 حرفًا سداسيًا عشريًا.' : 'Invalid address — must be 0x followed by 40 hex characters.'}</p>)}
-        {sendSelf && <p className="small danger">{ar ? 'هذا هو عنوان محفظتك.' : 'That is your own wallet address.'}</p>}
+        {sendToTrim !== '' && sendMode === 'uid' && !uidResolved && (
+          <p className="small danger">{ar ? 'الـUID غير صالح؛ تحقق منه بالكامل مع فواصله.' : 'Invalid UID — check the full UID including its groups.'}</p>)}
+        {sendSelf && <p className="small danger">{ar ? 'هذا هو حسابك نفسه.' : 'That is your own account.'}</p>}
         <label className="field"><span>{ar ? 'المبلغ' : 'Amount'} · {ar ? 'المتاح' : 'Available'}:{' '}
           <b className="num">{balancesLoaded ? `${fmtRaw(sendBalance, sendTok.symbol, 6)} ${sendTok.symbol}` : '…'}</b></span>
           <span className="row">
@@ -289,6 +334,10 @@ export function WalletPage() {
               </div>
             )}
             <p className="mono small" dir="ltr" style={{ overflowWrap: 'anywhere', textAlign: 'center' }}>{address}</p>
+            {uidForAddress(address) && (
+              <p className="small" style={{ textAlign: 'center', overflowWrap: 'anywhere' }}>
+                UID: <b className="mono num" dir="ltr">{uidForAddress(address)}</b></p>
+            )}
             <button className="btn primary block" onClick={() => {
               void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok');
             }}>{t('copyAddress')}</button>

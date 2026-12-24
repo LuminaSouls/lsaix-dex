@@ -854,3 +854,48 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
   .kv { gap: 10px; }
   .card { padding: var(--sp-3); }
 }
+
+/* Binance-style futures market: symbol picker, live candles, order book.
+   Everything is width-contained (320px phones to desktop, RTL/LTR). */
+.futures-market { min-width: 0; max-width: 100%; }
+.futures-symbol-btn {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 48px;
+  max-width: 100%; padding: 8px 12px; border-radius: 14px; cursor: pointer;
+  border: 1px solid var(--border-soft); background: var(--bg-3);
+  color: var(--text); font: inherit; font-size: 20px;
+}
+.futures-symbol-btn b { overflow-wrap: anywhere; }
+.futures-caret { color: var(--gold); font-size: 16px; }
+.futures-price-btn {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px;
+  width: 100%; max-width: 100%; margin-top: 8px; padding: 10px 12px;
+  border-radius: 14px; cursor: pointer; text-align: start;
+  border: 1px solid var(--border-soft); background: var(--bg-3); color: var(--text); font: inherit;
+}
+.futures-chart { width: 100%; max-width: 100%; height: auto; display: block; margin-top: 8px;
+  background: rgba(10,4,24,.45); border: 1px solid var(--border-soft); border-radius: 14px; }
+.futures-book { margin-top: 12px; min-width: 0; max-width: 100%; }
+.futures-book-head, .futures-book-row {
+  position: relative; display: flex; justify-content: space-between; gap: 12px;
+  padding: 3px 8px; font-size: 13px; min-width: 0;
+}
+.futures-book-head { color: var(--muted); }
+.futures-book-row .num { position: relative; white-space: normal; overflow-wrap: anywhere; }
+.futures-book-row.ask .num:first-of-type { color: #f6465d; }
+.futures-book-row.bid .num:first-of-type { color: #2ebd85; }
+.futures-book-bar { position: absolute; top: 0; bottom: 0; right: 0; max-width: 100%; }
+.futures-book-row.ask .futures-book-bar { background: rgba(246,70,93,.14); }
+.futures-book-row.bid .futures-book-bar { background: rgba(46,189,133,.14); }
+.futures-book-mid { padding: 6px 8px; font-weight: 800; font-size: 16px; }
+.futures-picker { width: min(520px, 100%); max-width: min(520px, 100%);
+  max-height: min(92dvh, 720px); display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.futures-picker-list { overflow-y: auto; min-height: 0; display: grid; gap: 6px;
+  overscroll-behavior: contain; }
+.futures-picker-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; max-width: 100%;
+  min-height: 56px; padding: 10px 12px; border-radius: 14px; cursor: pointer;
+  border: 1px solid var(--border-soft); background: var(--bg-3);
+  color: var(--text); font: inherit;
+}
+.futures-picker-row.active { border-color: var(--gold); box-shadow: var(--glow-gold); }
+.uid-card { overflow-wrap: anywhere; }

@@ -37,7 +37,7 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     uint256 public constant FAUCET_AMOUNT = 1_000e6; // 1,000 USDT
     uint256 public constant FAUCET_COOLDOWN = 24 hours;
     uint256 public constant FEE_BPS = 5; // 0.05% of notional, open + close
-    uint256 public constant MAX_LEVERAGE = 50;
+    uint256 public constant MAX_LEVERAGE = 150;
     uint256 public constant MAINTENANCE_BPS = 50; // 0.5% of notional
     uint256 public constant VOLUME_THRESHOLD = 50_000e6; // 50,000 USDT
     uint256 public constant POINTS_PER_THRESHOLD = 10;
