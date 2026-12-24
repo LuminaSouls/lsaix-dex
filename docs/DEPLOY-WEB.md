@@ -8,11 +8,11 @@
 ```bash
 cd apps/web
 npm install
-cp .env.example .env   # املأ عناوين العقود بعد النشر على Sepolia
+cp .env.example .env   # املأ عناوين العقود بعد النشر على Robinhood Chain testnet
 npm run build          # الناتج في apps/web/dist
 ```
 
-متغيرات البيئة المهمة وقت البناء: `VITE_SEPOLIA_RPC_URL` وعناوين العقود
+متغيرات البيئة المهمة وقت البناء: `VITE_ROBINHOOD_RPC_URL` وعناوين العقود
 `VITE_*_ADDRESS` (انظر `.env.example`). بدون عناوين يعمل وضع المحاكاة.
 
 ## خيارات الاستضافة وDNS

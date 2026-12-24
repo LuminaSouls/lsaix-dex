@@ -56,5 +56,5 @@ cd android
 
 انسخ `.env.example` إلى `apps/mobile/.env`:
 
-- `EXPO_PUBLIC_SEPOLIA_RPC_URL`: رابط RPC لشبكة Sepolia.
+- `EXPO_PUBLIC_ROBINHOOD_RPC_URL`: رابط RPC لشبكة Robinhood Chain testnet.
 - `EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID`: اختياري لتفعيل WalletConnect.
