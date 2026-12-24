@@ -176,4 +176,58 @@ describe("LuminaFutures", () => {
     await expect(fut.connect(alice).transferBalance(bob.address, 0n))
       .to.be.revertedWithCustomError(fut, "ZeroAmount");
   });
+
+  it("v2: partial close half/quarter settles slice, rest stays open", async () => {
+    const { fut, alice, bob, owner } = await deploy();
+    expect(await fut.VERSION()).to.equal(2n);
+    await fut.connect(alice).claimFaucet();
+    await fut.connect(alice).openPosition(0, true, U(100), 10, 0, 0); // BTC 97400
+    await fut.connect(owner).setPrice(0, P(107140)); // +10% => pnl +100 total
+    await expect(fut.connect(bob).closePositionPartial(0, 5000))
+      .to.be.revertedWithCustomError(fut, "NotPositionOwner");
+    await expect(fut.connect(alice).closePositionPartial(0, 0))
+      .to.be.revertedWithCustomError(fut, "BadFraction");
+    await expect(fut.connect(alice).closePositionPartial(0, 10000))
+      .to.be.revertedWithCustomError(fut, "BadFraction");
+    // Close half: margin 50 + pnl 50 - fee(550*0.0005=0.275) = 99.725
+    await expect(fut.connect(alice).closePositionPartial(0, 5000))
+      .to.emit(fut, "PositionPartiallyClosed");
+    expect(await fut.balance(alice.address)).to.be.closeTo(U(899.5) + U(99.725), 10n);
+    let pos = await fut.positions(0);
+    expect(pos.open).to.equal(true);
+    expect(pos.margin).to.equal(U(50));
+    expect(await fut.pnlOf(0)).to.be.closeTo(U(50), 10n);
+    // Close a quarter of the rest, then full close still works.
+    await fut.connect(alice).closePositionPartial(0, 2500);
+    pos = await fut.positions(0);
+    expect(pos.margin).to.equal(U(37.5));
+    await fut.connect(alice).closePosition(0);
+    expect((await fut.positions(0)).open).to.equal(false);
+  });
+
+  it("v2: edit stop-loss/take-profit after open, triggers follow new values", async () => {
+    const { fut, alice, bob, owner } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    await fut.connect(alice).openPosition(2, true, U(100), 5, 0, 0); // XAU 2645, no SL/TP
+    await expect(fut.connect(bob).setStopLossTakeProfit(0, P(2600), P(2700)))
+      .to.be.revertedWithCustomError(fut, "NotPositionOwner");
+    // Already-crossed values are rejected (long: SL must be < price < TP).
+    await expect(fut.connect(alice).setStopLossTakeProfit(0, P(2700), 0))
+      .to.be.revertedWithCustomError(fut, "BadSlTp");
+    await expect(fut.connect(alice).setStopLossTakeProfit(0, 0, P(2600)))
+      .to.be.revertedWithCustomError(fut, "BadSlTp");
+    await expect(fut.connect(alice).setStopLossTakeProfit(0, P(2600), P(2700)))
+      .to.emit(fut, "StopLossTakeProfitUpdated");
+    let pos = await fut.positions(0);
+    expect(pos.stopLoss).to.equal(P(2600));
+    expect(pos.takeProfit).to.equal(P(2700));
+    // Clearing works too, then re-set and let anyone trigger the TP.
+    await fut.connect(alice).setStopLossTakeProfit(0, 0, 0);
+    pos = await fut.positions(0);
+    expect(pos.stopLoss).to.equal(0n);
+    await fut.connect(alice).setStopLossTakeProfit(0, P(2600), P(2700));
+    await fut.connect(owner).setPrice(2, P(2710));
+    await fut.connect(bob).triggerClose(0);
+    expect((await fut.positions(0)).open).to.equal(false);
+  });
 });

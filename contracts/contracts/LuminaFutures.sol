@@ -41,6 +41,11 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     uint256 public constant MAINTENANCE_BPS = 50; // 0.5% of notional
     uint256 public constant VOLUME_THRESHOLD = 50_000e6; // 50,000 USDT
     uint256 public constant POINTS_PER_THRESHOLD = 10;
+    /// v2: partial close + editable stop-loss/take-profit. The UI
+    /// probes VERSION() — the v1 deployment has no such function, so
+    /// the probe reverts there and the new buttons stay locked with
+    /// an honest note until the owner redeploys.
+    uint256 public constant VERSION = 2;
     /// Virtual vault reserve: above one trillion USDT.
     int256 public vaultReserve = int256(1_000_000_000_000e6);
 
@@ -84,6 +89,8 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     event PriceUpdated(uint256 indexed marketId, string symbol, uint256 price);
     event PositionOpened(uint256 indexed id, address indexed user, uint256 marketId, bool isLong, uint256 margin, uint256 leverage, uint256 entryPrice, uint256 fee);
     event PositionClosed(uint256 indexed id, address indexed user, uint256 exitPrice, int256 pnl, uint256 fee, uint256 payout, string reason);
+    event PositionPartiallyClosed(uint256 indexed id, address indexed user, uint256 fractionBps, uint256 exitPrice, int256 pnl, uint256 fee, uint256 payout, uint256 remainingMargin);
+    event StopLossTakeProfitUpdated(uint256 indexed id, address indexed user, uint256 stopLoss, uint256 takeProfit);
     event VolumePointsAwarded(address indexed user, uint256 points, uint256 cumulativeVolume);
     event OracleUpdated(address indexed oracle, bool allowed);
     event PointsContractUpdated(address pointsContract);
@@ -99,6 +106,7 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     error TriggerNotCrossed();
     error NotLiquidatable();
     error NotOracle();
+    error BadFraction();
 
     constructor(address usdt_, address owner_) Ownable(owner_) {
         require(usdt_ != address(0) && owner_ != address(0), "zero");
@@ -224,6 +232,35 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
         _close(id, "manual");
     }
 
+    /// Close a fraction (basis points, 1..9999) of a position: the
+    /// closed slice settles like a full close (PnL, 0.05% fee on the
+    /// closed notional, payout to the internal balance, volume
+    /// points on the closed entry notional); the rest stays open
+    /// with margin and qty reduced by the same fraction, so entry
+    /// price, leverage and liquidation price are unchanged.
+    function closePositionPartial(uint256 id, uint256 fractionBps) external nonReentrant {
+        Position storage p = _openPosition(id);
+        if (p.owner != msg.sender) revert NotPositionOwner();
+        if (fractionBps == 0 || fractionBps >= 10_000) revert BadFraction();
+        _settle(id, fractionBps, "partial");
+    }
+
+    /// Edit (or clear with 0) stop-loss / take-profit after opening.
+    /// Same validity rules as at open, checked against the current
+    /// contract price, so a trigger can never be set already crossed.
+    function setStopLossTakeProfit(
+        uint256 id, uint256 stopLoss, uint256 takeProfit
+    ) external nonReentrant {
+        Position storage p = _openPosition(id);
+        if (p.owner != msg.sender) revert NotPositionOwner();
+        uint256 price = markets[p.marketId].price;
+        if (stopLoss != 0 && (p.isLong ? stopLoss >= price : stopLoss <= price)) revert BadSlTp();
+        if (takeProfit != 0 && (p.isLong ? takeProfit <= price : takeProfit >= price)) revert BadSlTp();
+        p.stopLoss = stopLoss;
+        p.takeProfit = takeProfit;
+        emit StopLossTakeProfitUpdated(id, msg.sender, stopLoss, takeProfit);
+    }
+
     /// Anyone can execute a crossed stop-loss / take-profit.
     function triggerClose(uint256 id) external nonReentrant {
         Position storage p = _openPosition(id);
@@ -278,26 +315,53 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     }
 
     function _close(uint256 id, string memory reason) internal {
+        _settle(id, 10_000, reason);
+    }
+
+    /// Settle fractionBps of a position at the current contract
+    /// price. 10_000 = full close (manual / trigger / liquidation).
+    function _settle(uint256 id, uint256 fractionBps, string memory reason) internal {
         Position storage p = positions[id];
         uint256 price = markets[p.marketId].price;
-        int256 pnl = pnlOf(id);
-        uint256 notional = (p.qty * price * 1e6) / (1e18 * PRICE_DECIMALS);
-        bool liquidated = keccak256(bytes(reason)) == keccak256("liquidation");
-        uint256 fee = liquidated ? 0 : (notional * FEE_BPS) / 10_000;
-        int256 payoutSigned = int256(p.margin) + pnl - int256(fee);
-        uint256 payout = payoutSigned > 0 ? uint256(payoutSigned) : 0;
+        bool full = fractionBps >= 10_000;
+        uint256 marginClosed = full ? p.margin : (p.margin * fractionBps) / 10_000;
+        uint256 qtyClosed = full ? p.qty : (p.qty * fractionBps) / 10_000;
+        if (marginClosed == 0 || qtyClosed == 0) revert ZeroAmount();
+        int256 pnl = (int256(qtyClosed) * (p.isLong
+            ? int256(price) - int256(p.entryPrice)
+            : int256(p.entryPrice) - int256(price))) / int256(1e20);
+        uint256 fee = keccak256(bytes(reason)) == keccak256("liquidation") ? 0
+            : ((qtyClosed * price * 1e6) / (1e18 * PRICE_DECIMALS) * FEE_BPS) / 10_000;
+        uint256 payout = int256(marginClosed) + pnl > int256(fee)
+            ? uint256(int256(marginClosed) + pnl - int256(fee)) : 0;
         // Vault accounting: losses + fees in, profits out (minted).
-        vaultReserve += int256(p.margin) + int256(fee) - int256(payout);
-        p.open = false;
+        vaultReserve += int256(marginClosed) + int256(fee) - int256(payout);
+        if (full) {
+            p.open = false;
+        } else {
+            p.margin -= marginClosed;
+            p.qty -= qtyClosed;
+        }
         if (payout > 0) {
-            uint256 held = usdt.balanceOf(address(this));
-            // Keep a buffer for other users' balances: mint the payout.
+            // Mint the payout so other users' balances stay backed.
             IMintable(address(usdt)).mint(address(this), payout);
-            held; // silence
             balance[p.owner] += payout;
         }
-        _recordVolume(p.owner, p.margin * p.leverage);
-        emit PositionClosed(id, p.owner, price, pnl, fee, payout, reason);
+        _recordVolume(p.owner, marginClosed * p.leverage);
+        _emitSettled(id, fractionBps, price, pnl, fee, payout, reason);
+    }
+
+    function _emitSettled(
+        uint256 id, uint256 fractionBps, uint256 price, int256 pnl,
+        uint256 fee, uint256 payout, string memory reason
+    ) internal {
+        Position storage p = positions[id];
+        if (fractionBps >= 10_000) {
+            emit PositionClosed(id, p.owner, price, pnl, fee, payout, reason);
+        } else {
+            emit PositionPartiallyClosed(
+                id, p.owner, fractionBps, price, pnl, fee, payout, p.margin);
+        }
     }
 
     function _recordVolume(address user, uint256 notional) internal {
