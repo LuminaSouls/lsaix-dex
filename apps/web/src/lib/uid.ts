@@ -1,16 +1,21 @@
 /**
- * LuminaSouls UID — a permanent, unique ID for every wallet/account.
+ * LuminaSouls UID — a small numeric ID (10 digits, Binance-style) for
+ * every wallet/account, shown in the profile and the wallet.
  *
- * It is a checksummed Crockford-base32 encoding of the wallet address
- * itself (LS-XXXX-…), so it needs no server or registry, is identical
- * on web and mobile for the same wallet, and resolves back to exactly
- * one address for "send by UID" — distinct from sending to a raw
- * 0x address. The 4-char checksum rejects typos before any transfer.
+ * It is derived deterministically from the wallet address (same wallet
+ * = same UID on web and mobile, different wallet = different UID), so
+ * no server or registry account is needed. Because a short numeric ID
+ * cannot encode the address, "send by UID" resolves it against the
+ * platform's on-chain participants (SOUL / fUSDT transfer senders and
+ * recipients + points holders — see resolveUidOnchain), exactly like
+ * the short referral code. A brand-new wallet with no on-chain
+ * activity yet activates its UID once with the same 0-SOUL registry
+ * transfer used for referral codes. The old long LS-… UID still
+ * resolves offline for backward compatibility.
  */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
-function checksum(bytes: Uint8Array): string {
-  // FNV-1a 32-bit over the address bytes, folded to 4 base32 chars.
+function legacyChecksum(bytes: Uint8Array): string {
   let h = 0x811c9dc5;
   for (const b of bytes) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
   let out = '';
@@ -18,23 +23,46 @@ function checksum(bytes: Uint8Array): string {
   return out;
 }
 
-export function uidForAddress(address: string | null | undefined): string | null {
-  if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) return null;
+const addrBytes = (address: string): Uint8Array | null => {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return null;
   const bytes = new Uint8Array(20);
   for (let i = 0; i < 20; i++) bytes[i] = parseInt(address.slice(2 + i * 2, 4 + i * 2), 16);
-  let bits = 0; let value = 0; let body = '';
-  for (const b of bytes) {
-    value = (value << 8) | b; bits += 8;
-    while (bits >= 5) { bits -= 5; body += ALPHABET[(value >>> bits) & 31]; }
-    value &= (1 << bits) - 1;
-  }
-  const raw = body + checksum(bytes); // 32 + 4 chars
-  return `LS-${raw.replace(/(.{4})(?=.)/g, '$1-')}`;
+  return bytes;
+};
+
+/** 10-digit numeric UID for a wallet address (digits only). */
+export function uidForAddress(address: string | null | undefined): string | null {
+  if (!address) return null;
+  const bytes = addrBytes(address);
+  if (!bytes) return null;
+  // FNV-1a 64-bit over the address bytes, folded into 1,000,000,000..
+  // 9,999,999,999 so the UID is always exactly 10 digits.
+  let h = 0xcbf29ce484222325n;
+  for (const b of bytes) { h ^= BigInt(b); h = (h * 0x100000001b3n) & 0xffffffffffffffffn; }
+  h ^= h >> 33n; h = (h * 0xff51afd7ed558ccdn) & 0xffffffffffffffffn; h ^= h >> 33n;
+  return String(1000000000n + (h % 9000000000n));
 }
 
-/** Resolve a UID back to its wallet address, or null if invalid. */
-export function addressFromUid(uid: string): string | null {
-  const raw = uid.trim().toUpperCase().replace(/^LS-?/, '').replace(/[\s-]/g, '')
+/** True for a small numeric UID (10 digits). */
+export const isNumericUid = (v: string): boolean => /^\d{10}$/.test(v.trim());
+
+/**
+ * Resolve a UID to its wallet address.
+ * - Numeric UID: matched against candidate platform addresses
+ *   (on-chain participants fetched by resolveUidOnchain).
+ * - Legacy long LS-… UID: decoded offline (self-contained).
+ */
+export function addressFromUid(
+  uid: string, candidates: Iterable<string> = [],
+): string | null {
+  const v = uid.trim();
+  if (isNumericUid(v)) {
+    for (const c of candidates) {
+      if (uidForAddress(c) === v) return c.toLowerCase();
+    }
+    return null;
+  }
+  const raw = v.toUpperCase().replace(/^LS-?/, '').replace(/[\s-]/g, '')
     .replace(/O/g, '0').replace(/[IL]/g, '1');
   if (!/^[0-9A-HJKMNP-TV-Z]{36}$/.test(raw)) return null;
   const bytes = new Uint8Array(20);
@@ -44,8 +72,9 @@ export function addressFromUid(uid: string): string | null {
     if (bits >= 8) { bits -= 8; bytes[at++] = (value >>> bits) & 0xff; }
     value &= (1 << bits) - 1;
   }
-  if (at !== 20 || checksum(bytes) !== raw.slice(32)) return null;
+  if (at !== 20 || legacyChecksum(bytes) !== raw.slice(32)) return null;
   return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
-export const isUidLike = (v: string): boolean => addressFromUid(v) !== null;
+export const isUidLike = (v: string): boolean =>
+  isNumericUid(v) || addressFromUid(v) !== null;

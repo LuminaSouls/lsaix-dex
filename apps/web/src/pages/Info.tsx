@@ -1,4 +1,4 @@
-import { CONTRACTS, OFFICIAL_LINKS, SUPPORT_EMAIL, ZERO, contractLabel, type ContractKey } from '../config';
+import { CONTRACTS, EXPLORER_URL, OFFICIAL_LINKS, SUPPORT_EMAIL, ZERO, contractLabel, explorerAddressUrl, type ContractKey } from '../config';
 import { infoSections, REPO_URL } from '../content/info';
 import { useApp } from '../state/AppContext';
 import { DemoBadge, TestnetBadge } from '../components/ui';
@@ -61,15 +61,15 @@ export function InfoPage() {
                       <div key={k} className="list-item">
                         <span className="grow small"><b>{contractLabel(k, lang)}</b></span>
                         <a className="mono small" target="_blank" rel="noopener noreferrer"
-                          href={`https://sepolia.etherscan.io/address/${CONTRACTS[k]}`}>
+                          href={explorerAddressUrl(CONTRACTS[k])}>
                           {shortAddr(CONTRACTS[k])} ↗
                         </a>
                       </div>
                     ))}
                   </div>
                 )}
-                <p><a href="https://sepolia.etherscan.io" target="_blank" rel="noopener noreferrer">
-                  sepolia.etherscan.io ↗</a></p>
+                <p><a href={EXPLORER_URL} target="_blank" rel="noopener noreferrer">
+                  explorer.testnet.chain.robinhood.com ↗</a></p>
               </>
             )}
             {sec.id === 'transparency' && linkList([[t('transparencyRepo'), REPO_URL]])}

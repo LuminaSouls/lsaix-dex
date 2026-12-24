@@ -15,11 +15,12 @@ import {
 } from '../lib/futures';
 import { CONTRACTS, futuresDeployed } from '../config';
 import { FuturesMarket } from '../components/FuturesMarket';
-import { uidForAddress } from '../lib/uid';
+import { isNumericUid, uidForAddress } from '../lib/uid';
+import { resolveUidOnchain } from '../lib/onchain';
 import {
   claimFuturesFaucetOnchain, closeFuturesPositionOnchain,
   fetchFuturesAccount, fetchFuturesMarkets, fetchFuturesMaxLeverage, liquidateOnchain,
-  openFuturesPositionOnchain, triggerCloseOnchain, withdrawFuturesOnchain,
+  openFuturesPositionOnchain, transferFuturesBalanceOnchain, triggerCloseOnchain, withdrawFuturesOnchain,
   type FuturesAccount, type OnchainPosition,
 } from '../lib/futuresOnchain';
 
@@ -34,7 +35,7 @@ const countdown = (ms: number): string => {
 };
 
 /**
- * Futures section — LuminaFutures contract on Sepolia testnet
+ * Futures section — LuminaFutures contract on Robinhood Chain testnet
  * (futuresDeployed): 20 markets incl. XAU/BTC/ETH with reference
  * prices read from the contract (polled, no random walk), balance /
  * faucet (1,000 USDT per 24h) / positions / volume points all
@@ -56,6 +57,19 @@ export function FuturesPage() {
   const [livePrices, setLivePrices] = useState<PriceMap>({});
   const [account, setAccount] = useState<FuturesAccount | null>(null);
   const [withdrawInput, setWithdrawInput] = useState('');
+  const [withdrawMode, setWithdrawMode] = useState<'uid' | 'wallet'>('uid');
+  const [withdrawUid, setWithdrawUid] = useState('');
+  const [withdrawUidAddr, setWithdrawUidAddr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setWithdrawUidAddr(null);
+    if (withdrawMode === 'uid' && isNumericUid(withdrawUid)) {
+      void resolveUidOnchain(withdrawUid.trim())
+        .then((a) => { if (live) setWithdrawUidAddr(a); })
+        .catch(() => { if (live) setWithdrawUidAddr(null); });
+    }
+    return () => { live = false; };
+  }, [withdrawMode, withdrawUid]);
   const [contractMaxLev, setContractMaxLev] = useState(50);
   const prices: PriceMap = LIVE
     ? Object.fromEntries(FUTURES_COINS.map((c) => [c.symbol, livePrices[c.symbol] ?? c.refPrice]))
@@ -314,7 +328,7 @@ export function FuturesPage() {
   // Live close paths: full close only (the contract has no partial
   // close / add-margin / SL-TP edit). triggerClose executes a
   // crossed stop-loss/take-profit; liquidate settles a position at
-  // maintenance margin. All are real Sepolia transactions.
+  // maintenance margin. All are real Robinhood Chain transactions.
   const liveClose = (pos: OnchainPosition, kind: 'close' | 'trigger' | 'liquidate') => {
     const mark = prices[pos.symbol] ?? pos.entryPrice;
     const c = coinOf(pos.symbol);
@@ -357,21 +371,44 @@ export function FuturesPage() {
       toast(t('futuresInsufficient'), 'err');
       return;
     }
+    // Withdraw like the big platforms: by UID = free internal transfer
+    // (no platform fee, instant, stays in the platform); to the wallet
+    // = on-chain fUSDT withdrawal (network gas, no platform fee either
+    // but the gas is the user's).
+    const byUid = withdrawMode === 'uid';
+    if (byUid && (!withdrawUidAddr
+      || withdrawUidAddr.toLowerCase() === address.toLowerCase())) {
+      toast(ar ? 'UID غير معروف أو هو حسابك نفسه' : 'Unknown UID, or it is your own account', 'err');
+      return;
+    }
     tx.confirm({
-      title: t('futuresWithdraw'),
+      title: byUid
+        ? (ar ? 'سحب عبر UID (مجاني)' : 'Withdraw by UID (free)')
+        : t('futuresWithdraw'),
       local: false,
       to: CONTRACTS.futures,
       rows: [
         [t('futuresWithdraw'), fmtUsdt(amount)],
+        ...(byUid
+          ? [[ar ? 'إلى UID' : 'To UID', withdrawUid.trim()] as [string, string],
+            [ar ? 'محفظة المستلم' : 'Recipient wallet', withdrawUidAddr!] as [string, string]]
+          : [[ar ? 'إلى محفظتي' : 'To my wallet', address] as [string, string]]),
         [t('futuresBalance'), fmtUsdt(balance)],
+        [ar ? 'الرسوم' : 'Fee', byUid
+          ? (ar ? 'مجاني — تحويل داخلي فوري' : 'Free — instant internal transfer')
+          : (ar ? 'رسوم شبكة Robinhood Chain فقط' : 'Robinhood Chain network gas only')],
       ],
       feeLabel: t('fee'), feeText: '0 USDT',
       networkFee: t('gasPaidInEth'),
       total: fmtUsdt(amount),
       after: () => { void refreshLive(); },
       action: async () => {
-        const h = await withdrawFuturesOnchain(amount);
-        addTx(`${t('futuresWithdraw')} ${fmtUsdt(amount)}`, h);
+        const h = byUid
+          ? await transferFuturesBalanceOnchain(withdrawUidAddr!, amount)
+          : await withdrawFuturesOnchain(amount);
+        addTx(byUid
+          ? `${ar ? 'سحب عبر UID' : 'Withdraw by UID'} ${fmtUsdt(amount)} → ${withdrawUid.trim()}`
+          : `${t('futuresWithdraw')} ${fmtUsdt(amount)}`, h);
         toast(t('success'), 'ok');
         setWithdrawInput('');
         return h;
@@ -394,78 +431,62 @@ export function FuturesPage() {
         <Stat k={t('pnlLabel')} v={address ? fmtUsdt(uPnl) : '—'} />
       </div>
 
-      <div className="card" style={{ marginBottom: 16 }}>
-        <h3>{t('futuresFaucet')}</h3>
-        <p className="small muted">{t('futuresFaucetNote')}</p>
-        {!address ? (
-          <button className="btn primary big block" onClick={() => go('settings')}>
-            {t('connectWallet')}</button>
-        ) : (
-          <button className="btn violet big block" disabled={!faucetReady} onClick={claimFaucet}>
-            {faucetReady ? t('futuresClaim')
-              : <>⏳ {t('futuresNextClaim')} <span className="num" dir="ltr">{countdown(faucetWait)}</span></>}
-          </button>
-        )}
-        {LIVE && address && (
-          <label className="field" style={{ marginTop: 12 }}>
-            <span>{t('futuresWithdraw')} (USDT)</span>
-            <span className="row">
-              <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
-                value={withdrawInput} onChange={(e) => setWithdrawInput(e.target.value)} />
-              <button type="button" className="btn sm"
-                onClick={() => setWithdrawInput(String(Math.floor(balance * 100) / 100))}>
-                {t('max')}</button>
-              <button type="button" className="btn sm primary"
-                disabled={!(Number(withdrawInput) > 0)} onClick={withdraw}>
-                {t('futuresWithdraw')}</button>
-            </span></label>
-        )}
-      </div>
+      <div className="card bn-card">
+        <FuturesMarket symbol={symbol} contractPrice={price} prices={prices} ar={ar}
+          onSelect={(sym) => { setSymbol(sym); setSlInput(''); setTpInput(''); }}
+          positions={(
 
-      <div className="card" style={{ marginBottom: 16 }}>
-        <h3>{t('futuresVolumePoints')}</h3>
-        <p className="small muted">{LIVE ? t('futuresVolumeNote') : t('futuresVolumeLocalNote')}</p>
-        <Progress pct={address ? volProgress.pct : 0} />
-        <p className="small" style={{ marginTop: 8 }}>
-          {t('futuresVolumeToNext')}:{' '}
-          <b className="num">{address
-            ? `${fmtNum(volProgress.intoThresholdUsdt, 0)} / ${fmtNum(FUTURES_VOLUME_POINTS_THRESHOLD_USDT, 0)} USDT`
-            : '—'}</b>
-          {address && <> · {t('futuresVolumeRemaining')}:{' '}
-            <b className="num">{fmtNum(volProgress.remainingUsdt, 0)} USDT</b></>}
-        </p>
-        <div className="grid cols-2" style={{ marginTop: 8 }}>
-          <div className="kv"><span className="k">{t('futuresCumulativeVolume')}</span>
-            <span className="v num">{address ? fmtUsdt(volProgress.cumulativeVolumeUsdt) : '—'}</span></div>
-          <div className="kv"><span className="k">{t('futuresVolumePointsEarned')}</span>
-            <span className="v num">{address
-              ? `+${fmtNum(volProgress.volumePoints, 0)} ${t('points')}` : '—'}</span></div>
+        <div className="bn-positions">
+          <div className="bn-tabs">
+            <span className="bn-tab active">{t('positionsTitle')} ({LIVE ? livePositions.length : state.positions.length})</span>
+            <span className="bn-tab">{ar ? 'الأوامر المفتوحة' : 'Open Orders'} (0)</span>
+          </div>
+          {LIVE
+            ? (!address || livePositions.length === 0
+              ? <Empty text={t('futuresNoPositions')} />
+              : livePositions.map((pos) => (
+                <OnchainPositionRow key={pos.id.toString()} pos={pos}
+                  mark={prices[pos.symbol] ?? pos.entryPrice}
+                  onClose={(kind) => liveClose(pos, kind)} />
+              )))
+            : (!address || state.positions.length === 0
+            ? <Empty text={t('futuresNoPositions')} />
+            : state.positions.map((pos) => (
+              <PositionRow key={pos.id} pos={pos} mark={prices[pos.symbol] ?? pos.entryPrice}
+                onClose={(f) => closePos(pos, f)}
+                onUpdate={(next) => persist({
+                  ...stateRef.current,
+                  positions: stateRef.current.positions.map((p) => (p.id === pos.id ? next : p)),
+                })}
+                onAddMargin={(amount) => {
+                  const cur = stateRef.current;
+                  if (amount <= 0 || amount > cur.balance) {
+                    toast(t('futuresInsufficient'), 'err'); return;
+                  }
+                  persist({
+                    ...cur, balance: cur.balance - amount,
+                    positions: cur.positions.map((p) => (p.id === pos.id
+                      ? { ...p, margin: p.margin + amount } : p)),
+                  });
+                  toast(t('success'), 'ok');
+                }} />
+            )))}
         </div>
-        {LIVE && <p className="xs muted" style={{ marginTop: 8 }}>
-          {t('futuresVolumeLocalNote')} (+{FUTURES_VOLUME_POINTS_PER_THRESHOLD} / {fmtNum(FUTURES_VOLUME_POINTS_THRESHOLD_USDT, 0)} USDT)</p>}
-      </div>
+          )}>
 
-      <div className="trade-layout">
-        <div className="card">
-          <FuturesMarket symbol={symbol} contractPrice={price} prices={prices} ar={ar}
-            onSelect={(sym) => { setSymbol(sym); setSlInput(''); setTpInput(''); }} />
-          {address && uidForAddress(address) && (
-            <p className="small muted" style={{ marginTop: 10 }}>
-              UID: <b className="mono num" dir="ltr">{uidForAddress(address)}</b>
-            </p>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="row" style={{ gap: 10 }}>
-            <button type="button" className={`btn grow${direction === 'long' ? ' primary' : ''}`}
+          <div className="bn-side" role="group" aria-label={t('directionLabel')}>
+            <button type="button" className={`bn-side-btn long${direction === 'long' ? ' active' : ''}`}
               aria-pressed={direction === 'long'} onClick={() => setDirection('long')}>
               {t('longBtn')}</button>
-            <button type="button" className={`btn grow${direction === 'short' ? ' danger' : ''}`}
+            <button type="button" className={`bn-side-btn short${direction === 'short' ? ' active' : ''}`}
               aria-pressed={direction === 'short'} onClick={() => setDirection('short')}>
               {t('shortBtn')}</button>
           </div>
-          <label className="field" style={{ marginTop: 14 }}>
+          <div className="bn-cross-row">
+            <span className="bn-cross">{ar ? 'معزول' : 'Isolated'}</span>
+            <span className="bn-cross num" dir="ltr">{leverage}x</span>
+          </div>
+          <label className="field" style={{ marginTop: 10 }}>
             <span>{t('leverage')}: <b className="num">{leverage}x</b></span>
             <input type="range" min={1} max={maxLeverage} step={1} value={leverage}
               aria-label={t('leverage')} style={{ width: '100%', minHeight: 44 }}
@@ -482,7 +503,11 @@ export function FuturesPage() {
               ? `العقد المنشور حاليًا حدّه ${maxLeverage}x؛ رافعة 150x تفتح تلقائيًا بعد إعادة نشر العقد المحدّث.`
               : `The deployed contract currently caps leverage at ${maxLeverage}x; 150x unlocks automatically after the updated contract is redeployed.`}</p>
           )}
-          <label className="field" style={{ marginTop: 12 }}><span>{t('marginLabel')}</span>
+          <div className="bn-avail">
+            <span>{ar ? 'متاح' : 'Available'}</span>
+            <b className="num" dir="ltr">{address ? fmtUsdt(balance) : '—'}</b>
+          </div>
+          <label className="field" style={{ marginTop: 8 }}><span>{t('marginLabel')} (USDT)</span>
             <span className="row">
               <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
                 value={marginInput} onChange={(e) => setMarginInput(e.target.value)} />
@@ -528,48 +553,119 @@ export function FuturesPage() {
             <button className="btn primary big block" style={{ marginTop: 12 }}
               onClick={() => go('settings')}>{t('connectWallet')}</button>
           ) : (
-            <button className="btn primary big block" style={{ marginTop: 12 }}
-              disabled={!canOpen} onClick={openPos}>{t('openPosition')}</button>
+            <button className={`bn-open ${direction}`} style={{ marginTop: 12 }}
+              disabled={!canOpen} onClick={openPos}>
+              {direction === 'long' ? t('longBtn') : t('shortBtn')}</button>
           )}
           {address && margin > 0 && margin + openFee > balance && (
             <p className="small danger">{t('futuresInsufficient')}</p>)}
+          {address && uidForAddress(address) && (
+            <p className="small muted" style={{ marginTop: 10 }}>
+              UID: <b className="mono num" dir="ltr">{uidForAddress(address)}</b>
+            </p>
+          )}
+        </FuturesMarket>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h3>{t('futuresFaucet')}</h3>
+        <p className="small muted">{t('futuresFaucetNote')}</p>
+        {!address ? (
+          <button className="btn primary big block" onClick={() => go('settings')}>
+            {t('connectWallet')}</button>
+        ) : (
+          <button className="btn violet big block" disabled={!faucetReady} onClick={claimFaucet}>
+            {faucetReady ? t('futuresClaim')
+              : <>⏳ {t('futuresNextClaim')} <span className="num" dir="ltr">{countdown(faucetWait)}</span></>}
+          </button>
+        )}
+        {LIVE && address && (
+          <div style={{ marginTop: 16 }}>
+            <h3>{t('futuresWithdraw')}</h3>
+            <div className="bn-side" role="group"
+              aria-label={ar ? 'طريقة السحب' : 'Withdraw method'}>
+              <button type="button"
+                className={`bn-side-btn long${withdrawMode === 'uid' ? ' active' : ''}`}
+                aria-pressed={withdrawMode === 'uid'}
+                onClick={() => setWithdrawMode('uid')}>
+                {ar ? 'سحب عبر UID · مجاني' : 'By UID · Free'}</button>
+              <button type="button"
+                className={`bn-side-btn short${withdrawMode === 'wallet' ? ' active' : ''}`}
+                aria-pressed={withdrawMode === 'wallet'}
+                onClick={() => setWithdrawMode('wallet')}>
+                {ar ? 'سحب إلى محفظتي' : 'To my wallet'}</button>
+            </div>
+            <p className="small muted" style={{ marginTop: 8 }}>{withdrawMode === 'uid'
+              ? (ar
+                ? 'تحويل داخلي فوري داخل المنصة بدون أي رسوم منصة، يصل رصيد العقود الآجلة للمستلم مباشرة.'
+                : 'Instant internal transfer inside the platform with no platform fee; it lands in the recipient futures balance.')
+              : (ar
+                ? 'سحب fUSDT إلى محفظتك على شبكة Robinhood Chain التجريبية؛ تدفع رسوم الشبكة فقط.'
+                : 'Withdraw fUSDT to your wallet on Robinhood Chain; you pay network gas only.')}</p>
+            {withdrawMode === 'uid' && (
+              <label className="field"><span>UID</span>
+                <input className="input" dir="ltr" inputMode="numeric" maxLength={10}
+                  placeholder="1234567890" value={withdrawUid}
+                  onChange={(e) => setWithdrawUid(e.target.value.replace(/[^0-9]/g, ''))} />
+              </label>
+            )}
+            {withdrawMode === 'uid' && isNumericUid(withdrawUid) && (
+              <p className="small" style={{ overflowWrap: 'anywhere' }}>
+                {withdrawUidAddr
+                  ? <>{ar ? 'محفظة المستلم: ' : 'Recipient wallet: '}
+                    <b className="mono num" dir="ltr">{withdrawUidAddr}</b></>
+                  : (ar
+                    ? 'جارٍ البحث عن UID… إن لم يظهر فالمحفظة بلا نشاط على المنصة بعد.'
+                    : 'Looking up UID… if it does not resolve, that wallet has no platform activity yet.')}
+              </p>
+            )}
+            <label className="field"><span>{t('futuresWithdraw')} (USDT)</span>
+              <span className="row">
+                <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
+                  value={withdrawInput} onChange={(e) => setWithdrawInput(e.target.value)} />
+                <button type="button" className="btn sm"
+                  onClick={() => setWithdrawInput(String(Math.floor(balance * 100) / 100))}>
+                  {t('max')}</button>
+              </span></label>
+            <div className="kv"><span className="k">{ar ? 'المتاح' : 'Available'}</span>
+              <span className="v num">{fmtUsdt(balance)}</span></div>
+            <div className="kv"><span className="k">{ar ? 'الرسوم' : 'Fee'}</span>
+              <span className="v">{withdrawMode === 'uid'
+                ? (ar ? 'مجاني' : 'Free')
+                : (ar ? 'رسوم شبكة Robinhood Chain' : 'Robinhood Chain network gas')}</span></div>
+            <button type="button" className="btn primary big block"
+              disabled={!(Number(withdrawInput) > 0)
+                || (withdrawMode === 'uid' && !withdrawUidAddr)}
+              onClick={withdraw}>
+              {withdrawMode === 'uid'
+                ? (ar ? 'سحب عبر UID مجانًا' : 'Withdraw by UID — free')
+                : t('futuresWithdraw')}</button>
+          </div>
+        )}
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h3>{t('futuresVolumePoints')}</h3>
+        <p className="small muted">{LIVE ? t('futuresVolumeNote') : t('futuresVolumeLocalNote')}</p>
+        <Progress pct={address ? volProgress.pct : 0} />
+        <p className="small" style={{ marginTop: 8 }}>
+          {t('futuresVolumeToNext')}:{' '}
+          <b className="num">{address
+            ? `${fmtNum(volProgress.intoThresholdUsdt, 0)} / ${fmtNum(FUTURES_VOLUME_POINTS_THRESHOLD_USDT, 0)} USDT`
+            : '—'}</b>
+          {address && <> · {t('futuresVolumeRemaining')}:{' '}
+            <b className="num">{fmtNum(volProgress.remainingUsdt, 0)} USDT</b></>}
+        </p>
+        <div className="grid cols-2" style={{ marginTop: 8 }}>
+          <div className="kv"><span className="k">{t('futuresCumulativeVolume')}</span>
+            <span className="v num">{address ? fmtUsdt(volProgress.cumulativeVolumeUsdt) : '—'}</span></div>
+          <div className="kv"><span className="k">{t('futuresVolumePointsEarned')}</span>
+            <span className="v num">{address
+              ? `+${fmtNum(volProgress.volumePoints, 0)} ${t('points')}` : '—'}</span></div>
         </div>
+        {LIVE && <p className="xs muted" style={{ marginTop: 8 }}>
+          {t('futuresVolumeLocalNote')} (+{FUTURES_VOLUME_POINTS_PER_THRESHOLD} / {fmtNum(FUTURES_VOLUME_POINTS_THRESHOLD_USDT, 0)} USDT)</p>}
       </div>
-
-      <div className="card" style={{ marginTop: 16 }}>
-        <h2>{t('positionsTitle')}</h2>
-        {LIVE
-          ? (!address || livePositions.length === 0
-            ? <Empty text={t('futuresNoPositions')} />
-            : livePositions.map((pos) => (
-              <OnchainPositionRow key={pos.id.toString()} pos={pos}
-                mark={prices[pos.symbol] ?? pos.entryPrice}
-                onClose={(kind) => liveClose(pos, kind)} />
-            )))
-          : (!address || state.positions.length === 0
-          ? <Empty text={t('futuresNoPositions')} />
-          : state.positions.map((pos) => (
-            <PositionRow key={pos.id} pos={pos} mark={prices[pos.symbol] ?? pos.entryPrice}
-              onClose={(f) => closePos(pos, f)}
-              onUpdate={(next) => persist({
-                ...stateRef.current,
-                positions: stateRef.current.positions.map((p) => (p.id === pos.id ? next : p)),
-              })}
-              onAddMargin={(amount) => {
-                const cur = stateRef.current;
-                if (amount <= 0 || amount > cur.balance) {
-                  toast(t('futuresInsufficient'), 'err'); return;
-                }
-                persist({
-                  ...cur, balance: cur.balance - amount,
-                  positions: cur.positions.map((p) => (p.id === pos.id
-                    ? { ...p, margin: p.margin + amount } : p)),
-                });
-                toast(t('success'), 'ok');
-              }} />
-          )))}
-      </div>
-
       {!LIVE && address && state.history.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
           <h2>{t('futuresHistory')}</h2>

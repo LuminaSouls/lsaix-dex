@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { OWNER_ADDRESS, type TokenSymbol } from '../config';
+import { OWNER_ADDRESS, TRADING_CHAIN_ID, type TokenSymbol } from '../config';
 import { useApp } from '../state/AppContext';
 import { DemoBadge, Empty, PriceChart, Stat, TestnetBadge, TokenIcon, TokenPicker, useBalance } from '../components/ui';
 import { demoQuote, demoSwap, demoValueTusdc, soulPriceTusdc } from '../lib/demo';
@@ -98,7 +98,7 @@ export function HomePage() {
         <div className="card glow">
           <div className="row between"><h3 style={{ margin: 0 }}>{t('priceChart')}</h3><DemoBadge /></div>
           {deployed ? <Empty text={t('empty')} /> : <PriceChart data={demo.priceHistory} height={220} />}
-          <p className="small muted">1 SOUL = <span className="num">1 Sepolia ETH = {fmtNum(price, 0)} tUSDC</span> · {t('demoDataNote')}</p>
+          <p className="small muted">1 SOUL = <span className="num">1 ETH = {fmtNum(price, 0)} tUSDC</span> · {t('demoDataNote')}</p>
         </div>
         <TrendingPools />
       </div>
@@ -190,7 +190,7 @@ export function TradePage() {
   const hardMax = deployed ? chainHardMax : 0n;
   const tooLargeForLiquidity = hardMax > 0n && amountIn > hardMax;
   const highImpact = priceImpact > 5;
-  const wrongChain = !!address && chainId !== null && chainId !== 11155111;
+  const wrongChain = !!address && chainId !== null && chainId !== TRADING_CHAIN_ID;
 
   const doSwap = async (): Promise<string | void> => {
     if (amountIn <= 0n || !amountOut) return;
@@ -229,7 +229,7 @@ export function TradePage() {
         ...(recommendedMax > 0n ? [[t('recommendedMax'), `${fmtRaw(recommendedMax, from, 6)} ${from}`] as [string, string]] : []),
       ],
       platformFeeSoul: `${(feeBps / 100).toFixed(2)}% · ${fmtRaw(feeSoul, 'SOUL', 6)} SOUL`,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
       total: `${fmtRaw(amountIn, from, 6)} ${from}${from !== 'SOUL' && to !== 'SOUL' ? ` + ${fmtRaw(feeSoul, 'SOUL', 6)} SOUL` : ''}`,
       action: doSwap,
     });
@@ -249,7 +249,7 @@ export function TradePage() {
       {wrongChain && (
         <div className="notice danger">
           {t('wrongNetwork')}{' '}
-          <button className="btn sm" onClick={() => void switchChain()}>{t('switchSepolia')}</button>
+          <button className="btn sm" onClick={() => void switchChain()}>{t('switchNetwork')}</button>
         </div>
       )}
       <div className="trade-layout">

@@ -1,9 +1,10 @@
 /** On-chain paths (used only when VITE_* contract addresses are configured).
  *  Reads via viem public client; writes via the local wallet after
- *  requireTradingWallet() asserts Sepolia (mainnet hard-locked). */
+ *  requireTradingWallet() asserts Robinhood Chain (mainnet hard-locked). */
 import { keccak256, toBytes, type Address, type Hash } from 'viem';
 import { ACTIVE_FAUCET, CONTRACTS, DEPLOYMENT_BLOCK, OWNER_ADDRESS, POOL_PAIRS, ZERO, faucetIsV2, tokenByAddress, tokenBySymbol, type TokenSymbol } from '../config';
 import { referralReason, referrerFromCode, resolveShortReferralCode, type ReferralRecord } from './referral';
+import { addressFromUid, isNumericUid } from './uid';
 import {
   erc20Abi, factoryAbi, pairAbi, routerAbi, faucetAbi, faucetV2Abi, pointsAbi,
   stakingAbi, checkinAbi, tokenFactoryAbi, launchpadAbi,
@@ -254,7 +255,7 @@ export const readPresale = (id: bigint) =>
   read<readonly unknown[]>(CONTRACTS.launchpad, launchpadAbi as never, 'getPresale', [id]);
 export const readCreationFee = () => read<bigint>(CONTRACTS.tokenFactory, tokenFactoryAbi as never, 'creationFee');
 
-/* ---------------- Writes (all Sepolia-locked via requireTradingWallet) ---------------- */
+/* ---------------- Writes (all Robinhood Chain-locked via requireTradingWallet) ---------------- */
 export async function approveToken(sym: TokenSymbol, spender: Address, amount: bigint): Promise<Hash> {
   return write(addrOf(sym), erc20Abi as never, 'approve', [spender, amount]);
 }
@@ -368,7 +369,7 @@ export async function refillFaucetOnchain(items: { token: Address; amount: bigin
   if (!last) throw new Error('INVALID_AMOUNT');
   return last;
 }
-/** Plain wallet send (Wallet page): native Sepolia ETH via sendTransaction,
+/** Plain wallet send (Wallet page): native ETH via sendTransaction,
  *  ERC-20 via transfer. Like write(), never pass `account` as an address
  *  string — the wallet client already carries the local account, so viem
  *  signs locally (eth_sendRawTransaction) instead of asking the public RPC
@@ -426,7 +427,7 @@ export const refundPresaleOnchain = (id: number) =>
 export const finalizePresaleOnchain = (id: number) =>
   write(CONTRACTS.launchpad, launchpadAbi as never, 'finalize', [BigInt(id)]);
 
-/* ---------------- Moderation + حساب الاحتجاز (Sepolia-locked writes) ---------------- */
+/* ---------------- Moderation + حساب الاحتجاز (Robinhood Chain-locked writes) ---------------- */
 export type ModRecord = DemoModRecord;
 export type EscrowCase = Omit<DemoEscrowCase, 'soul' | 'eth'> & { soul: bigint; eth: bigint };
 export async function readModRecord(user: Address): Promise<ModRecord | null> {
@@ -585,6 +586,33 @@ export async function readReferralRegistry(): Promise<string[]> {
       out.add(`0x${(l.topics[1] ?? '').slice(-40)}`.toLowerCase());
   }
   return [...out];
+}
+/** Candidate platform addresses for numeric-UID resolution: every
+ *  SOUL / fUSDT transfer participant + points holders. */
+export async function readUidCandidates(): Promise<string[]> {
+  const topic = keccak256(toBytes('Transfer(address,address,uint256)'));
+  const tokens = [CONTRACTS.soul, CONTRACTS.fusdt].filter((a) => a !== ZERO);
+  const out = new Set<string>();
+  const batches = await Promise.all(tokens.map((a) =>
+    logsChunked(a, topic).catch(() => [] as RawLog[])));
+  for (const logs of batches) for (const l of logs) {
+    for (const t of [l.topics[1], l.topics[2]]) {
+      const a = `0x${(t ?? '').slice(-40)}`.toLowerCase();
+      if (/^0x[0-9a-f]{40}$/.test(a) && a !== ZERO) out.add(a);
+    }
+  }
+  if (CONTRACTS.points !== ZERO) {
+    const holders = await read<readonly string[]>(CONTRACTS.points, pointsAbi as never, 'pointsHolders').catch(() => [] as readonly string[]);
+    for (const a of holders) out.add(a.toLowerCase());
+  }
+  return [...out];
+}
+/** Resolve a small numeric UID (or legacy long UID) to its wallet. */
+export async function resolveUidOnchain(uid: string): Promise<string | null> {
+  const direct = addressFromUid(uid);
+  if (direct) return direct;
+  if (!isNumericUid(uid)) return null;
+  return addressFromUid(uid, await readUidCandidates().catch(() => [] as string[]));
 }
 export const registerReferralCodeOnchain = (): Promise<Hash> =>
   write(CONTRACTS.soul, erc20Abi as never, 'transfer', [CONTRACTS.points, 0n]);
