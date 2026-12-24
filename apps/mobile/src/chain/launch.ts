@@ -22,6 +22,20 @@ const write = (account: LocalAccount, address: Address, abi: unknown, functionNa
 };
 const need = (a: Address, name: string) => { if (a === ZERO) throw new Error(`${name}_NOT_DEPLOYED`); };
 
+/** Presale creation parameters (mirrors the Launchpad contract). */
+export interface PresaleParams {
+  symbol: string; tokensPerEth: bigint; listingTokensPerEth: bigint; softCap: bigint; hardCap: bigint;
+  minContribution: bigint; maxContribution: bigint; startTime: number; endTime: number;
+  liquidityBps: number; lockDays: number;
+}
+/** Tokens the creator must supply: sale allocation + listing liquidity. */
+export function presaleTokensRequired(hardCap: bigint, tokensPerEth: bigint, listingTokensPerEth: bigint, liquidityBps: number): bigint {
+  const sale = hardCap * tokensPerEth / 10n ** 18n;
+  const liqEth = hardCap * BigInt(liquidityBps) / 10000n;
+  const liq = liqEth * listingTokensPerEth / 10n ** 18n;
+  return sale + liq;
+}
+
 export interface TokenMeta { name?: string; symbol?: string; logoUrl?: string; description?: string; }
 export const buildMetadataURI = (meta: TokenMeta): string =>
   `data:application/json;base64,${btoa(unescape(encodeURIComponent(JSON.stringify(meta))))}`;

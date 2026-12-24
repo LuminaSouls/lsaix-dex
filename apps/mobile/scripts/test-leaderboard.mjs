@@ -39,7 +39,13 @@ assert.equal(L.isEligible({ address: '0xa', points: 500, checkIns: 5, escrowUnre
 console.log('eligibility OK (>=100 pts, >=1 check-in, banned/escrow excluded)');
 
 // Ranking + pool below top 500
-const entries = L.demoLeaderboard(null, 0, 0);
+// Synthetic ranked list (test fixture only): 850 holders, decaying points.
+const entries = Array.from({ length: 850 }, (_, i) => ({
+  address: `0x${(i + 1).toString(16).padStart(40, '0')}`,
+  points: Math.max(0, Math.round(20000 * Math.exp(-i / 230))),
+  checkIns: Math.max(0, Math.round(30 * Math.exp(-i / 300))),
+  banned: i === 17, escrowUnresolved: i === 42,
+}));
 const ranked = L.rankEntries(entries);
 assert.equal(ranked.length, 850);
 assert.equal(ranked[0].tier, 'OG');
@@ -47,7 +53,7 @@ assert.equal(ranked[499].tier, 'FCFS');
 assert.equal(ranked[500].tier, null);
 const pool = L.eligibleBelowTop500(ranked, cfg);
 assert.ok(pool.every((e) => e.points >= 100 && e.checkIns >= 1 && !e.banned));
-console.log(`ranking OK (620 demo entries, random pool = ${pool.length})`);
+console.log(`ranking OK (850 fixture entries, random pool = ${pool.length})`);
 
 // Draw determinism + commitment
 const seed = 'test-seed-2026';

@@ -8,7 +8,6 @@ import { escrowAbi } from '../abi';
 import { publicClient, walletClient } from './client';
 import { getLogsChunked, topicOf } from './rewards';
 import { sanitizeText } from '../utils/security';
-import type { EscrowStatus } from './demo';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const EA = escrowAbi as any;
@@ -23,6 +22,7 @@ const write = (account: LocalAccount, functionName: string, args: unknown[] = []
 };
 const need = () => { if (CONTRACTS.escrow === ZERO) throw new Error('ESCROW_NOT_DEPLOYED'); };
 
+export type EscrowStatus = 0 | 1 | 2 | 3 | 4; // seized/appeal/returned/rejected/released
 export interface EscrowCase {
   id: number; user: Address; reason: string; createdAt: number;
   points: number; soul: bigint; eth: bigint; status: EscrowStatus;

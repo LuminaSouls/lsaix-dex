@@ -11,16 +11,22 @@ import { CONTRACTS, ZERO } from '../config/contracts';
 import { badgesAbi } from '../abi';
 import { publicClient, walletClient } from './client';
 import { safeHttpsUrl, sanitizeText } from '../utils/security';
-import type { BadgeParams, DemoBadge } from './demo';
-
-export type { BadgeParams };
+/** Badge definition parameters (mirrors LuminaBadges; conditionType:
+ *  0 PointsReached, 1 StreakDays, 2 TradeVolume, 3 StakeAmount,
+ *  4 PresaleParticipation, 5 LeaderboardRank, 6 ManualWhitelist,
+ *  7 FirstCheckIn; claimStart/claimEnd unix seconds, 0 = open). */
+export interface BadgeParams {
+  name: string; description: string; imageURI: string; conditionType: number;
+  threshold: bigint; claimPriceWei: bigint; maxSupply: bigint;
+  claimStart: bigint; claimEnd: bigint; active: boolean;
+}
+export const FIRST_DAY_BADGE_IMAGE = 'https://dex.luminasouls.xyz/badge-images/first-day.webp';
 export interface BadgeView {
   id: number; name: string; description: string; imageURI: string;
   conditionType: number; threshold: bigint; claimPriceWei: bigint;
   maxSupply: bigint; minted: bigint; claimStart: bigint; claimEnd: bigint;
   active: boolean; owned: boolean;
   eligible: boolean | null; canClaim: boolean | null; whitelisted: boolean | null;
-  demo: boolean;
 }
 
 /** Strictly validated small raster data URI (admin may store one on-chain
@@ -46,16 +52,6 @@ export function badgeMetadataHash(p: BadgeParams): Hex {
 /** Threshold input decimals by condition type (human -> raw conversion). */
 export const thresholdDecimals = (conditionType: number): number =>
   conditionType === 2 ? 6 : conditionType === 3 ? 18 : 0;
-
-export const demoBadgeView = (b: DemoBadge, owned: boolean, eligible: boolean): BadgeView => ({
-  id: b.id, name: sanitizeText(b.name, 120), description: sanitizeText(b.description, 400),
-  imageURI: safeBadgeImageUri(b.imageURI), conditionType: b.conditionType,
-  threshold: BigInt(b.threshold || '0'), claimPriceWei: BigInt(b.claimPriceWei || '0'),
-  maxSupply: BigInt(b.maxSupply || '0'), minted: BigInt(b.minted),
-  claimStart: BigInt(b.claimStart), claimEnd: BigInt(b.claimEnd),
-  active: b.active, owned, eligible, canClaim: null,
-  whitelisted: null, demo: true,
-});
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const BA = badgesAbi as any;
@@ -118,7 +114,6 @@ export async function fetchBadges(user: Address | null): Promise<BadgeView[]> {
         eligible: typeof eligible === 'boolean' ? eligible : null,
         canClaim: typeof canClaim === 'boolean' ? canClaim : null,
         whitelisted: typeof whitelisted === 'boolean' ? whitelisted : null,
-        demo: false,
       };
     } catch { return null; }
   }));

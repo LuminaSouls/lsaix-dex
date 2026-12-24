@@ -1,28 +1,24 @@
 /**
- * End-to-end logic check (demo simulator + admin + auth helpers).
- * Run: npm run check:all   (esbuild bundle, AsyncStorage stubbed)
- * Exercises the same pure functions the app screens call: local wallet
- * create/restore (no Google sign-in), owner-only admin, demo trading,
- * and the local testnet futures simulation.
+ * End-to-end logic check (on-chain testnet app: wallet + admin + auth
+ * helpers + futures math). Run: npm run check:all (esbuild bundle,
+ * AsyncStorage stubbed). Exercises the same pure functions the app
+ * screens call: local wallet create/restore (no Google sign-in),
+ * owner-only admin, referral codes, leaderboard draw, and the
+ * LuminaFutures contract math mirrored in src/futures/math.ts.
+ * There is no simulation/demo mode anymore; a static guard below
+ * asserts it stays gone.
  */
 import { legacyReferralCodeFor, normalizeShortReferralCode, referralCodeFor, referrerFromCode, resolveShortReferralCode, shortReferralCodeMatches, CHECKIN_BADGE_TIERS, REFERRAL_BADGE_TIERS, findCheckinBadge, findReferralBadge, dedupeBadges, hasOwnBadgeSection } from '../src/chain/referral';
 import {
-  seedDemo, demoQuote, demoSwap, demoAddLiquidity, demoRemoveLiquidity,
-  demoFaucet, demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints,
-  demoCheckIn, demoSubmitSocial, demoReviewSocial, demoCreateCode,
-  demoDeactivateCode, demoRedeemCode, demoAwardManual, codeHashOf,
-  demoCreateToken, demoCreatePresale, demoContribute, demoFinalize,
-  demoClaimPresale, demoCancelPresale, demoModAction, demoConfiscate,
-  demoSubmitAppeal, demoEscrowAdmin, demoCaseOf, demoModRecordOf,
-  demoCreateBadge, demoClaimBadge, demoSetBadgeActive, demoClaimReferral, type DemoState,
-} from '../src/chain/demo';
-import {
-  demoLeaderboard, rankEntries, tierForRank, drawRandomWinners,
+  rankEntries, tierForRank, drawRandomWinners,
   eligibleBelowTop500, listHashOf, seedCommitmentOf, toCsv, DEFAULT_ELIGIBILITY,
 } from '../src/chain/leaderboard';
 import { isAdminWallet, isOwnerAddress, OWNER_ADDRESS } from '../src/config/contracts';
-declare const require: (id: string) => { readFileSync: (path: string, enc: string) => string };
-const { readFileSync } = require('fs');
+declare const require: (id: string) => {
+  readFileSync: (path: string, enc: string) => string;
+  existsSync: (path: string) => boolean;
+};
+const { readFileSync, existsSync } = require('fs');
 import { mnemonicToAccount } from 'viem/accounts';
 import { dict, LANGS } from '../src/i18n';
 import {
@@ -32,19 +28,15 @@ import {
 } from '../src/wallet/storage';
 import { isChallengeCorrect, makePhraseChallenge } from '../src/wallet/challenge';
 import {
-  FUTURES_COINS, FUTURES_POINTS_PER_THRESHOLD, FUTURES_VOLUME_PER_POINTS,
-  applyTriggers, claimFuturesFaucet, closePosition,
-  emptyFuturesState, faucetWaitMs, futuresVolumeProgress, liquidationPrice,
-  markPrice, openPosition, pnlAt,
-} from '../src/futures/engine';
-import { loadFuturesState, saveFuturesState } from '../src/futures/store';
-import { demoKeyFor, loadDemo, saveDemo } from '../src/chain/demo';
+  FUTURES_COINS, FUTURES_MAX_LEVERAGE, FUTURES_POINTS_PER_THRESHOLD,
+  FUTURES_VOLUME_PER_POINTS, futuresFaucetWaitMs, futuresVolumeProgress,
+  liquidationPrice, slTpError,
+} from '../src/futures/math';
 import { addressFromUid, isUidLike, uidForAddress } from '../src/wallet/uid';
 import {
   hasWalletPassword, setWalletPassword, verifyWalletPassword, walletPasswordError,
 } from '../src/wallet/password';
 import { fetchMarketSnapshot } from '../src/futures/marketData';
-import { MAX_LEVERAGE } from '../src/futures/engine';
 
 let pass = 0; let fail = 0;
 const results: string[] = [];
@@ -53,8 +45,6 @@ function check(name: string, fn: () => void) {
   catch (e) { fail++; results.push(`FAIL ${name}: ${e instanceof Error ? e.message : String(e)}`); }
 }
 const assert = (c: boolean, m = 'assertion') => { if (!c) throw new Error(m); };
-const E18 = 10n ** 18n;
-const bal = (s: DemoState, sym: string) => BigInt(s.balances[sym] ?? '0');
 
 /* ---- Wallet: local create/restore, no Google sign-in, owner-only admin ---- */
 check('admin is owner wallet only (no email/Google admin path)', () => {
@@ -160,222 +150,6 @@ check('UID: small numeric UID per wallet, resolves vs platform candidates, typo 
   assert(webUid === mobileUid, 'web/mobile UID codec must be identical');
 });
 
-/* ---- Trading (demo) ---- */
-let s = seedDemo();
-check('quote SOUL->tUSDC: 2.5% fee in SOUL, price ~3000 tUSDC (1:1 ETH)', () => {
-  const q = demoQuote(s, 'SOUL', 'tUSDC', 10n * E18);
-  assert(!!q && q.amountOut > 0n);
-  assert(q!.feeAmount === (10n * E18 * 250n) / 10000n, `fee ${q!.feeAmount}`);
-  const perSoul = Number(q!.amountOut) / 1e6 / 10;
-  assert(perSoul > 2500 && perSoul < 3200, `price ${perSoul}`); // 1 SOUL = 1 ETH = ~3000 tUSDC
-});
-
-check('platform fee in SOUL: buy from output, other pair on top, no SOUL = blocked', () => {
-  const s0 = seedDemo();
-  // Buying SOUL: fee taken from output, project ledger credited in SOUL.
-  const qb = demoQuote(s0, 'tUSDC', 'SOUL', 3000n * 10n ** 6n)!;
-  assert(qb.feeSoul > 0n && qb.amountOut === qb.grossOut - qb.feeSoul, 'buy fee from output');
-  const rb = demoSwap(s0, 'tUSDC', 'SOUL', 3000n * 10n ** 6n, 0n);
-  assert(BigInt(rb.state.rewards.feesCollected.SOUL ?? '0') === qb.feeSoul, 'fee ledger SOUL');
-  // Non-SOUL pair: fee on top from SOUL balance.
-  const soulBefore = bal(s0, 'SOUL');
-  const qo = demoQuote(s0, 'tUSDC', 'WETH', 3000n * 10n ** 6n)!;
-  assert(qo.feeSoul > 0n, 'other-pair fee priced in SOUL');
-  const ro = demoSwap(s0, 'tUSDC', 'WETH', 3000n * 10n ** 6n, 0n);
-  assert(bal(ro.state, 'SOUL') === soulBefore - qo.feeSoul, 'fee debited from SOUL balance');
-  // No SOUL balance: trade blocked with NEED_SOUL_FEE.
-  const broke = JSON.parse(JSON.stringify(s0)) as typeof s0;
-  broke.balances.SOUL = '0';
-  let blocked = false;
-  try { demoSwap(broke, 'tUSDC', 'WETH', 3000n * 10n ** 6n, 0n); }
-  catch (e) { blocked = e instanceof Error && e.message === 'NEED_SOUL_FEE'; }
-  assert(blocked, 'NEED_SOUL_FEE when SOUL balance too low');
-  // But buying SOUL still works with zero SOUL (fee from output).
-  const rBuy = demoSwap(broke, 'tUSDC', 'SOUL', 3000n * 10n ** 6n, 0n);
-  assert(rBuy.amountOut > 0n, 'first SOUL buy not locked out');
-});
-check('swap buy: tUSDC -> SOUL updates balances immediately', () => {
-  const before = bal(s, 'SOUL');
-  const r = demoSwap(s, 'tUSDC', 'SOUL', 1500n * 10n ** 6n, 0n);
-  s = r.state;
-  assert(r.amountOut > 0n && bal(s, 'SOUL') === before + r.amountOut);
-});
-check('swap sell: SOUL -> tUSDC updates balances + fees collected', () => {
-  const feesBefore = BigInt(s.rewards.feesCollected.SOUL ?? '0');
-  const r = demoSwap(s, 'SOUL', 'tUSDC', 5n * E18, 0n);
-  s = r.state;
-  assert(BigInt(s.rewards.feesCollected.SOUL ?? '0') > feesBefore);
-});
-check('swap slippage guard: minOut too high rejects', () => {
-  let threw = false;
-  try { demoSwap(s, 'SOUL', 'tUSDC', 1n * E18, 10n ** 12n); } catch { threw = true; }
-  assert(threw);
-});
-check('liquidity add + remove', () => {
-  const lpBefore = s.pools.find((p) => p.a === 'SOUL' && p.b === 'tUSDC')!.lpMine;
-  s = demoAddLiquidity(s, 'SOUL', 'tUSDC', 10n * E18, 15000n * 10n ** 6n);
-  assert(BigInt(s.pools.find((p) => p.a === 'SOUL' && p.b === 'tUSDC')!.lpMine) > BigInt(lpBefore));
-  const r = demoRemoveLiquidity(s, 'SOUL', 'tUSDC', 50);
-  s = r.state; assert(r.outA > 0n && r.outB > 0n);
-});
-check('faucet claims exactly 0.01 SOUL and needs ETH for gas', () => {
-  const before = bal(s, 'SOUL');
-  s = demoFaucet(s);
-  assert(bal(s, 'SOUL') === before + E18 / 100n, 'faucet must give exactly 0.01 SOUL');
-  const broke = JSON.parse(JSON.stringify(s)) as typeof s;
-  broke.balances.ETH = '0'; broke.lastFaucetAt = 0;
-  let threw = false;
-  try { demoFaucet(broke); } catch (e) { threw = e instanceof Error && e.message === 'NO_GAS_ETH'; }
-  assert(threw, 'faucet without ETH must be rejected');
-});
-check('faucet cooldown is exactly 24h per wallet', () => {
-  let threw = false;
-  try { demoFaucet(s, s.lastFaucetAt + 23 * 3600_000); } catch { threw = true; }
-  assert(threw, 'second claim before 24h must be rejected');
-  const before = bal(s, 'SOUL');
-  s = demoFaucet(s, s.lastFaucetAt + 24 * 3600_000);
-  assert(bal(s, 'SOUL') > before, 'claim at 24h must be accepted');
-});
-
-/* ---- Staking / points / check-in ---- */
-check('stake flexible + claim rewards + claim points + unstake', () => {
-  const before = bal(s, 'SOUL');
-  s = demoStake(s, 50n * E18, 0);
-  assert(bal(s, 'SOUL') === before - 50n * E18);
-  const pos = s.rewards.positions[s.rewards.positions.length - 1]!;
-  pos.startTime -= 30 * 86400_000; pos.lastClaimTime -= 30 * 86400_000;
-  pos.lastPointsClaimTime -= 30 * 86400_000;
-  const ptsBefore = s.rewards.points;
-  s = demoClaimStakingPoints(s, pos.id);
-  assert(s.rewards.points > ptsBefore, 'staking points');
-  const balBeforeClaim = bal(s, 'SOUL');
-  s = demoClaimRewards(s, pos.id);
-  assert(bal(s, 'SOUL') > balBeforeClaim, 'rewards paid');
-  const r = demoUnstake(s, pos.id);
-  s = r.state;
-  assert(r.received >= 50n * E18, `unstake received ${r.received}`);
-});
-check('stake locked tier 30d: early unstake penalized/flagged', () => {
-  s = demoStake(s, 10n * E18, 1);
-  const pos = s.rewards.positions[s.rewards.positions.length - 1]!;
-  const r = demoUnstake(s, pos.id);
-  s = r.state;
-  assert(r.early === true);
-});
-check('daily check-in grants points, second same-day rejected', () => {
-  const before = s.rewards.points;
-  const r = demoCheckIn(s); s = r.state;
-  assert(r.points >= 10 && s.rewards.points === before + r.points);
-  let threw = false;
-  try { demoCheckIn(s); } catch { threw = true; }
-  assert(threw, 'double check-in must reject');
-});
-check('social follow: submit -> admin approve -> +50 points', () => {
-  s = demoSubmitSocial(s, '@tester');
-  const before = s.rewards.points;
-  s = demoReviewSocial(s, true);
-  assert(s.rewards.points === before + 50);
-});
-
-/* ---- Admin: codes, fee, faucet pause, award, schedule/tiers ---- */
-check('admin: create points code, user redeems, reuse rejected, deactivate', () => {
-  s = demoCreateCode(s, 'LS-TEST-CODE-1', 200, 50, 7);
-  const before = s.rewards.points;
-  const r = demoRedeemCode(s, 'LS-TEST-CODE-1'); s = r.state;
-  assert(r.points === 200 && s.rewards.points === before + 200);
-  let threw = false;
-  try { demoRedeemCode(s, 'LS-TEST-CODE-1'); } catch { threw = true; }
-  assert(threw, 'code reuse by same wallet must reject');
-  s = demoCreateCode(s, 'LS-TEST-CODE-2', 10, 5, 7);
-  s = demoDeactivateCode(s, codeHashOf('LS-TEST-CODE-2'));
-  threw = false;
-  try { demoRedeemCode(s, 'LS-TEST-CODE-2'); } catch { threw = true; }
-  assert(threw, 'deactivated code must reject');
-});
-check('admin: manual points award', () => {
-  const before = s.rewards.points;
-  s = demoAwardManual(s, 123);
-  assert(s.rewards.points === before + 123);
-});
-check('admin: fee bps + faucet pause + schedule + tier APR are state fields', () => {
-  const c = JSON.parse(JSON.stringify(s)) as DemoState;
-  c.rewards.feeBps = 300; c.rewards.faucetPaused = true;
-  c.rewards.schedule = [10, 50, 100]; c.rewards.tierAprBps[0] = 600;
-  assert(c.rewards.feeBps === 300 && c.rewards.faucetPaused);
-  const q = demoQuote(c, 'SOUL', 'tUSDC', 10n * E18);
-  assert(q!.feeAmount === (10n * E18 * 300n) / 10000n, 'fee change applies to quotes');
-});
-
-/* ---- Launchpad / presale ---- */
-check('launchpad: create token + presale + contribute + finalize + claim', () => {
-  s = demoCreateToken(s, 'Check Token', 'CHKT', 1_000_000n * E18, '', 'e2e check');
-  const now = Date.now();
-  s = demoCreatePresale(s, {
-    symbol: 'CHKT', tokensPerEth: 1000n * E18, listingTokensPerEth: 800n * E18,
-    softCap: E18 / 10n, hardCap: 2n * E18, minContribution: E18 / 100n,
-    maxContribution: E18, startTime: now - 60_000, endTime: now + 3600_000,
-    liquidityBps: 7000, lockDays: 30,
-  } as never);
-  const id = s.launch.presales.length - 1;
-  s = demoContribute(s, id, E18 / 2n);
-  // Fast-forward past end by editing the demo clock fields.
-  s.launch.presales[id]!.endTime = Date.now() - 1000;
-  s = demoFinalize(s, id);
-  assert(s.launch.presales[id]!.finalized);
-  assert(s.pools.some((p) => p.a === 'CHKT' || p.b === 'CHKT'), 'listed pool created');
-  const before = bal(s, 'CHKT');
-  s = demoClaimPresale(s, id);
-  assert(bal(s, 'CHKT') > before, 'presale tokens claimed');
-});
-check('admin: launchpad pause blocks create; cancel presale refunds path', () => {
-  const c = JSON.parse(JSON.stringify(s)) as DemoState;
-  c.launch.paused = true;
-  let threw = false;
-  const now = Date.now();
-  try {
-    demoCreatePresale(c, {
-      symbol: 'CHKT', tokensPerEth: 1000n * E18, listingTokensPerEth: 800n * E18,
-      softCap: 0n, hardCap: E18, minContribution: 0n, maxContribution: E18,
-      startTime: now, endTime: now + 3600_000, liquidityBps: 7000, lockDays: 30,
-    } as never);
-  } catch { threw = true; }
-  assert(threw, 'paused launchpad must block presale creation');
-});
-
-/* ---- Badges ---- */
-check('admin: create badge; eligible user claims; double claim rejected', () => {
-  const before = s.badges.list.length;
-  s = demoCreateBadge(s, {
-    name: 'Check Badge', description: 'e2e', imageURI: '', conditionType: 0,
-    threshold: 1n, claimPriceWei: 0n, maxSupply: 100n, claimStart: 0n, claimEnd: 0n, active: true,
-  } as never);
-  assert(s.badges.list.length === before + 1);
-  const id = s.badges.list[s.badges.list.length - 1]!.id;
-  s = demoClaimBadge(s, id, '0x00000000000000000000000000000000000000aa');
-  let threw = false;
-  try { demoClaimBadge(s, id, '0x00000000000000000000000000000000000000aa'); } catch { threw = true; }
-  assert(threw, 'double badge claim must reject');
-  s = demoSetBadgeActive(s, id, false);
-});
-
-/* ---- Moderation / escrow / appeal (admin) ---- */
-check('admin: warn -> ban -> confiscate points -> appeal -> approve returns', () => {
-  const user = '0x3333333333333333333333333333333333333333';
-  s = demoModAction(s, 'warn', user, 'check warn');
-  assert(demoModRecordOf(s, user)?.status === 1);
-  s = demoModAction(s, 'ban', user, 'check ban');
-  assert(demoModRecordOf(s, user)?.status === 2);
-  const ptsBefore = s.rewards.points;
-  s = demoConfiscate(s, 'points', user, 'check confiscate');
-  const kase = demoCaseOf(s, user) ?? s.moderation.cases[s.moderation.cases.length - 1];
-  assert(!!kase, 'escrow case created');
-  s = demoSubmitAppeal(s, kase!.id, 'I did not cheat, here is proof', '', 'me@example.com');
-  s = demoEscrowAdmin(s, 'approve', kase!.id, '', true);
-  assert(demoModRecordOf(s, user)?.status !== 2, 'unbanned after approved appeal');
-  void ptsBefore;
-  s = demoModAction(s, 'unban', user, '');
-});
-
 /* ---- Leaderboard / snapshot / draw / export ---- */
 check('leaderboard tiers OG/WL/FCFS boundaries', () => {
   assert(tierForRank(1) === 'OG' && tierForRank(100) === 'OG');
@@ -384,7 +158,13 @@ check('leaderboard tiers OG/WL/FCFS boundaries', () => {
   assert(tierForRank(501) === null);
 });
 check('leaderboard rank + deterministic random draw + CSV export', () => {
-  const entries = demoLeaderboard('0x00000000000000000000000000000000000000aa', 5000, 5);
+  // Synthetic ranked list (test fixture only): 850 holders, decaying points.
+  const entries = Array.from({ length: 850 }, (_, i) => ({
+    address: `0x${(i + 1).toString(16).padStart(40, '0')}`,
+    points: Math.max(0, Math.round(20000 * Math.exp(-i / 230))),
+    checkIns: Math.max(0, Math.round(30 * Math.exp(-i / 300))),
+    banned: i === 17, escrowUnresolved: i === 42,
+  }));
   const ranked = rankEntries(entries);
   assert(ranked.length > 0 && ranked[0]!.rank === 1);
   const pool = eligibleBelowTop500(ranked, DEFAULT_ELIGIBILITY);
@@ -443,14 +223,6 @@ check('short referral code LS-XXXXXX + legacy decode + registry resolve + self/d
     'non-referral manual badge stays in Achievement');
   assert(!hasOwnBadgeSection({ name: 'Streak 30', description: 'x', conditionType: 1, threshold: 30n }),
     'non-week streak badge stays in Achievement');
-  let selfThrew = false;
-  try { demoClaimReferral(s, referrer, referrer); } catch { selfThrew = true; }
-  assert(selfThrew);
-  const res = demoClaimReferral(s, '0x2222222222222222222222222222222222222222', referrer);
-  assert(res.points === 50);
-  let dupThrew = false;
-  try { demoClaimReferral(res.state, '0x2222222222222222222222222222222222222222', referrer); } catch { dupThrew = true; }
-  assert(dupThrew);
 });
 
 check('wallet + futures messages present in all 12 languages, no Google login title', () => {
@@ -479,151 +251,51 @@ check('futures: exactly 20 coins incl XAU gold, BTC, ETH', () => {
   assert(syms.includes('XAU') && syms.includes('BTC') && syms.includes('ETH'));
   assert(new Set(syms).size === 20);
 });
-check('futures faucet: 1000 USDT daily with 24h countdown', () => {
+check('futures on-chain math: faucet wait, liquidation, SL/TP, volume points', () => {
   const t0 = 1_700_000_000_000;
-  let st = claimFuturesFaucet(emptyFuturesState(), t0);
-  assert(st.balance === 1000);
-  assert(faucetWaitMs(st, t0) === 24 * 3600_000);
-  assert(faucetWaitMs(st, t0 + 12 * 3600_000) === 12 * 3600_000);
-  let threw = false;
-  try { claimFuturesFaucet(st, t0 + 3600_000); } catch { threw = true; }
-  assert(threw, 'second claim before 24h must reject');
-  st = claimFuturesFaucet(st, t0 + 24 * 3600_000);
-  assert(st.balance === 2000 && faucetWaitMs(st, t0 + 24 * 3600_000) > 0);
-});
-check('futures open/close: fee, margin, leverage, PnL, liquidation price', () => {
-  const t0 = 1_700_000_000_000;
-  let st = claimFuturesFaucet(emptyFuturesState(), t0);
-  const opened = openPosition(st, {
-    symbol: 'BTC', side: 'long', margin: 100, leverage: 10,
-    stopLoss: null, takeProfit: null,
-  }, t0);
-  st = opened.state;
-  assert(Math.abs(opened.fee - 0.5) < 1e-9, `open fee 0.05% of 1000 = 0.5, got ${opened.fee}`);
-  assert(Math.abs(st.balance - 899.5) < 1e-9);
-  const p = opened.position;
-  assert(p.entryPrice === markPrice('BTC', t0));
-  const liq = liquidationPrice(p);
-  assert(liq < p.entryPrice && Math.abs(liq - p.entryPrice * (1 - 0.1 + 0.005)) < 1e-6);
-  // +10% mark on 10x long 100 margin = +100 PnL before close fee.
-  assert(Math.abs(pnlAt(p, p.entryPrice * 1.1) - 100) < 1e-6);
-  const closed = closePosition(st, p.id, { mark: p.entryPrice * 1.1 });
-  assert(Math.abs(closed.pnl - 100) < 1e-6 && Math.abs(closed.fee - 0.5) < 1e-9);
-  assert(Math.abs(closed.state.balance - (899.5 + 100 + 100 - 0.5)) < 1e-6);
-  assert(closed.state.positions.length === 0);
-  // Short PnL mirrors; insufficient balance and bad leverage reject.
-  const short = openPosition(closed.state, {
-    symbol: 'XAU', side: 'short', margin: 50, leverage: 5,
-    stopLoss: null, takeProfit: null,
-  }, t0);
-  assert(pnlAt(short.position, short.position.entryPrice * 0.9) > 0);
-  for (const bad of [
-    { symbol: 'ETH', side: 'long' as const, margin: 99999, leverage: 2, stopLoss: null, takeProfit: null },
-    { symbol: 'ETH', side: 'long' as const, margin: 10, leverage: 151, stopLoss: null, takeProfit: null },
-    { symbol: 'NOPE', side: 'long' as const, margin: 10, leverage: 2, stopLoss: null, takeProfit: null },
-  ]) {
-    let threw = false;
-    try { openPosition(short.state, bad, t0); } catch { threw = true; }
-    assert(threw);
-  }
-});
-check('futures leverage: 150x opens, cap is 150 not 50', () => {
-  assert(MAX_LEVERAGE === 150);
-  const t0 = 1_700_000_000_000;
-  const st = claimFuturesFaucet(emptyFuturesState(), t0);
-  const opened = openPosition(st, {
-    symbol: 'BTC', side: 'long', margin: 10, leverage: 150,
-    stopLoss: null, takeProfit: null,
-  }, t0);
-  assert(opened.position.leverage === 150);
-  assert(Math.abs(opened.fee - 0.75) < 1e-9, 'fee 0.05% of 1500 notional');
-});
-check('futures SL/TP validation + triggers + liquidation cap', () => {
-  const t0 = 1_700_000_000_000;
-  const entry = markPrice('ETH', t0);
-  let st = claimFuturesFaucet(emptyFuturesState(), t0);
-  // SL above entry for a long is invalid; TP below entry too.
-  for (const bad of [
-    { stopLoss: entry * 1.05, takeProfit: null },
-    { stopLoss: null, takeProfit: entry * 0.95 },
-  ]) {
-    let threw = false;
-    try {
-      openPosition(st, { symbol: 'ETH', side: 'long', margin: 10, leverage: 2, ...bad }, t0);
-    } catch { threw = true; }
-    assert(threw, 'invalid SL/TP accepted');
-  }
-  const opened = openPosition(st, {
-    symbol: 'ETH', side: 'long', margin: 100, leverage: 5,
-    stopLoss: entry * 0.98, takeProfit: entry * 1.04,
-  }, t0);
-  st = opened.state;
-  // Force a trigger by moving SL/TP around the current mark via a
-  // later timestamp is nondeterministic; instead close through the
-  // trigger path with an edited position copy in state.
-  const edited = {
-    ...st,
-    positions: st.positions.map((x) => ({ ...x, takeProfit: entry * 0.5 })),
-  };
-  const fired = applyTriggers(edited, t0);
-  assert(fired.fired.length === 1 && fired.fired[0]?.kind === 'takeProfit');
-  assert(fired.state.positions.length === 0);
-  // Liquidation: loss capped at margin (balance never negative).
-  const liqState = {
-    ...st,
-    positions: st.positions.map((x) => ({
-      ...x, stopLoss: null, takeProfit: null, entryPrice: entry * 2,
-    })),
-  };
-  const liq = applyTriggers(liqState, t0);
-  assert(liq.fired[0]?.kind === 'liquidation');
-  assert(liq.state.balance >= 0 && liq.state.balance <= st.balance + 100);
-});
-
-check('futures volume points: 50,000 cumulative = 10, once per threshold', () => {
+  assert(futuresFaucetWaitMs(0, t0) === 0, 'never claimed = claimable');
+  assert(futuresFaucetWaitMs(t0, t0) === 24 * 3600_000);
+  assert(futuresFaucetWaitMs(t0, t0 + 12 * 3600_000) === 12 * 3600_000);
+  assert(FUTURES_MAX_LEVERAGE === 150);
+  const liq = liquidationPrice({ side: 'long', entryPrice: 100, leverage: 10 });
+  assert(Math.abs(liq - 100 * (1 - 0.1 + 0.005)) < 1e-9, `liq ${liq}`);
+  assert(liquidationPrice({ side: 'short', entryPrice: 100, leverage: 10 }) > 100);
+  assert(slTpError('long', 100, 105, null) !== null, 'SL above entry invalid');
+  assert(slTpError('long', 100, 95, 110) === null);
+  assert(slTpError('short', 100, 95, null) !== null, 'SL below entry invalid for short');
   assert(FUTURES_VOLUME_PER_POINTS === 50000 && FUTURES_POINTS_PER_THRESHOLD === 10);
-  const t0 = 1_700_000_000_000;
-  // Fund well beyond one faucet claim for the volume math.
-  let st = { ...emptyFuturesState(), balance: 100000 };
-  // Open 2,500 margin x10 = 25,000 volume: no points yet, half progress.
-  const o1 = openPosition(st, {
-    symbol: 'BTC', side: 'long', margin: 2500, leverage: 10,
-    stopLoss: null, takeProfit: null,
-  }, t0);
-  st = o1.state;
-  assert(o1.pointsGranted === 0 && st.cumulativeVolume === 25000 && st.futuresPoints === 0);
-  let prog = futuresVolumeProgress(st);
-  assert(prog.intoThreshold === 25000 && prog.remaining === 25000
-    && Math.abs(prog.progress01 - 0.5) < 1e-9);
-  // Close adds another 25,000 -> crosses 50,000 -> exactly +10 once.
-  const c1 = closePosition(st, o1.position.id, { mark: o1.position.entryPrice, now: t0 });
-  st = c1.state;
-  assert(c1.pointsGranted === 10 && st.cumulativeVolume === 50000 && st.futuresPoints === 10);
-  // More small trades below the next threshold grant nothing (no dup).
-  const o2 = openPosition(st, {
-    symbol: 'ETH', side: 'long', margin: 100, leverage: 10,
-    stopLoss: null, takeProfit: null,
-  }, t0);
-  const c2 = closePosition(o2.state, o2.position.id,
-    { mark: o2.position.entryPrice, now: t0 });
-  st = c2.state;
-  assert(o2.pointsGranted === 0 && c2.pointsGranted === 0 && st.futuresPoints === 10);
-  prog = futuresVolumeProgress(st);
-  assert(prog.cumulativeVolume === 52000 && prog.intoThreshold === 2000
-    && prog.remaining === 48000);
-  // One big open crossing two thresholds at once grants 20, not more.
-  const o3 = openPosition(st, {
-    symbol: 'XAU', side: 'short', margin: 5000, leverage: 20,
-    stopLoss: null, takeProfit: null,
-  }, t0);
-  st = o3.state;
-  assert(st.cumulativeVolume === 152000 && o3.pointsGranted === 20
-    && st.futuresPoints === 30);
-  // History records open/close/points for this wallet.
-  const kinds = st.history.map((h) => h.kind);
-  assert(kinds.includes('open') && kinds.includes('close') && kinds.includes('points'));
+  const prog = futuresVolumeProgress(52000, 10);
+  assert(prog.futuresPoints === 10 && prog.intoThreshold === 2000 && prog.remaining === 48000);
+  assert(futuresVolumeProgress(152000, 0).futuresPoints === 30);
 });
-
+check('no simulation/demo mode remains in the app source', () => {
+  for (const gone of ['src/chain/demo.ts', 'src/futures/engine.ts', 'src/futures/store.ts']) {
+    assert(!existsSync(gone), `${gone} must stay deleted`);
+  }
+  for (const f of ['src/state/AppContext.tsx', 'src/screens/Futures.tsx',
+    'src/screens/Rewards.tsx', 'src/components/ui.tsx']) {
+    const src = readFileSync(f, 'utf8');
+    assert(!/demoMode|DemoBanner|FuturesSim/.test(src), `${f} still references demo mode`);
+  }
+  const ctx = readFileSync('src/state/AppContext.tsx', 'utf8');
+  assert(ctx.includes('a.owner?.toLowerCase() === account.address.toLowerCase()'),
+    'activity stays filtered by owner wallet');
+  const fut = readFileSync('src/screens/Futures.tsx', 'utf8');
+  assert(fut.includes('setAcct(null); setPositions([])'),
+    'futures screen clears previous wallet state on switch');
+  // Drawer + hamburger pinned to the Arabic layout in every language.
+  const drawer = readFileSync('src/components/Drawer.tsx', 'utf8');
+  assert(!drawer.includes('rtl ?'), 'drawer layout must not flip with language');
+  assert(drawer.includes("flexDirection: 'row-reverse'") && drawer.includes('right: 0'),
+    'drawer stays on the right with Arabic row layout');
+  // Referral code: tap copies, no copy icon, no selection/highlight,
+  // and no "short code active" text.
+  const ref = readFileSync('src/components/Referral.tsx', 'utf8');
+  assert(!ref.includes('⧉'), 'copy icon must be gone');
+  assert(ref.includes('selectable={false}'), 'referral code must not be selectable');
+  assert(!ref.includes('رمزك القصير مفعّل') && !ref.includes('short code is active'),
+    'code-active text must be gone');
+});
 async function checkAsync(name: string, fn: () => Promise<void>) {
   try { await fn(); pass++; results.push(`PASS ${name}`); }
   catch (e) { fail++; results.push(`FAIL ${name}: ${e instanceof Error ? e.message : String(e)}`); }
@@ -695,61 +367,6 @@ async function freshInstallChecks() {
     // UID of the created wallet is bound to its address and unique.
     assert(uidForAddress(addrA) !== uidForAddress(addrB));
     assert(addressFromUid(uidForAddress(addrA)!) === addrA.toLowerCase());
-  });
-  await checkAsync('wallet isolation: futures/demo/history never leak across wallets', async () => {
-    const t0 = 1_700_000_000_000;
-    const addrA = accountFromSecret('mnemonic', newMnemonic()).address;
-    const addrB = accountFromSecret('mnemonic', newMnemonic()).address;
-    assert(addrA !== addrB);
-    // Wallet A: faucet + position + volume points + history.
-    let a = claimFuturesFaucet(
-      { ...emptyFuturesState(), balance: 100000 }, t0);
-    const opened = openPosition(a, {
-      symbol: 'BTC', side: 'long', margin: 2500, leverage: 10,
-      stopLoss: null, takeProfit: null,
-    }, t0);
-    a = closePosition(opened.state, opened.position.id,
-      { mark: opened.position.entryPrice, now: t0 }).state;
-    assert(a.futuresPoints === 10 && a.history.length >= 3);
-    await saveFuturesState(addrA, a);
-    // Wallet B sees a clean slate: no balance/positions/points/faucet/history.
-    const b = await loadFuturesState(addrB);
-    assert(b.balance === 0 && b.positions.length === 0 && b.futuresPoints === 0
-      && b.cumulativeVolume === 0 && b.lastFaucetAt === 0 && b.history.length === 0,
-      'wallet B leaked wallet A futures state');
-    // B can claim its own faucet immediately (A cooldown does not block B).
-    const bClaimed = claimFuturesFaucet(b, t0);
-    assert(bClaimed.balance === 1000);
-    await saveFuturesState(addrB, bClaimed);
-    // Switching back to A: exactly A state, points not re-granted on reload.
-    const aReloaded = await loadFuturesState(addrA);
-    assert(aReloaded.futuresPoints === 10 && aReloaded.cumulativeVolume === 50000
-      && aReloaded.lastFaucetAt === t0 && aReloaded.history.length === a.history.length);
-    const aAgain = await loadFuturesState(addrA);
-    assert(aAgain.futuresPoints === 10, 'reload must not duplicate points');
-    // Case-insensitive address keying: same wallet, same state.
-    assert((await loadFuturesState(addrA.toLowerCase())).futuresPoints === 10);
-    // Demo/simulator state is per wallet too (balances/points/faucet).
-    assert(demoKeyFor(addrA) !== demoKeyFor(addrB));
-    const demoA = seedDemo();
-    demoA.rewards.points = 777; demoA.lastFaucetAt = t0;
-    await saveDemo(demoA, addrA);
-    const demoB = await loadDemo(addrB);
-    assert(demoB.rewards.points !== 777 && demoB.lastFaucetAt !== t0,
-      'wallet B leaked wallet A demo points/faucet');
-    assert((await loadDemo(addrA)).rewards.points === 777);
-    // Static guards: activity is stamped/filtered by owner wallet, the
-    // futures screen clears state on switch, demo loads per address.
-    const ctx = readFileSync('src/state/AppContext.tsx', 'utf8');
-    assert(ctx.includes('a.owner?.toLowerCase() === account.address.toLowerCase()'));
-    assert(!ctx.includes("owner: owner ?? 'demo'"), 'shared demo history owner remains');
-    assert(ctx.includes('loadDemo(address)'), 'demo must load per wallet address');
-    const fut = readFileSync('src/screens/Futures.tsx', 'utf8');
-    assert(fut.includes('setState(emptyFuturesState())'),
-      'futures screen must clear previous wallet state on switch');
-    const rewards = readFileSync('src/screens/Rewards.tsx', 'utf8');
-    assert(rewards.includes('loadFuturesState(app.address)'),
-      'points screen must load futures points for the open wallet only');
   });
 }
 

@@ -71,8 +71,11 @@ const parseReturnParams = (url: string): Record<string, string> => {
 let flight: Promise<string> | null = null;
 /** Ask Google for Drive appData access (user-initiated backup action). */
 export function ensureDriveAccess(): Promise<string> {
-  const existing = getDriveAccessToken();
-  if (existing) return Promise.resolve(existing);
+  // Never reuse a cached token: every explicit Drive action shows
+  // the Google account picker (prompt=select_account below), so a
+  // wrong Gmail ("no backup") can always be corrected by choosing
+  // another account, and nothing restores by itself after sign-out.
+  accessToken = null; accessTokenExpiresAt = 0;
   flight ??= (async () => {
     if (!driveBackupConfigured()) throw new Error('DRIVE_BACKUP_SETUP_NEEDED');
     const state = Crypto.randomUUID();

@@ -12,7 +12,6 @@ import {
 import { publicClient, walletClient } from './client';
 import { getLogsChunked, topicOf } from './rewards';
 import { sanitizeText } from '../utils/security';
-import type { ModStatus } from './demo';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const MA = moderationAbi as any; const PM = pointsModerationAbi as any;
@@ -30,6 +29,7 @@ const write = (account: LocalAccount, address: Address, abi: unknown, functionNa
 };
 const need = (a: Address, name: string) => { if (a === ZERO) throw new Error(`${name}_NOT_DEPLOYED`); };
 
+export type ModStatus = 0 | 1 | 2; // 0 none 1 warned 2 banned
 export interface ModRecord {
   address: Address; status: ModStatus; warningCount: number;
   lastReason: string; updatedAt: number; actor: string; flagged: boolean;
