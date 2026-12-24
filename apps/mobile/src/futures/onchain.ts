@@ -1,8 +1,6 @@
-/** LuminaFutures on-chain wiring (Robinhood Chain Testnet).
- *  Not deployed there yet: addresses come only from EXPO_PUBLIC_FUTURES_ADDRESS
- *  / EXPO_PUBLIC_FUSDT_ADDRESS (empty by default), so futuresDeployed=false
- *  and the Futures screen stays on the labeled local simulation until the
- *  Robinhood deployment addresses are configured.
+/** LuminaFutures on-chain wiring (Robinhood Chain Testnet, deployed;
+ *  addresses baked in src/config/contracts.ts, overridable via
+ *  EXPO_PUBLIC_FUTURES_ADDRESS / EXPO_PUBLIC_FUSDT_ADDRESS).
  *  ABI mirrors contracts/contracts/LuminaFutures.sol. Money is fUSDT with
  *  6 decimals, prices carry 8 decimals. Writes follow the same pattern as
  *  the other mobile screens: walletClient(account).writeContract(...) and
@@ -12,6 +10,10 @@ import { assertTradingChain } from '../config/chains';
 import { CONTRACTS, ZERO } from '../config/contracts';
 import { erc20Abi } from '../abi';
 import { ensureAllowance, publicClient, walletClient } from '../chain/client';
+import {
+  FUTURES_MARKET_ORDER, FUTURES_MAX_LEVERAGE,
+} from './math';
+export * from './math';
 
 export const futuresAbi = [
   { type: 'function', name: 'claimFaucet', stateMutability: 'nonpayable', inputs: [], outputs: [] },
@@ -50,20 +52,11 @@ export const futuresAbi = [
 
 /** Market index in LuminaFutures constructor order (fallback labels; the
  *  live symbol is read from markets(i) itself). */
-export const FUTURES_MARKET_ORDER = ['BTC', 'ETH', 'XAU', 'SOL', 'XRP', 'DOGE', 'ADA', 'LINK', 'AVAX', 'DOT', 'POL', 'LTC', 'BCH', 'NEAR', 'UNI', 'ATOM', 'XLM', 'FIL', 'ARB', 'OP'] as const;
 export const marketIdOf = (symbol: string): number => FUTURES_MARKET_ORDER.indexOf(symbol as never);
 export const usdt6 = (n: number): bigint => BigInt(Math.round(n * 1e6));
 export const price8 = (n: number | null): bigint => (n && n > 0 ? BigInt(Math.round(n * 1e8)) : 0n);
 export const fromUsdt6 = (v: bigint): number => Number(v) / 1e6;
 export const fromPrice8 = (v: bigint): number => Number(v) / 1e8;
-
-/** Contract constants (LuminaFutures.sol). */
-export const FUTURES_FAUCET_USDT = 1000;
-export const FUTURES_FAUCET_COOLDOWN_MS = 24 * 3600_000;
-export const FUTURES_MAX_LEVERAGE = 150;
-export const FUTURES_FEE_RATE = 0.0005; // 0.05% of notional, open + close
-export const FUTURES_VOLUME_PER_POINTS = 50_000;
-export const FUTURES_POINTS_PER_THRESHOLD = 10;
 
 const pc = () => publicClient(46630);
 const needDeployed = () => {
@@ -127,9 +120,6 @@ export async function fetchFuturesAccount(address: Address): Promise<OnchainFutu
     volumePoints: Number(volumePoints),
   };
 }
-/** ms until the next faucet claim is allowed (0 = claimable now). */
-export const futuresFaucetWaitMs = (lastFaucetAtMs: number, now: number = Date.now()): number =>
-  lastFaucetAtMs > 0 ? Math.max(0, lastFaucetAtMs + FUTURES_FAUCET_COOLDOWN_MS - now) : 0;
 
 export interface OnchainPosition {
   id: bigint; owner: Address; marketId: number; symbol: string;

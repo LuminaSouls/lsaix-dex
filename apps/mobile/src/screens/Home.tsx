@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
 import {
-  Card, DemoBanner, GhostButton, MainnetBanner, Row, Screen, Sub, Title, s,
+  Card, GhostButton, MainnetBanner, Row, Screen, Sub, Title, s,
 } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, shortAddr } from '../utils/format';
@@ -15,7 +15,6 @@ export default function Home() {
   const nav = useNavigation<{ navigate: (name: string, params?: object) => void }>();
   const go = (tab: string, section?: string) =>
     nav.navigate(tab, section ? { section, nonce: Date.now() } : undefined);
-  const points = app.demoMode ? (app.demo?.rewards.points ?? 0) : null;
   const actions: [string, string, () => void][] = [
     ['⇅', t.trade, () => go('Trade')],
     ['✦', t.pools, () => go('Pools')],
@@ -34,7 +33,7 @@ export default function Home() {
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>⌂ {t.homeWelcome}</Title>
-        <DemoBanner /><MainnetBanner />
+        <MainnetBanner />
         {!!app.platformSettings.announcementVisible && !!app.platformSettings.announcement && (
           <View style={{
             backgroundColor: 'rgba(245,196,81,0.10)', borderColor: 'rgba(245,196,81,0.55)',
@@ -51,14 +50,10 @@ export default function Home() {
             <Text style={s.value}>{shortAddr(app.address)}</Text></Row>
           <Row><Text style={s.label}>SOUL</Text>
             <Text style={{ color: colors.gold, fontWeight: '900' }}>
-              {fmtCompact(app.balances.SOUL ?? 0n, 18)} SOUL{app.demoMode ? ` (${t.simulated})` : ''}
+              {fmtCompact(app.balances.SOUL ?? 0n, 18)} SOUL
             </Text></Row>
           <Row><Text style={s.label}>ETH</Text>
             <Text style={s.value}>{fmtCompact(app.balances.ETH ?? 0n, 18)} ETH</Text></Row>
-          {points !== null && (
-            <Row><Text style={s.label}>{t.myPoints}</Text>
-              <Text style={{ color: colors.gold, fontWeight: '900' }}>{points} {t.pts}</Text></Row>
-          )}
           <GhostButton label={t.refresh} onPress={() => void app.refresh()} />
         </Card>
         <Title>{t.quickActions}</Title>

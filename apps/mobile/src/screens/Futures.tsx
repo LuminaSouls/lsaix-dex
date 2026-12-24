@@ -6,29 +6,25 @@ import {
   Row, Screen, Sub, TestnetBadge, Title, localizeError, s,
 } from '../components/ui';
 import { useTxConfirm } from '../components/TxConfirm';
-import { futuresDeployed, CONTRACTS } from '../config/contracts';
+import { CONTRACTS } from '../config/contracts';
 import {
-  FUTURES_FEE_RATE, FUTURES_MAX_LEVERAGE, FUTURES_POINTS_PER_THRESHOLD,
+  FUTURES_COINS, FUTURES_FEE_RATE, FUTURES_MAX_LEVERAGE, FUTURES_POINTS_PER_THRESHOLD,
   FUTURES_VOLUME_PER_POINTS, claimFuturesFaucetOnChain,
   closeFuturesPositionOnChain, depositFuturesOnChain, fetchFuturesAccount, fetchFuturesMarkets,
   fetchFuturesMaxLeverage, fetchFuturesPositions, futuresFaucetWaitMs, futuresTriggerState,
   liquidateFuturesOnChain, openFuturesPositionOnChain,
   transferFuturesBalanceOnChain, triggerCloseFuturesOnChain, withdrawFuturesOnChain,
-  type OnchainFuturesAccount, type OnchainMarket, type OnchainPosition,
+  liquidationPrice, slTpError,
+  type FuturesSide, type OnchainFuturesAccount, type OnchainMarket, type OnchainPosition,
 } from '../futures/onchain';
-import {
-  FUTURES_COINS, MAX_LEVERAGE, applyTriggers, claimFuturesFaucet, closePosition,
-  emptyFuturesState, faucetWaitMs, feeFor, futuresVolumeProgress,
-  liquidationPrice, markPrice,
-  notionalOf, openPosition, pnlAt, slTpError,
-  type FuturesPosition, type FuturesSide, type FuturesState,
-} from '../futures/engine';
-import { loadFuturesState, saveFuturesState } from '../futures/store';
 import { fmtCountdown } from '../utils/format';
 import { colors } from '../theme';
 import { FuturesMarket } from '../components/FuturesMarket';
 import { isNumericUid, uidForAddress } from '../wallet/uid';
 import { resolveUidOnChain } from '../chain/rewards';
+import {
+  limitReached, loadLimitOrders, saveLimitOrders, type LimitOrder,
+} from '../futures/limitOrders';
 
 const fmtUsd = (v: number): string =>
   `${v < 0 ? '-' : ''}${Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
@@ -41,429 +37,18 @@ const parseNum = (v: string): number => {
 };
 
 /**
- * Futures testnet section. LuminaFutures is not yet deployed on Robinhood Chain testnet, so the
- * live screen below reads/writes the contract (prices, faucet, balance,
- * positions, points) and every action is a real testnet transaction
- * through the equal accept/reject confirmation form. The clearly
- * labeled LOCAL simulation further down is only the fallback for when
- * no futures address is configured (futuresDeployed=false).
+ * Futures testnet section. LuminaFutures is deployed on Robinhood Chain
+ * Testnet: this screen reads/writes the contract (prices, faucet,
+ * balance, positions, points) and every action is a real testnet
+ * transaction through the equal accept/reject confirmation form.
  */
 export default function Futures() {
-  return futuresDeployed ? <FuturesLive /> : <FuturesSim />;
-}
-
-function FuturesSim() {
-  const app = useApp(); const { t } = app;
-  const address = app.address;
-  const [state, setState] = useState<FuturesState>(emptyFuturesState());
-  const [loadedFor, setLoadedFor] = useState<string | null>(null);
-  const [symbol, setSymbol] = useState('BTC');
-  const [side, setSide] = useState<FuturesSide>('long');
-  const [marginText, setMarginText] = useState('100');
-  const [leverage, setLeverage] = useState(5);
-  const [slText, setSlText] = useState('');
-  const [tpText, setTpText] = useState('');
-  const [err, setErr] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [now, setNow] = useState(Date.now());
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirmClose, setConfirmClose] = useState<FuturesPosition | null>(null);
-  const stateRef = useRef(state); stateRef.current = state;
-
-  const persist = useCallback(async (next: FuturesState) => {
-    setState(next);
-    if (address) await saveFuturesState(address, next);
-  }, [address]);
-
-  useEffect(() => {
-    // Wallet switch: clear the previous wallet's futures state before
-    // loading this wallet's, so positions/balance/points never leak
-    // across wallets even for one frame.
-    setState(emptyFuturesState()); setLoadedFor(null); setMsg(null); setErr(null);
-    if (!address) return;
-    let live = true;
-    void loadFuturesState(address).then(async (loaded) => {
-      if (!live) return;
-      const { state: after, fired } = applyTriggers(loaded);
-      setState(after); setLoadedFor(address);
-      if (fired.length) {
-        await saveFuturesState(address, after);
-        setMsg(fired.map((f) => `${f.position.symbol}: ${
-          f.kind === 'liquidation' ? t.liquidated
-            : f.kind === 'stopLoss' ? t.stopLossHit : t.takeProfitHit
-        } (${fmtUsd(f.pnl)} USDT)`).join('\n'));
-      }
-    });
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address]);
-
-  // 1s tick: faucet countdown + live PnL + SL/TP/liquidation triggers.
-  useEffect(() => {
-    const id = setInterval(() => {
-      const tick = Date.now();
-      setNow(tick);
-      if (!address || loadedFor !== address) return;
-      const { state: after, fired } = applyTriggers(stateRef.current, tick);
-      if (fired.length) {
-        void persist(after);
-        setMsg(fired.map((f) => `${f.position.symbol}: ${
-          f.kind === 'liquidation' ? t.liquidated
-            : f.kind === 'stopLoss' ? t.stopLossHit : t.takeProfitHit
-        } (${fmtUsd(f.pnl)} USDT)`).join('\n'));
-      }
-    }, 1000);
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, loadedFor, persist]);
-
-  const mark = markPrice(symbol, now);
-  const margin = parseNum(marginText);
-  const stopLoss = slText.trim() ? parseNum(slText) : null;
-  const takeProfit = tpText.trim() ? parseNum(tpText) : null;
-  const notional = Number.isFinite(margin) && margin > 0 ? margin * leverage : 0;
-  const openFee = feeFor(notional);
-  const previewLiq = liquidationPrice({ side, entryPrice: mark, leverage });
-  const formError = useMemo(() => {
-    if (!Number.isFinite(margin) || margin <= 0) return t.invalidMargin;
-    if (leverage < 1 || leverage > MAX_LEVERAGE) return t.invalidLeverage;
-    if ((stopLoss !== null && !Number.isFinite(stopLoss))
-      || (takeProfit !== null && !Number.isFinite(takeProfit))) return t.slTpInvalid;
-    if (slTpError(side, mark, stopLoss, takeProfit)) return t.slTpInvalid;
-    if (state.balance < margin + openFee) return t.insufficientUsdt;
-    return null;
-  }, [margin, leverage, stopLoss, takeProfit, side, mark, state.balance, openFee, t]);
-
-  const waitMs = faucetWaitMs(state, now);
-  const vol = futuresVolumeProgress(state);
-  const run = (fn: () => Promise<void>) => {
-    setErr(null);
-    fn().catch((e) => setErr(localizeError(t, e instanceof Error ? e.message : String(e))));
-  };
-
-  const chip = (label: string, active: boolean, onPress: () => void) => (
-    <Pressable key={label} onPress={onPress} accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      style={({ pressed }) => ({
-        minHeight: 44, maxWidth: '100%', flexShrink: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
-        borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
-        backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
-        opacity: pressed ? 0.8 : 1,
-      })}>
-      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
-    </Pressable>
-  );
-  function confirmRow(k: string, v: string) { return (
-    <Row key={k}>
-      <Text style={[s.label, { flex: 1 }]}>{k}</Text>
-      <Text style={[s.value, { maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' }]}>{v}</Text>
-    </Row>
-  ); }
-  const marketPanel = (
-          <FuturesMarket symbol={symbol} contractPrice={mark} ar={app.lang === 'ar'} rtl={app.rtl}
-            coins={FUTURES_COINS.map((c) => ({
-              symbol: c.symbol, name: c.symbol === 'XAU' ? `${c.name} 🥇` : c.name,
-              price: markPrice(c.symbol, now),
-            }))}
-            onSelect={setSymbol}
-            positions={(
-        <View style={{ borderTopWidth: 1, borderTopColor: '#1e2329', paddingTop: 6, gap: 10 }}>
-          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 22, flexWrap: 'wrap' }}>
-            <Text style={{
-              color: '#eaecef', fontWeight: '900', paddingVertical: 8,
-              borderBottomWidth: 3, borderBottomColor: '#f0b90b',
-            }}>{t.futuresPositions} ({state.positions.length})</Text>
-            <Text style={{ color: '#848e9c', fontWeight: '800', paddingVertical: 8 }}>
-              {app.lang === 'ar' ? 'الأوامر المفتوحة' : 'Open Orders'} (0)</Text>
-          </View>
-          {state.positions.length === 0 && <Sub>{t.noFuturesPositions}</Sub>}
-          {state.positions.map((p) => {
-            const pMark = markPrice(p.symbol, now);
-            const pnl = pnlAt(p, pMark);
-            return (
-              <View key={p.id} style={{
-                backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1,
-                borderRadius: 16, padding: 14, gap: 6,
-              }}>
-                <Row>
-                  <Text style={s.value}>
-                    {p.symbol}/USDT · {p.side === 'long' ? t.long : t.short} · {p.leverage}x
-                  </Text>
-                  <Text style={{
-                    color: pnl >= 0 ? colors.success : colors.danger, fontWeight: '900',
-                    flexShrink: 1, minWidth: 0, textAlign: app.rtl ? 'left' : 'right',
-                  }}>
-                    {pnl >= 0 ? '+' : ''}{fmtUsd(pnl)} USDT
-                  </Text>
-                </Row>
-                {confirmRow(t.margin, `${fmtUsd(p.margin)} USDT`)}
-                {confirmRow(t.notional, `${fmtUsd(notionalOf(p))} USDT`)}
-                {confirmRow(t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`)}
-                {confirmRow(t.futuresMark, `${fmtPrice(pMark)} USDT`)}
-                {confirmRow(t.liqPrice, `${fmtPrice(liquidationPrice(p))} USDT`)}
-                {p.stopLoss !== null && confirmRow(t.stopLoss, `${fmtPrice(p.stopLoss)} USDT`)}
-                {p.takeProfit !== null && confirmRow(t.takeProfit, `${fmtPrice(p.takeProfit)} USDT`)}
-                {confirmRow(t.pnl, `${pnl >= 0 ? '+' : ''}${fmtUsd(pnl)} USDT`)}
-                <GhostButton label={t.closePosition}
-                  onPress={() => setConfirmClose(p)} />
-              </View>
-            );
-          })}
-            </View>
-            )}>
-          <View style={{ flexDirection: 'row', backgroundColor: '#1e2329', borderRadius: 8, padding: 3 }}>
-            {(['long', 'short'] as const).map((d) => (
-              <Pressable key={d} onPress={() => setSide(d)} accessibilityRole="button"
-                accessibilityState={{ selected: side === d }}
-                style={({ pressed }) => ({
-                  flex: 1, minWidth: 0, minHeight: 44, borderRadius: 6,
-                  alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4,
-                  backgroundColor: side === d ? (d === 'long' ? '#0ecb81' : '#f6465d') : 'transparent',
-                  opacity: pressed ? 0.82 : 1,
-                })}>
-                <Text style={{
-                  color: side === d ? '#fff' : '#848e9c', fontWeight: '900',
-                  textAlign: 'center', flexShrink: 1,
-                }}>{d === 'long' ? t.long : t.short}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{
-              flex: 1, minHeight: 44, borderRadius: 8, backgroundColor: '#1e2329',
-              alignItems: 'center', justifyContent: 'center',
-            }}>
-              <Text style={{ color: '#eaecef', fontWeight: '800' }}>
-                {app.lang === 'ar' ? 'معزول' : 'Isolated'}</Text>
-            </View>
-            <View style={{
-              flex: 1, minHeight: 44, borderRadius: 8, backgroundColor: '#1e2329',
-              alignItems: 'center', justifyContent: 'center',
-            }}>
-              <Text style={{ color: '#eaecef', fontWeight: '800', writingDirection: 'ltr' }}>
-                {leverage}x</Text>
-            </View>
-          </View>
-          <Row>
-            <Text style={[s.label, { color: '#848e9c' }]}>
-              {app.lang === 'ar' ? 'متاح' : 'Available'}</Text>
-            <Text style={[s.value, { color: '#eaecef', writingDirection: 'ltr' }]}>
-              {fmtUsd(state.balance)} USDT</Text>
-          </Row>
-          <Field value={marginText} onChangeText={setMarginText}
-            keyboardType="decimal-pad" placeholder={t.margin} />
-          <Sub>{t.leverage}: {leverage}x</Sub>
-          <View style={{
-            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
-          }}>
-            {[1, 5, 10, 20, 50, 75, 100, 125, 150].map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
-          </View>
-          <Field value={slText} onChangeText={setSlText}
-            keyboardType="decimal-pad" placeholder={t.stopLoss} />
-          <Field value={tpText} onChangeText={setTpText}
-            keyboardType="decimal-pad" placeholder={t.takeProfit} />
-          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8 }}>
-            {[1, 2, 5, 10].map((pct) => chip(`SL/TP ±${pct}%`, false, () => {
-              const d = side === 'long' ? 1 : -1;
-              setSlText(String(+(mark * (1 - d * pct / 100)).toFixed(4)));
-              setTpText(String(+(mark * (1 + d * pct / 100)).toFixed(4)));
-            }))}
-          </View>
-          <Sub>{app.lang === 'ar'
-            ? 'هامش معزول · أمر سوق · وقف خسارة وجني أرباح عند الفتح'
-            : 'Isolated margin · Market order · Stop loss / take profit at open'}</Sub>
-          {confirmRow(t.notional, `${fmtUsd(notional)} USDT`)}
-          {confirmRow(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
-          {confirmRow(t.liqPrice, `${fmtPrice(previewLiq)} USDT`)}
-          {!!formError && state.balance > 0 && <ErrorText text={formError} />}
-          <Pressable disabled={!!formError} onPress={() => setConfirmOpen(true)}
-            accessibilityRole="button" accessibilityState={{ disabled: !!formError }}
-            style={({ pressed }) => ({
-              minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
-              paddingHorizontal: 8, backgroundColor: side === 'long' ? '#0ecb81' : '#f6465d',
-              opacity: !!formError ? 0.45 : pressed ? 0.82 : 1,
-            })}>
-            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '900', textAlign: 'center' }}>
-              {side === 'long' ? t.long : t.short}</Text>
-          </Pressable>
-          </FuturesMarket>
-  );
-  if (!address || loadedFor !== address) {
-    return (
-      <Screen>
-        <Title>{t.futuresTitle}</Title>
-        <TestnetBadge compact />
-          {marketPanel}
-        <Card><Sub>{t.walletRequired}</Sub><Sub>{t.futuresLocalNote}</Sub></Card>
-      </Screen>
-    );
-  }
-
-  const closeMark = confirmClose ? markPrice(confirmClose.symbol, now) : 0;
-  const closePnl = confirmClose ? pnlAt(confirmClose, closeMark) : 0;
-  const closeFee = confirmClose ? feeFor(notionalOf(confirmClose)) : 0;
-
-  return (
-    <Screen>
-      <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28 }}
-        keyboardShouldPersistTaps="handled">
-        <Title>{t.futuresTitle}</Title>
-        <TestnetBadge compact />
-        {marketPanel}
-        <Card>
-          <Sub>⚠️ {t.futuresLocalNote}</Sub>
-          <Row>
-            <Text style={s.label}>{t.futuresBalance}</Text>
-            <Text style={s.value}>{fmtUsd(state.balance)} USDT</Text>
-          </Row>
-          <Title>{t.futuresFaucet}</Title>
-          <Sub>{t.futuresFaucetNote}</Sub>
-          <GoldButton
-            label={waitMs > 0
-              ? `${t.futuresFaucetWait} ${fmtCountdown(waitMs)}`
-              : t.futuresFaucetClaim}
-            disabled={waitMs > 0}
-            onPress={() => run(async () => {
-              await persist(claimFuturesFaucet(stateRef.current));
-              setMsg(`+1000 USDT ✓`);
-            })} />
-        </Card>
-        <ErrorText text={err} />
-        {!!msg && <Card><Sub>{msg}</Sub></Card>}
-
-        <Card>
-          <Title>{t.futuresPointsTitle}</Title>
-          <Row>
-            <Text style={s.label}>{t.futuresVolume}</Text>
-            <Text style={s.value}>{fmtUsd(vol.cumulativeVolume)} USDT</Text>
-          </Row>
-          <Row>
-            <Text style={s.label}>{t.futuresPointsEarned}</Text>
-            <Text style={s.value}>{vol.futuresPoints} {t.pts}</Text>
-          </Row>
-          <Text style={s.label}>
-            {t.volumeProgress}: {fmtUsd(vol.intoThreshold)} / 50,000 USDT
-            {' '}→ +10 {t.pts} ({t.futuresNextPoints}: {fmtUsd(vol.remaining)} USDT)
-          </Text>
-          <View style={{
-            height: 12, borderRadius: 999, backgroundColor: colors.bg2,
-            borderColor: colors.border, borderWidth: 1, overflow: 'hidden',
-          }}>
-            <View style={{
-              width: `${Math.min(100, vol.progress01 * 100)}%`, height: '100%',
-              backgroundColor: colors.gold,
-            }} />
-          </View>
-          <Sub>{t.futuresVolumeRule}</Sub>
-        </Card>
-
-        <Card>
-          <Title>{t.futuresHistory}</Title>
-          {(state.history ?? []).length === 0 && <Sub>{t.noFuturesHistory}</Sub>}
-          {(state.history ?? []).slice(0, 20).map((h) => (
-            <Row key={h.id}>
-              <Text style={s.label}>
-                {h.kind === 'open' ? t.positionOpened
-                  : h.kind === 'close' ? t.positionClosed
-                  : h.kind === 'faucet' ? t.futuresFaucet
-                  : t.futuresPointsEarned}
-                {h.symbol ? ` ${h.symbol}` : ''}
-                {h.side ? ` · ${h.side === 'long' ? t.long : t.short}` : ''}
-              </Text>
-              <Text style={s.value}>
-                {h.kind === 'points' ? `+${h.points ?? 0} ${t.pts}`
-                  : h.kind === 'close'
-                    ? `${(h.pnl ?? 0) >= 0 ? '+' : ''}${fmtUsd(h.pnl ?? 0)} USDT`
-                    : `${fmtUsd(h.notional ?? 0)} USDT`}
-              </Text>
-            </Row>
-          ))}
-        </Card>
-      </ScrollView>
-
-      {/* Open confirmation form (local testnet transaction form) */}
-      <Modal visible={confirmOpen} transparent animationType="slide"
-        onRequestClose={() => setConfirmOpen(false)}>
-        <Pressable style={{ flex: 1, backgroundColor: 'rgba(10,4,24,0.72)' }}
-          onPress={() => setConfirmOpen(false)} />
-        <View style={{
-          backgroundColor: colors.bg2, borderTopColor: colors.goldDark, borderTopWidth: 1,
-          borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 22, gap: 12,
-          width: '100%', maxWidth: 560, alignSelf: 'center', maxHeight: '92%',
-        }}>
-          <Title>{t.confirmOpenPosition}</Title>
-          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 12 }}
-            keyboardShouldPersistTaps="handled">
-          <Sub>{t.futuresConfirmNote}</Sub>
-          {confirmRow(t.coin, `${symbol}/USDT`)}
-          {confirmRow(t.side, side === 'long' ? t.long : t.short)}
-          {confirmRow(t.margin, `${fmtUsd(margin)} USDT`)}
-          {confirmRow(t.leverage, `${leverage}x`)}
-          {confirmRow(t.notional, `${fmtUsd(notional)} USDT`)}
-          {confirmRow(t.entryPrice, `~${fmtPrice(mark)} USDT`)}
-          {confirmRow(t.liqPrice, `${fmtPrice(previewLiq)} USDT`)}
-          {stopLoss !== null && confirmRow(t.stopLoss, `${fmtPrice(stopLoss)} USDT`)}
-          {takeProfit !== null && confirmRow(t.takeProfit, `${fmtPrice(takeProfit)} USDT`)}
-          {confirmRow(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
-          </ScrollView>
-          <ConfirmPair rejectLabel={t.reject} onReject={() => setConfirmOpen(false)}
-            confirmLabel={t.confirm} disabled={!!formError}
-            onConfirm={() => run(async () => {
-              const r = openPosition(stateRef.current, {
-                symbol, side, margin, leverage, stopLoss, takeProfit,
-              });
-              await persist(r.state);
-              setConfirmOpen(false);
-              setMsg(`${t.positionOpened} ${symbol} ${side === 'long' ? t.long : t.short}${
-                r.pointsGranted > 0 ? ` · +${r.pointsGranted} ${t.pts}` : ''}`);
-            })} />
-        </View>
-      </Modal>
-
-      {/* Close confirmation form */}
-      <Modal visible={!!confirmClose} transparent animationType="slide"
-        onRequestClose={() => setConfirmClose(null)}>
-        <Pressable style={{ flex: 1, backgroundColor: 'rgba(10,4,24,0.72)' }}
-          onPress={() => setConfirmClose(null)} />
-        <View style={{
-          backgroundColor: colors.bg2, borderTopColor: colors.goldDark, borderTopWidth: 1,
-          borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 22, gap: 12,
-          width: '100%', maxWidth: 560, alignSelf: 'center', maxHeight: '92%',
-        }}>
-          <Title>{t.confirmClosePosition}</Title>
-          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 12 }}
-            keyboardShouldPersistTaps="handled">
-          <Sub>{t.futuresConfirmNote}</Sub>
-          {!!confirmClose && (<>
-            {confirmRow(t.coin, `${confirmClose.symbol}/USDT`)}
-            {confirmRow(t.side, confirmClose.side === 'long' ? t.long : t.short)}
-            {confirmRow(t.margin, `${fmtUsd(confirmClose.margin)} USDT`)}
-            {confirmRow(t.entryPrice, `${fmtPrice(confirmClose.entryPrice)} USDT`)}
-            {confirmRow(t.futuresMark, `${fmtPrice(closeMark)} USDT`)}
-            {confirmRow(t.pnl, `${closePnl >= 0 ? '+' : ''}${fmtUsd(closePnl)} USDT`)}
-            {confirmRow(t.futuresFee, `${fmtUsd(closeFee)} USDT`)}
-          </>)}
-          </ScrollView>
-          <ConfirmPair rejectLabel={t.reject} onReject={() => setConfirmClose(null)}
-            confirmLabel={t.closePosition}
-            onConfirm={() => run(async () => {
-              if (!confirmClose) return;
-              const r = closePosition(stateRef.current, confirmClose.id);
-              await persist(r.state);
-              setConfirmClose(null);
-              setMsg(`${t.positionClosed} ${confirmClose.symbol} · ${t.pnl} ${
-                r.pnl >= 0 ? '+' : ''}${fmtUsd(r.pnl)} USDT${
-                r.pointsGranted > 0 ? ` · +${r.pointsGranted} ${t.pts}` : ''}`);
-            })} />
-        </View>
-      </Modal>
-    </Screen>
-  );
+  return <FuturesLive />;
 }
 
 /**
  * Live LuminaFutures screen: everything comes from the Robinhood Chain testnet contract
- * — 20 market prices polled every ~10s (no simulated drift), balance /
+ * — 20 market prices polled every ~10s, balance /
  * faucet countdown / volume points, open positions with on-chain PnL
  * and liquidation price. Open/close/trigger/liquidate/withdraw/claim
  * are real transactions through the TxConfirm accept/reject form.
@@ -486,6 +71,21 @@ function FuturesLive() {
   const [leverage, setLeverage] = useState(5);
   const [slText, setSlText] = useState('');
   const [tpText, setTpText] = useState('');
+  const [orderType, setOrderType] = useState<'market' | 'limit'>('market');
+  const [limitText, setLimitText] = useState('');
+  const [limitOrders, setLimitOrders] = useState<LimitOrder[]>([]);
+  useEffect(() => {
+    let live = true;
+    setLimitOrders([]);
+    if (address) {
+      void loadLimitOrders(address).then((o) => { if (live) setLimitOrders(o); });
+    }
+    return () => { live = false; };
+  }, [address]);
+  const persistLimitOrders = useCallback((next: LimitOrder[]) => {
+    setLimitOrders(next);
+    if (address) void saveLimitOrders(address, next);
+  }, [address]);
   const [withdrawText, setWithdrawText] = useState('');
   const [depositText, setDepositText] = useState('');
   const [withdrawMode, setWithdrawMode] = useState<'uid' | 'wallet'>('uid');
@@ -536,23 +136,34 @@ function FuturesLive() {
   const markOf = (sym: string): number =>
     markets.find((m) => m.symbol === sym)?.price ?? 0;
   const balance = acct?.balance ?? 0;
+  const limitPrice = parseNum(limitText);
+  const isLimit = orderType === 'limit';
+  const entryPrice = isLimit && Number.isFinite(limitPrice) && limitPrice > 0
+    ? limitPrice : mark;
+  const reserved = limitOrders.reduce(
+    (a, o) => a + o.margin + o.margin * o.leverage * FUTURES_FEE_RATE, 0);
+  const available = Math.max(0, balance - reserved);
   const margin = parseNum(marginText);
   const stopLoss = slText.trim() ? parseNum(slText) : null;
   const takeProfit = tpText.trim() ? parseNum(tpText) : null;
   const notional = Number.isFinite(margin) && margin > 0 ? margin * leverage : 0;
   const openFee = notional * FUTURES_FEE_RATE;
-  const previewLiq = mark > 0
-    ? liquidationPrice({ side, entryPrice: mark, leverage }) : 0;
+  const previewLiq = entryPrice > 0
+    ? liquidationPrice({ side, entryPrice, leverage }) : 0;
   const formError = useMemo(() => {
     if (!market || mark <= 0) return t.loading;
     if (!Number.isFinite(margin) || margin <= 0) return t.invalidMargin;
     if (leverage < 1 || leverage > contractMaxLev) return t.futuresInvalidLeverageLive;
     if ((stopLoss !== null && !Number.isFinite(stopLoss))
       || (takeProfit !== null && !Number.isFinite(takeProfit))) return t.slTpInvalid;
-    if (slTpError(side, mark, stopLoss, takeProfit)) return t.slTpInvalid;
-    if (balance < margin + openFee) return t.insufficientUsdt;
+    if (isLimit && !(Number.isFinite(limitPrice) && limitPrice > 0)) {
+      return app.lang === 'ar' ? 'اكتب السعر الحدي أولًا.' : 'Enter the limit price first.';
+    }
+    if (slTpError(side, entryPrice, stopLoss, takeProfit)) return t.slTpInvalid;
+    if (available < margin + openFee) return t.insufficientUsdt;
     return null;
-  }, [market, mark, margin, leverage, contractMaxLev, stopLoss, takeProfit, side, balance, openFee, t]);
+  }, [market, mark, margin, leverage, contractMaxLev, stopLoss, takeProfit, side,
+    available, openFee, t, isLimit, limitPrice, entryPrice, app.lang]);
 
   const waitMs = acct ? futuresFaucetWaitMs(acct.lastFaucetAtMs, now) : 0;
   const cumVol = acct?.cumulativeVolume ?? 0;
@@ -607,7 +218,7 @@ function FuturesLive() {
             }))).map((m) => ({
               symbol: m.symbol, name: m.symbol === 'XAU' ? 'Gold 🥇' : m.symbol, price: m.price,
             }))}
-            onSelect={setSymbol}
+            onSelect={(sym) => { setSymbol(sym); setLimitText(''); setSlText(''); setTpText(''); }}
             positions={(
         <View style={{ borderTopWidth: 1, borderTopColor: '#1e2329', paddingTop: 6, gap: 10 }}>
           <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 22, flexWrap: 'wrap' }}>
@@ -616,7 +227,7 @@ function FuturesLive() {
               borderBottomWidth: 3, borderBottomColor: '#f0b90b',
             }}>{t.futuresPositions} ({positions.length})</Text>
             <Text style={{ color: '#848e9c', fontWeight: '800', paddingVertical: 8 }}>
-              {app.lang === 'ar' ? 'الأوامر المفتوحة' : 'Open Orders'} (0)</Text>
+              {app.lang === 'ar' ? 'الأوامر المفتوحة' : 'Open Orders'} ({limitOrders.length})</Text>
           </View>
           {positions.length === 0 && <Sub>{t.noFuturesPositions}</Sub>}
           {positions.map((p) => {
@@ -680,11 +291,121 @@ function FuturesLive() {
               </View>
             );
           })}
+          {limitOrders.length > 0 && (<>
+            <Text style={{ color: '#eaecef', fontWeight: '900', fontSize: 16 }}>
+              {app.lang === 'ar' ? 'الأوامر المفتوحة · طلبات حدية' : 'Open Orders · Limit orders'}
+            </Text>
+            {limitOrders.map((o) => {
+              const oPrice = markOf(o.symbol);
+              const reached = limitReached(o, oPrice);
+              const oMarket = markets.find((m) => m.symbol === o.symbol);
+              return (
+                <View key={o.id} style={{
+                  backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1,
+                  borderRadius: 16, padding: 14, gap: 6,
+                }}>
+                  <Row>
+                    <Text style={s.value}>
+                      {o.symbol}/USDT · {o.direction === 'long' ? t.long : t.short} · {o.leverage}x
+                    </Text>
+                    <Text style={{
+                      color: reached ? colors.success : colors.warn, fontWeight: '900',
+                      flexShrink: 1, minWidth: 0, textAlign: app.rtl ? 'left' : 'right',
+                    }}>
+                      {reached
+                        ? (app.lang === 'ar' ? 'وصل السعر إلى حدّك' : 'Limit reached')
+                        : (app.lang === 'ar' ? 'في الانتظار' : 'Waiting')}
+                    </Text>
+                  </Row>
+                  {row(app.lang === 'ar' ? 'السعر الحدي' : 'Limit price',
+                    `${fmtPrice(o.limitPrice)} USDT`)}
+                  {row(app.lang === 'ar' ? 'السعر الآن' : 'Price now',
+                    `${fmtPrice(oPrice)} USDT`)}
+                  {row(t.margin, `${fmtUsd(o.margin)} USDT`)}
+                  <GoldButton
+                    label={app.lang === 'ar' ? 'تنفيذ الطلب الحدي' : 'Execute limit order'}
+                    disabled={!reached || locked || !oMarket}
+                    onPress={() => {
+                      if (!oMarket) return;
+                      if (slTpError(o.direction, oPrice, o.stopLoss, o.takeProfit)) {
+                        setErr(t.slTpInvalid); return;
+                      }
+                      tx.confirm({
+                        title: t.confirmOpenPosition,
+                        to: CONTRACTS.futures,
+                        rows: [
+                          [app.lang === 'ar' ? 'نوع الطلب' : 'Order type',
+                            app.lang === 'ar' ? 'طلب حدي' : 'Limit order'],
+                          [app.lang === 'ar' ? 'السعر الحدي' : 'Limit price',
+                            `${fmtPrice(o.limitPrice)} USDT`],
+                          [t.coin, `${o.symbol}/USDT`],
+                          [t.side, o.direction === 'long' ? t.long : t.short],
+                          [t.margin, `${fmtUsd(o.margin)} USDT`],
+                          [t.leverage, `${o.leverage}x`],
+                          [t.entryPrice, `~${fmtPrice(oPrice)} USDT`],
+                          ...(o.stopLoss !== null
+                            ? [[t.stopLoss, `${fmtPrice(o.stopLoss)} USDT`] as [string, string]] : []),
+                          ...(o.takeProfit !== null
+                            ? [[t.takeProfit, `${fmtPrice(o.takeProfit)} USDT`] as [string, string]] : []),
+                          [t.futuresFee,
+                            `${fmtUsd(o.margin * o.leverage * FUTURES_FEE_RATE)} USDT`],
+                        ],
+                        platformFeeSoul: null, networkFee: netFee,
+                        total: `${fmtUsd(o.margin + o.margin * o.leverage * FUTURES_FEE_RATE)} USDT`,
+                        action: () => openFuturesPositionOnChain(account(), {
+                          marketId: oMarket.id, isLong: o.direction === 'long',
+                          marginUsdt: o.margin, leverage: o.leverage,
+                          stopLoss: o.stopLoss, takeProfit: o.takeProfit,
+                        }),
+                        after: () => {
+                          persistLimitOrders(limitOrders.filter((x) => x.id !== o.id));
+                          setMsg(`${t.futuresOpenedLive} ${o.symbol}`);
+                          void load();
+                        },
+                      });
+                    }} />
+                  <GhostButton
+                    label={app.lang === 'ar' ? 'إلغاء الطلب' : 'Cancel order'}
+                    onPress={() => persistLimitOrders(
+                      limitOrders.filter((x) => x.id !== o.id))} />
+                </View>
+              );
+            })}
+            <Sub>{app.lang === 'ar'
+              ? 'الطلب الحدي محفوظ على هذا الجهاز لمحفظتك، ولا يخصم الهامش إلا عند التنفيذ بمعاملة تأكيد منك عندما يصل السعر إلى حدّك.'
+              : 'A limit order is saved on this device for your wallet; margin is only taken when you execute it with a confirmation transaction after the price reaches your limit.'}</Sub>
+          </>)}
             </View>
             )}>
           {!!address && !!uidForAddress(address) && (
             <Sub>UID: {uidForAddress(address)}</Sub>
           )}
+          <View style={{ flexDirection: 'row', backgroundColor: '#1e2329', borderRadius: 8, padding: 3 }}>
+            {(['market', 'limit'] as const).map((ot) => (
+              <Pressable key={ot} accessibilityRole="button"
+                accessibilityState={{ selected: orderType === ot }}
+                onPress={() => {
+                  setOrderType(ot);
+                  if (ot === 'limit' && !limitText && mark > 0) {
+                    setLimitText(String(mark));
+                  }
+                }}
+                style={({ pressed }) => ({
+                  flex: 1, minWidth: 0, minHeight: 44, borderRadius: 6,
+                  alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4,
+                  backgroundColor: orderType === ot
+                    ? (ot === 'market' ? '#0ecb81' : '#f6465d') : 'transparent',
+                  opacity: pressed ? 0.82 : 1,
+                })}>
+                <Text style={{
+                  color: orderType === ot ? '#fff' : '#848e9c', fontWeight: '900',
+                  textAlign: 'center', flexShrink: 1,
+                }}>{ot === 'market'
+                  ? (app.lang === 'ar' ? 'طلب سوق' : 'Market')
+                  : (app.lang === 'ar' ? 'طلب حدي' : 'Limit')}</Text>
+              </Pressable>
+            ))}
+          </View>
           <View style={{ flexDirection: 'row', backgroundColor: '#1e2329', borderRadius: 8, padding: 3 }}>
             {(['long', 'short'] as const).map((d) => (
               <Pressable key={d} onPress={() => setSide(d)} accessibilityRole="button"
@@ -722,10 +443,27 @@ function FuturesLive() {
             <Text style={[s.label, { color: '#848e9c' }]}>
               {app.lang === 'ar' ? 'متاح' : 'Available'}</Text>
             <Text style={[s.value, { color: '#eaecef', writingDirection: 'ltr' }]}>
-              {fmtUsd(balance)} USDT</Text>
+              {fmtUsd(available)} USDT</Text>
           </Row>
           <Field value={marginText} onChangeText={setMarginText}
             keyboardType="decimal-pad" placeholder={t.margin} />
+          {reserved > 0 && (
+            <Sub>{app.lang === 'ar'
+              ? `محجوز للطلبات الحدية المفتوحة: ${fmtUsd(reserved)} USDT`
+              : `Reserved for open limit orders: ${fmtUsd(reserved)} USDT`}</Sub>
+          )}
+          {isLimit && (<>
+            <Sub>{app.lang === 'ar' ? 'السعر الحدي (USDT)' : 'Limit price (USDT)'}</Sub>
+            <Field value={limitText} onChangeText={setLimitText}
+              keyboardType="decimal-pad"
+              placeholder={app.lang === 'ar' ? 'السعر الحدي' : 'Limit price'} />
+            <GhostButton
+              label={`${app.lang === 'ar' ? 'السعر الآن' : 'Price now'}: ${fmtPrice(mark)} USDT`}
+              onPress={() => setLimitText(String(mark))} />
+            <Sub>{app.lang === 'ar'
+              ? `يُنفَّذ الطلب عندما ${side === 'long' ? 'ينزل السعر إلى حدّك أو أقل' : 'يصعد السعر إلى حدّك أو أكثر'}، بتأكيد منك.`
+              : `The order executes when the price ${side === 'long' ? 'falls to your limit or below' : 'rises to your limit or above'}, with your confirmation.`}</Sub>
+          </>)}
           <Sub>{t.leverage}: {leverage}x</Sub>
           {contractMaxLev < FUTURES_MAX_LEVERAGE && (
             <Sub>{app.lang === 'ar'
@@ -744,13 +482,13 @@ function FuturesLive() {
           <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8 }}>
             {[1, 2, 5, 10].map((pct) => chip(`SL/TP ±${pct}%`, false, () => {
               const d = side === 'long' ? 1 : -1;
-              setSlText(String(+(mark * (1 - d * pct / 100)).toFixed(4)));
-              setTpText(String(+(mark * (1 + d * pct / 100)).toFixed(4)));
+              setSlText(String(+(entryPrice * (1 - d * pct / 100)).toFixed(4)));
+              setTpText(String(+(entryPrice * (1 + d * pct / 100)).toFixed(4)));
             }))}
           </View>
           <Sub>{app.lang === 'ar'
-            ? 'هامش معزول · أمر سوق · وقف خسارة وجني أرباح عند الفتح'
-            : 'Isolated margin · Market order · Stop loss / take profit at open'}</Sub>
+            ? `هامش معزول · ${isLimit ? 'طلب حدي' : 'طلب سوق'} · وقف خسارة وجني أرباح عند الفتح`
+            : `Isolated margin · ${isLimit ? 'Limit order' : 'Market order'} · Stop loss / take profit at open`}</Sub>
           <Sub>{t.futuresSlTpAtOpenNote}</Sub>
           {row(t.notional, `${fmtUsd(notional)} USDT`)}
           {row(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
@@ -766,10 +504,24 @@ function FuturesLive() {
             })}
             onPress={() => {
               if (!market) return;
+              if (isLimit) {
+                const order: LimitOrder = {
+                  id: `${Date.now()}-${Math.random()}`, symbol, direction: side,
+                  limitPrice, margin, leverage, stopLoss, takeProfit,
+                  createdAt: Date.now(),
+                };
+                persistLimitOrders([order, ...limitOrders].slice(0, 50));
+                setMsg(app.lang === 'ar'
+                  ? 'تم وضع الطلب الحدي. سيظهر في الأوامر المفتوحة، ونفّذه عندما يصل السعر إلى حدّك.'
+                  : 'Limit order placed. It is listed under Open Orders; execute it when the price reaches your limit.');
+                return;
+              }
               tx.confirm({
                 title: t.confirmOpenPosition,
                 to: CONTRACTS.futures,
                 rows: [
+                  [app.lang === 'ar' ? 'نوع الطلب' : 'Order type',
+                    app.lang === 'ar' ? 'طلب سوق' : 'Market order'],
                   [t.coin, `${symbol}/USDT`],
                   [t.side, side === 'long' ? t.long : t.short],
                   [t.margin, `${fmtUsd(margin)} USDT`],
@@ -796,7 +548,9 @@ function FuturesLive() {
               });
             }}>
             <Text style={{ color: '#fff', fontSize: 16, fontWeight: '900', textAlign: 'center' }}>
-              {side === 'long' ? t.long : t.short}</Text>
+              {isLimit
+                ? (app.lang === 'ar' ? 'وضع طلب حدي' : 'Place limit order')
+                : (side === 'long' ? t.long : t.short)}</Text>
           </Pressable>
           </FuturesMarket>
   );
@@ -824,8 +578,8 @@ function FuturesLive() {
         <Card>
           <Sub>{t.futuresLiveNote}</Sub>
           <Sub>{app.lang === 'ar'
-            ? 'الأرصدة المعروضة هنا مقروءة مباشرة من شبكة Robinhood Chain Testnet (السلسلة)، وليست أرصدة محاكاة.'
-            : 'Balances shown here are read directly from the Robinhood Chain Testnet (on-chain), not simulation balances.'}</Sub>
+            ? 'الأرصدة المعروضة هنا مقروءة مباشرة من شبكة Robinhood Chain Testnet (على السلسلة).'
+            : 'Balances shown here are read directly from the Robinhood Chain Testnet (on-chain).'}</Sub>
           {row(t.futuresLiveBalance, `${fmtUsd(balance)} USDT`)}
           {row(t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} USDT`)}
           <Title>{t.futuresFaucet}</Title>

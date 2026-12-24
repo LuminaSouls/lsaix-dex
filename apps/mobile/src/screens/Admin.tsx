@@ -5,20 +5,18 @@ import * as SecureStore from 'expo-secure-store';
 import { boundedInt, copySensitive } from '../utils/security';
 import { fetchModRecord, fetchModLists, type ModRecord } from '../chain/moderation';
 import { fetchEscrowCases, type EscrowCase } from '../chain/escrow';
-import { demoModRecordOf, demoTotalStaked as demoStakedOf, type DemoEscrowCase } from '../chain/demo';
 import {
-  demoLeaderboard, rankEntries, eligibleBelowTop500, drawRandomWinners, listHashOf,
+  rankEntries, eligibleBelowTop500, drawRandomWinners, listHashOf,
   seedCommitmentOf, toCsv, LB_CONFIG_KEY, DEFAULT_LB_CONFIG, type LeaderboardConfig,
 } from '../chain/leaderboard';
 import { fetchFaucetInventory, publicClient, refillFaucetOnChain, type FaucetInventoryItem } from '../chain/client';
 import * as Crypto from 'expo-crypto';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
-import { Card, DemoBanner, ErrorText, Field, ConfirmPair, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
+import { Card, ErrorText, Field, ConfirmPair, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtDate, parseAmount, shortAddr } from '../utils/format';
-import { codeHashOf, demoTotalStaked, STAKE_TIERS } from '../chain/demo';
-import { fetchAdminStats, fetchPendingDiscord, fetchPendingSocial, fetchCodeOnChain, type AdminStats } from '../chain/rewards';
+import { codeHashOf, STAKE_TIERS, fetchAdminStats, fetchPendingDiscord, fetchPendingSocial, fetchCodeOnChain, fetchRewards, fetchStaking, type AdminStats } from '../chain/rewards';
 import { fetchLaunchStats, type LaunchStats } from '../chain/launch';
 import { tokenBySymbol } from '../config/tokens';
 import { BadgeAdminManager } from '../components/Badges';
@@ -63,15 +61,14 @@ function FaucetAdminMonitor() {
     AsyncStorage.setItem(FAUCET_REFILL_KEY, JSON.stringify(next)).catch(() => undefined);
   };
   const refresh = useCallback(async () => {
-    if (app.demoMode) return;
     setInventory(await fetchFaucetInventory().catch(() => [] as FaucetInventoryItem[]));
-  }, [app.demoMode]);
+  }, []);
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
-    if (app.demoMode || !settings.enabled) return undefined;
+    if (!settings.enabled) return undefined;
     const id = setInterval(() => { void refresh(); }, 60000);
     return () => clearInterval(id);
-  }, [app.demoMode, settings.enabled, refresh]);
+  }, [settings.enabled, refresh]);
   const low = inventory.filter((x) => x.claimsLeft !== null && x.claimsLeft < BigInt(settings.thresholdClaims));
   const refillItems = inventory
     .filter((x) => x.claimsLeft !== null && x.claimsLeft < BigInt(settings.targetClaims))
@@ -111,7 +108,6 @@ function FaucetAdminMonitor() {
       openRefill();
     }
   }, [settings.enabled, low, app.isOwner, t, openRefill]);
-  if (app.demoMode) return null;
   return (
     <Card>
       <Title>{t.faucetRefillSettings}</Title>
@@ -166,6 +162,9 @@ export default function Admin() {
   const [modAddr, setModAddr] = useState(''); const [modReason, setModReason] = useState('');
   const [modProfile, setModProfile] = useState<ModRecord | null>(null);
   const [modLists, setModLists] = useState<ModRecord[]>([]);
+  const [modHistory, setModHistory] = useState<{ action: string; address: string; at: number; hash: string }[]>([]);
+  const [modStats, setModStats] = useState<{ points: bigint; volume: bigint; staked: bigint; checkIns: bigint } | null>(null);
+  const [lbChain, setLbChain] = useState<{ user: string; points: bigint }[]>([]);
   const [escrowCases, setEscrowCases] = useState<EscrowCase[]>([]);
   const [modPresaleId, setModPresaleId] = useState('0');
   const [unbanToo, setUnbanToo] = useState(true);
@@ -180,22 +179,23 @@ export default function Admin() {
       if (r) setLbCfg({ ...DEFAULT_LB_CONFIG, ...(JSON.parse(r) as LeaderboardConfig) });
     }).catch(() => undefined);
   }, []);
-  const lbRanked = () => rankEntries(app.demoMode
-    ? demoLeaderboard(app.address, demo?.rewards.points ?? 0, demo?.rewards.checkin.total ?? 0)
-    : []);
+  const lbRanked = () => rankEntries(lbChain.map((x) => ({
+    address: x.user, points: Number(x.points), checkIns: 1,
+  })));
   const locked = app.chainId === 1;
 
   const load = useCallback(async () => {
-    if (app.demoMode) return;
     setLoadingStats(true); setErr(null);
     try {
-      const [st, ls, pend, pendDiscord] = await Promise.all([
+      const [st, ls, pend, pendDiscord, lb] = await Promise.all([
         fetchAdminStats(), fetchLaunchStats().catch(() => null), fetchPendingSocial(), fetchPendingDiscord(),
+        app.address ? fetchRewards(app.address).then((r) => r.leaderboard).catch(() => []) : Promise.resolve([]),
       ]);
-      setStats(st); setLaunchStats(ls); setPending(pend); setPendingDiscord(pendDiscord);
+      setStats(st); setLaunchStats(ls); setPending(pend); setPendingDiscord(pendDiscord); setLbChain(lb);
     } catch (e) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); }
     finally { setLoadingStats(false); }
-  }, [app.demoMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.address]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     // Plaintext promo codes are bearer secrets: keep them in SecureStore,
@@ -214,18 +214,17 @@ export default function Admin() {
     })();
   }, []);
   useEffect(() => {
-    if (app.demoMode) return;
-    fetchModLists().then((r) => setModLists(r.records)).catch(() => undefined);
+    fetchModLists().then((r) => { setModLists(r.records); setModHistory(r.history); }).catch(() => undefined);
     fetchEscrowCases().then(setEscrowCases).catch(() => undefined);
-  }, [app.demoMode, app.activity.length]);
+  }, [app.activity.length]);
   useEffect(() => {
-    if (app.demoMode || !localCodes.length) return;
+    if (!localCodes.length) return;
     localCodes.forEach((c) => {
       fetchCodeOnChain(c.hash).then((info) =>
         setCodeChain((prev) => ({ ...prev, [c.hash]: { redeemed: Number(info.redeemedCount), active: info.active } })))
         .catch(() => undefined);
     });
-  }, [app.demoMode, localCodes]);
+  }, [localCodes]);
 
   if (!app.adminUnlocked) {
     return (
@@ -240,7 +239,7 @@ export default function Admin() {
   const run = (fn: () => Promise<void>, after?: () => void, title?: string, rows?: [string, string][]) => {
     tx.confirm({ title: title ?? t.adminTitle, rows: rows ?? [[t.adminTitle, title ?? t.confirm]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
+      networkFee: t.gasPaidInEth,
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } },
       after: () => { after?.(); void load(); } });
   };
@@ -250,59 +249,25 @@ export default function Admin() {
       .catch((e) => setErr(localizeError(t, e instanceof Error ? e.message : String(e))))
       .finally(() => setBusy(false));
   };
-  const demo = app.demo;
-  const demoStats = app.demoMode && demo ? {
-    uniqueUsers: 128 + (demo.rewards.points > 0 ? 1 : 0),
-    txCount: 342 + app.activity.length,
-    totalVolume: BigInt(demo.rewards.volumeTusdc) + 1250000n * 10n ** 6n,
-    poolsCount: demo.pools.length,
-    tvl: demo.pools.reduce((acc, p) => acc + (p.b === 'tUSDC' ? BigInt(p.reserveB) * 2n : p.a === 'tUSDC' ? BigInt(p.reserveA) * 2n : 0n), 0n),
-    pointsIssued: demo.rewards.points + 48210,
-    totalStaked: demoTotalStaked(demo),
-    codesCreated: demo.rewards.codes.length,
-    codesRedeemed: demo.rewards.codes.reduce((a, c) => a + c.redeemedCount, 0),
-    checkInsAll: demo.rewards.checkin.total + 912,
-    checkInsToday: 37,
-  } : null;
   const statRow = (label: string, value: string) => (
     <Row><Text style={s.label}>{label}</Text><Text style={s.value}>{value}</Text></Row>
   );
-  const feesList = app.demoMode && demo
-    ? Object.entries(demo.rewards.feesCollected).map(([symbol, amount]) => ({ symbol, amount: BigInt(amount) }))
-    : (stats?.feesByToken ?? []).map((f) => ({ symbol: f.symbol, amount: f.amount }));
-  const faucetPaused = app.demoMode ? (demo?.rewards.faucetPaused ?? false) : stats?.faucetPaused;
-  const pendingList: { user: Address; handle?: string }[] = app.demoMode
-    ? (demo?.rewards.social.state === 1 && app.address
-        ? [{ user: app.address, handle: demo.rewards.social.handle }] : [])
-    : pending.map((user) => ({ user }));
-  const pendingDiscordList: { user: Address; handle?: string }[] = app.demoMode
-    ? (demo?.rewards.discord?.state === 1 && app.address
-        ? [{ user: app.address, handle: demo.rewards.discord.handle }] : [])
-    : pendingDiscord.map((user) => ({ user }));
+  const feesList = (stats?.feesByToken ?? []).map((f) => ({ symbol: f.symbol, amount: f.amount }));
+  const faucetPaused = stats?.faucetPaused;
+  const pendingList: { user: Address; handle?: string }[] = pending.map((user) => ({ user }));
+  const pendingDiscordList: { user: Address; handle?: string }[] = pendingDiscord.map((user) => ({ user }));
 
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
-        <Title>♛ {t.adminTitle}{app.demoMode ? ` (${t.demo})` : ''}</Title>
+        <Title>♛ {t.adminTitle}</Title>
         <TestnetBadge compact />
-        <DemoBanner /><MainnetBanner /><ErrorText text={err} />
-        {app.demoMode && <Sub>{t.adminDemoNote}</Sub>}
+        <MainnetBanner /><ErrorText text={err} />
         <Card>
           <Row><Title>{t.activity}</Title>
             <GhostButton label={t.refresh} onPress={() => { void app.refresh(); void load(); }} /></Row>
           {loadingStats && <ActivityIndicator color={colors.gold} />}
-          {demoStats && <>
-            {statRow(t.uniqueUsers, String(demoStats.uniqueUsers))}
-            {statRow(t.txCount, String(demoStats.txCount))}
-            {statRow(t.totalVolumeStat, `${fmtCompact(demoStats.totalVolume, 6)} tUSDC`)}
-            {statRow(t.poolsCount, String(demoStats.poolsCount))}
-            {statRow(t.tvl, `$${fmtCompact(demoStats.tvl, 6)}`)}
-            {statRow(t.totalPointsIssued, String(demoStats.pointsIssued))}
-            {statRow(t.totalStaked, `${fmtCompact(demoStats.totalStaked, 18)} SOUL`)}
-            {statRow(t.codesStat, `${demoStats.codesCreated} / ${demoStats.codesRedeemed}`)}
-            {statRow(t.checkinsStat, `${demoStats.checkInsAll} / ${demoStats.checkInsToday}`)}
-          </>}
-          {!app.demoMode && stats && <>
+          {stats && <>
             {statRow(t.uniqueUsers, String(stats.uniqueUsers))}
             {statRow(t.txCount, String(stats.txCount))}
             {statRow(t.totalVolumeStat, `${fmtCompact(stats.totalVolume, 6)} tUSDC`)}
@@ -322,12 +287,7 @@ export default function Admin() {
 
         <Card>
           <Title>{t.launchpadStats}</Title>
-          {app.demoMode && demo ? <>
-            {statRow(t.tokensCreatedStat, String(demo.launch.tokens.length))}
-            {statRow(t.presalesStat, String(demo.launch.presales.length))}
-            {statRow(t.totalRaisedStat, fmt(demo.launch.presales.reduce((a, p) => a + BigInt(p.raised), 0n), 18, 3))}
-            {statRow(t.launchFeesStat, fmt(BigInt(demo.launch.feesCollectedEth), 18, 4))}
-          </> : launchStats ? <>
+          {launchStats ? <>
             {statRow(t.tokensCreatedStat, launchStats.tokensCreated.toString())}
             {statRow(t.presalesStat, launchStats.presales.toString())}
             {statRow(t.totalRaisedStat, fmt(launchStats.totalRaised, 18, 3))}
@@ -375,7 +335,7 @@ export default function Admin() {
           <GoldButton busy={busy} disabled={locked} label={t.confirm}
             onPress={() => run(() => app.doFaucetConfig(parseFloat(faucetSoul) || 0, parseFloat(faucetUsdc) || 0, parseFloat(faucetHours) || 0))} />
           <Title>{t.feeToTitle}</Title>
-          <Sub>{t.currentFeeTo}: {app.demoMode ? (demo?.rewards.feeTo || '—') : (stats?.feeTo || '—')}</Sub>
+          <Sub>{t.currentFeeTo}: {stats?.feeTo || '—'}</Sub>
           <Field value={feeTo} onChangeText={setFeeTo} placeholder="0x…" autoCapitalize="none" />
           <GoldButton busy={busy} disabled={locked || !isAddress(feeTo.trim())} label={t.setFeeTo}
             onPress={() => run(() => app.doSetFeeTo(feeTo.trim() as Address), () => setFeeTo(''), t.setFeeTo, [[t.address, feeTo.trim()]])} />
@@ -414,9 +374,8 @@ export default function Admin() {
           <Title>{t.myCodes}</Title>
           {localCodes.length === 0 && <Sub>{t.noActivity}</Sub>}
           {localCodes.map((c) => {
-            const demoCode = demo?.rewards.codes.find((x) => x.hash === c.hash);
-            const redeemed = app.demoMode ? (demoCode?.redeemedCount ?? 0) : (codeChain[c.hash]?.redeemed ?? 0);
-            const active = app.demoMode ? (demoCode?.active ?? true) : (codeChain[c.hash]?.active ?? true);
+            const redeemed = codeChain[c.hash]?.redeemed ?? 0;
+            const active = codeChain[c.hash]?.active ?? true;
             return (
               <View key={c.hash} style={{ gap: 4, borderBottomColor: colors.border, borderBottomWidth: 1, paddingVertical: 8 }}>
                 <Row><Text selectable style={s.value}>{c.code}</Text>
@@ -471,23 +430,24 @@ export default function Admin() {
 
 
         <Card>
-          <Title>🛡 {t.modTitle}{app.demoMode ? ` (${t.demo})` : ''}</Title>
+          <Title>🛡 {t.modTitle}</Title>
           <Sub>{t.escrowCopy}</Sub>
           <Field value={modAddr} onChangeText={setModAddr} placeholder={t.modSearch}
             autoCapitalize="none" autoCorrect={false} maxLength={42} />
           <Row>
             <GhostButton label={t.modSearch} disabled={!isAddress(modAddr.trim())} onPress={() => runLocal(async () => {
               const target = modAddr.trim() as Address;
-              if (app.demoMode && demo) {
-                const r = demoModRecordOf(demo, target);
-                setModProfile(r ? { ...r, address: target } : {
-                  address: target, status: 0, warningCount: 0, lastReason: '', updatedAt: 0, actor: '', flagged: false,
-                });
-              } else {
-                setModProfile(await fetchModRecord(target));
-              }
+              setModProfile(await fetchModRecord(target));
+              const [rw, stk] = await Promise.all([
+                fetchRewards(target).catch(() => null),
+                fetchStaking(target).catch(() => null),
+              ]);
+              setModStats(rw ? {
+                points: rw.points, volume: rw.volume, checkIns: rw.totalCheckIns,
+                staked: (stk?.positions ?? []).filter((x) => x.active).reduce((a, x) => a + x.amount, 0n),
+              } : null);
             })} />
-            {app.demoMode && app.address && (
+            {app.address && (
               <GhostButton label={t.modSelfTest} onPress={() => setModAddr(app.address!)} />
             )}
           </Row>
@@ -497,12 +457,11 @@ export default function Admin() {
             {statRow(t.modStatus, modProfile.status === 2 ? t.modBanned : modProfile.status === 1 ? t.modWarned : t.modNone)}
             {statRow(t.modWarnings, String(modProfile.warningCount))}
             {modProfile.lastReason ? statRow(t.bannedReason, modProfile.lastReason) : null}
-            {app.demoMode && demo && <>
-              {statRow(t.myPoints, String(demo.rewards.points))}
-              {statRow(t.modStaked, `${fmt(demoStakedOf(demo), 18, 2)} SOUL`)}
-              {statRow(t.modVolume, `${fmt(BigInt(demo.rewards.volumeTusdc), 6, 0)} tUSDC`)}
-              {statRow(t.modPresales, String(demo.launch.presales.filter((x) => BigInt(x.myContribution) > 0n).length))}
-              {statRow(t.codeAttempts, String(demo.moderation.invalidCodeAttempts))}
+            {modStats && <>
+              {statRow(t.myPoints, modStats.points.toString())}
+              {statRow(t.modStaked, `${fmt(modStats.staked, 18, 2)} SOUL`)}
+              {statRow(t.modVolume, `${fmt(modStats.volume, 6, 0)} tUSDC`)}
+              {statRow(t.totalCheckins, modStats.checkIns.toString())}
             </>}
           </>}
           <Text style={s.label}>{t.modReason}</Text>
@@ -539,7 +498,7 @@ export default function Admin() {
             </>;
           })()}
           {(() => {
-            const records = app.demoMode && demo ? demo.moderation.records : modLists;
+            const records = modLists;
             const listFor = (label: string, rows: typeof records) => <>
               <Title>{label}</Title>
               {rows.length === 0 ? <Sub>{t.modNoRecords}</Sub> : rows.map((r) => (
@@ -557,11 +516,11 @@ export default function Admin() {
           })()}
           <Title>{t.escrowQueue}</Title>
           {(() => {
-            const cases: (DemoEscrowCase | EscrowCase)[] = app.demoMode && demo ? demo.moderation.cases : escrowCases;
+            const cases: EscrowCase[] = escrowCases;
             if (cases.length === 0) return <Sub>{t.modNoRecords}</Sub>;
             return cases.map((c) => {
-              const soul = typeof c.soul === 'bigint' ? c.soul : BigInt(c.soul);
-              const eth = typeof c.eth === 'bigint' ? c.eth : BigInt(c.eth);
+              const soul = c.soul;
+              const eth = c.eth;
               const releaseOk = c.status === 3 || (c.status === 0 && Date.now() > c.graceEndsAt);
               const statusLabel = [t.escrowStatusSeized, t.escrowStatusAppeal, t.escrowStatusReturned,
                 t.escrowStatusRejected, t.escrowStatusReleased][c.status];
@@ -599,17 +558,15 @@ export default function Admin() {
             });
           })()}
           <Title>{t.modHistory}</Title>
-          {app.demoMode && demo
-            ? (demo.moderation.history.length === 0 ? <Sub>{t.modNoRecords}</Sub>
-              : demo.moderation.history.slice(0, 20).map((h) => (
-                <Text key={h.id} style={s.label}>{fmtDate(h.at)} · {h.action} · {shortAddr(h.address)} · {h.reason}</Text>
-              )))
-            : <Sub>{t.scanNote}</Sub>}
+          {modHistory.length === 0 ? <Sub>{t.modNoRecords}</Sub>
+            : modHistory.slice(0, 20).map((h) => (
+              <Text key={h.hash} style={s.label}>{fmtDate(h.at)} · {h.action} · {shortAddr(h.address)}</Text>
+            ))}
         </Card>
 
 
         <Card>
-          <Title>🏆 {t.lbAdminTitle}{app.demoMode ? ` (${t.demo})` : ''}</Title>
+          <Title>🏆 {t.lbAdminTitle}</Title>
           <Sub>{t.lbTiersNote}</Sub>
           <Row>
             <View style={{ flex: 1 }}><Text style={s.label}>{t.lbMinPoints}</Text>
@@ -627,7 +584,7 @@ export default function Admin() {
           })} />
           <GoldButton busy={busy} label={t.lbFreeze} onPress={() => runLocal(async () => {
             const ranked = lbRanked();
-            const block = app.demoMode ? 'demo' : String(await publicClient(46630).getBlockNumber());
+            const block = String(await publicClient(46630).getBlockNumber());
             const snap = {
               frozenAt: new Date().toISOString(), block, config: lbCfg,
               entries: ranked.map((x) => ({ rank: x.rank, address: x.address, points: x.points, tier: x.tier })),

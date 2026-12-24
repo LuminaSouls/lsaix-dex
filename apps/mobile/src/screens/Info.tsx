@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRoute } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
-import { Card, DemoBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
+import { Card, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { OFFICIAL_LINKS, SUPPORT_EMAIL } from '../config/contracts';
 import { ROBINHOOD_EXPLORER_URL } from '../config/chains';
 import { OfficialLinksList } from '../components/OfficialLinks';
@@ -43,7 +43,7 @@ export default function Info() {
       <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>✦ {t.info}</Title>
         <TestnetBadge compact />
-        <DemoBanner />
+        
         {infoSections(lang).map((sec) => (
           <View key={sec.id} onLayout={(e) => { offsets.current[sec.id] = e.nativeEvent.layout.y; }}>
             <Card style={section === sec.id ? { borderColor: colors.gold } : undefined}>

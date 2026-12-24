@@ -3,11 +3,10 @@ import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } fr
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
+import { Card, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCountdown, fmtDate, parseAmount, shortAddr } from '../utils/format';
-import { demoPresaleState, presaleTokensRequired, type DemoPresale } from '../chain/demo';
-import { fetchPresales, fetchCreationFee, buildMetadataURI, type PresaleView } from '../chain/launch';
+import { fetchPresales, fetchCreationFee, fetchLaunchStats, presaleTokensRequired, buildMetadataURI, type PresaleView } from '../chain/launch';
 import { launchpadDeployed } from '../config/contracts';
 import { tokenBySymbol } from '../config/tokens';
 import { safeHttpsUrl } from '../utils/security';
@@ -23,11 +22,12 @@ type Mode = 'browse' | 'detail' | 'createToken' | 'createPresale' | 'mine';
 export default function Launch() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
-  const netFee = app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth;
+  const netFee = t.gasPaidInEth;
   const [mode, setMode] = useState<Mode>('browse');
   const [selected, setSelected] = useState<PView | null>(null);
   const [chainList, setChainList] = useState<PresaleView[]>([]);
   const [creationFee, setCreationFee] = useState<bigint>(0n);
+  const [projectFeeBps, setProjectFeeBps] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const [contrib, setContrib] = useState('');
@@ -42,29 +42,24 @@ export default function Launch() {
   const [psStartH, setPsStartH] = useState('0'); const [psDays, setPsDays] = useState('7');
   const [psLiq, setPsLiq] = useState('70'); const [psLock, setPsLock] = useState('180');
   const locked = app.chainId === 1;
-  const onChain = !app.demoMode && launchpadDeployed;
+  const onChain = launchpadDeployed;
 
   const load = useCallback(async () => {
     if (!onChain) return;
     setLoading(true);
     try {
-      const [list, fee] = await Promise.all([fetchPresales(app.address), fetchCreationFee()]);
+      const [list, fee, stats] = await Promise.all([
+        fetchPresales(app.address), fetchCreationFee(),
+        fetchLaunchStats().catch(() => null),
+      ]);
       setChainList(list); setCreationFee(fee);
+      if (stats) setProjectFeeBps(stats.projectFeeBps);
     } catch (e) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); }
     finally { setLoading(false); }
   }, [onChain, app.address]);
   useEffect(() => { void load(); }, [load, app.activity.length]);
 
-  const demoList: PView[] = useMemo(() => (app.demo?.launch.presales ?? []).map((p: DemoPresale) => ({
-    id: p.id, symbol: p.symbol, name: p.name, logoUrl: p.logoUrl, description: p.description, mine: p.mine,
-    tokensPerEth: BigInt(p.tokensPerEth), listingTokensPerEth: BigInt(p.listingTokensPerEth),
-    softCap: BigInt(p.softCap), hardCap: BigInt(p.hardCap),
-    minContribution: BigInt(p.minContribution), maxContribution: BigInt(p.maxContribution),
-    startTime: p.startTime, endTime: p.endTime, liquidityBps: p.liquidityBps, lockDays: p.lockDays,
-    raised: BigInt(p.raised), participants: p.participantsBase + (BigInt(p.myContribution) > 0n ? 1 : 0),
-    myContribution: BigInt(p.myContribution), state: demoPresaleState(p),
-  })).reverse(), [app.demo]);
-  const list: PView[] = app.demoMode ? demoList : chainList.map((p) => ({
+  const list: PView[] = chainList.map((p) => ({
     ...p, mine: !!app.address && p.creator.toLowerCase() === app.address.toLowerCase(), tokenAddress: p.token,
   }));
   const sel = selected ? list.find((x) => x.id === selected.id) ?? selected : null;
@@ -93,7 +88,7 @@ export default function Launch() {
           {safeHttpsUrl(p.logoUrl) ? <Image source={{ uri: safeHttpsUrl(p.logoUrl) }} style={{ width: 40, height: 40, borderRadius: 20 }} />
             : <Text style={{ fontSize: 30 }}>🚀</Text>}
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.value} numberOfLines={1}>{p.name} ({p.symbol}){app.demoMode ? ` · ${t.demo}` : ''}</Text>
+            <Text style={s.value} numberOfLines={1}>{p.name} ({p.symbol})</Text>
             <Text style={s.label}>{p.description}</Text>
           </View>
           <View style={{ backgroundColor: colors.bg2, borderColor: stateColor[p.state], borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 }}>
@@ -118,16 +113,16 @@ export default function Launch() {
     } catch { return 0n; }
   }, [psHard, psRate, psListRate, psLiq]);
   const rateNum = parseFloat(psRate) || 0;
-  const myTokens = app.demoMode
-    ? (app.demo?.launch.tokens.filter((x) => x.mine) ?? [])
-    : app.launchedTokens.map((x) => ({ symbol: x.symbol, name: x.name, logoUrl: '', description: '', mine: true }));
+  const myTokens = app.launchedTokens.map((x) => ({
+    symbol: x.symbol, name: x.name, logoUrl: '', description: '', mine: true,
+  }));
 
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>🚀 {t.launch}</Title>
         <TestnetBadge compact />
-        <DemoBanner /><MainnetBanner /><ErrorText text={err} />
+        <MainnetBanner /><ErrorText text={err} />
         <Row>
           <GhostButton label={t.browsePresales} onPress={() => setMode('browse')} />
           <GhostButton label={t.createToken} onPress={() => setMode('createToken')} />
@@ -168,7 +163,7 @@ export default function Launch() {
             <Row><Text style={s.label}>{t.liquidityPct} · {t.lockInfo}</Text>
               <Text style={s.value}>{(sel.liquidityBps / 100).toFixed(0)}% · {sel.lockDays} {t.tierDays}</Text></Row>
             <Row><Text style={s.label}>{t.projectFee}</Text>
-              <Text style={s.value}>{app.demoMode ? ((app.demo?.launch.projectFeeBps ?? 500) / 100).toFixed(2) : '—'}%</Text></Row>
+              <Text style={s.value}>{projectFeeBps === null ? '—' : `${(projectFeeBps / 100).toFixed(2)}%`}</Text></Row>
             <Row><Text style={s.label}>{t.yourContribution}</Text><Text style={s.value}>{fmt(sel.myContribution, 18, 4)} ETH</Text></Row>
             {sel.state === 4 && <Sub>✓ {t.listedInDex}</Sub>}
           </Card>
@@ -197,7 +192,7 @@ export default function Launch() {
 
         {mode === 'createToken' && <Card>
           <Title>{t.createToken}</Title>
-          <Sub>{t.creationFee}: {fmt(app.demoMode ? BigInt(app.demo?.launch.creationFeeEth ?? '0') : creationFee, 18, 4)} ETH{app.demoMode ? ` (${t.simulated})` : ''}</Sub>
+          <Sub>{t.creationFee}: {fmt(creationFee, 18, 4)} ETH</Sub>
           <Field value={tkName} onChangeText={setTkName} placeholder={t.tokenName} maxLength={64} />
           <Field value={tkSymbol} onChangeText={(v) => setTkSymbol(v.toUpperCase())} placeholder={t.tokenSymbol} autoCapitalize="characters" maxLength={12} />
           <Field value={tkSupply} onChangeText={setTkSupply} placeholder={t.totalSupply} keyboardType="number-pad" />
@@ -207,7 +202,7 @@ export default function Launch() {
             label={t.deployToken}
             onPress={() => run(`${t.createToken}: ${tkSymbol.trim()}`,
               [[t.tokenName, tkName.trim()], [t.totalSupply, `${tkSupply} ${tkSymbol.trim()}`],
-               [t.creationFee, `${fmt(app.demoMode ? BigInt(app.demo?.launch.creationFeeEth ?? '0') : creationFee, 18, 4)} ETH`]],
+               [t.creationFee, `${fmt(creationFee, 18, 4)} ETH`]],
               () => app.doCreateToken(tkName.trim(), tkSymbol.trim(), parseAmount(tkSupply, 18), tkLogo.trim(), tkDesc.trim()),
               () => { setPsSymbol(tkSymbol.trim()); setMode('createPresale'); })} />
         </Card>}
@@ -222,7 +217,7 @@ export default function Launch() {
             ))}
           </Row>
           <Field value={psSymbol} onChangeText={(v) => setPsSymbol(v.toUpperCase())} placeholder={t.tokenSymbol} autoCapitalize="characters" maxLength={12} />
-          {!app.demoMode && <Field value={psAddr} onChangeText={setPsAddr} placeholder="0x… token address" autoCapitalize="none" />}
+          <Field value={psAddr} onChangeText={setPsAddr} placeholder="0x… token address" autoCapitalize="none" />
           <Text style={s.label}>{t.balance}: {fmt(app.balances[psSymbol] ?? 0n, 18, 2)} {psSymbol}</Text>
           <Field value={psRate} onChangeText={setPsRate} placeholder={t.tokensPerEth} keyboardType="decimal-pad" />
           <Field value={psListRate} onChangeText={setPsListRate} placeholder={t.listingTokensPerEth} keyboardType="decimal-pad" />
@@ -248,7 +243,7 @@ export default function Launch() {
             <Row><Text style={s.label}>{t.tokensRequired}</Text><Text style={s.value}>{fmt(psRequired, 18, 2)} {psSymbol}</Text></Row>
             <Sub>{t.approveTokens}</Sub>
           </Card>
-          <GoldButton busy={busy} disabled={locked || !psSymbol || (!app.demoMode && !isAddress(psAddr.trim()))}
+          <GoldButton busy={busy} disabled={locked || !psSymbol || !isAddress(psAddr.trim())}
             label={t.createPresale}
             onPress={() => {
               const start = Date.now() + (parseFloat(psStartH) || 0) * 3600000;
