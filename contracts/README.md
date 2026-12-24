@@ -2,12 +2,12 @@
 
 Uniswap-v2-style constant-product AMM (own implementation) plus points,
 staking, daily check-in and a token launchpad, for the LuminaSouls DEX MVP.
-Target network: **Ethereum Sepolia testnet (chainId 11155111)**.
+Target network: **Robinhood Chain testnet testnet (chainId 46630)**.
 Solidity 0.8.24, Hardhat + TypeScript, OpenZeppelin Contracts v5.
 
 > Testnet only. SOUL and the t-prefixed tokens are valueless test tokens.
 > The deployer EOA (project wallet
-> `0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6`) starts as owner / `feeTo` /
+> `0x42633262a611ca54ef0c1b984fe822cb9a3af38c`) starts as owner / `feeTo` /
 > `feeToSetter`; transfer all of these to a multisig before any mainnet use.
 
 ## Contracts
@@ -57,7 +57,7 @@ Fee-on-transfer tokens are **not** supported.
 
 ## Initial prices & liquidity (deploy defaults)
 
-SOUL launches at **1 SOUL = 1 Sepolia ETH**. Reference: 1 ETH = 3,000 tUSDC, so
+SOUL launches at **1 SOUL = 1 Robinhood Chain testnet ETH**. Reference: 1 ETH = 3,000 tUSDC, so
 1 SOUL = 3,000 tUSDC/tUSDT/tDAI = 0.03 tWBTC (tWBTC ref 100,000) =
 150 tLINK (tLINK ref 20). Seven pools are seeded:
 
@@ -71,7 +71,7 @@ SOUL launches at **1 SOUL = 1 Sepolia ETH**. Reference: 1 ETH = 3,000 tUSDC, so
 | SOUL/tWBTC | 10 SOUL + 0.3 tWBTC |
 | SOUL/tLINK | 10 SOUL + 1,500 tLINK |
 
-Total ETH seeded is 0.1 ETH, fitting a 0.2 Sepolia ETH deployer budget
+Total ETH seeded is 0.1 ETH, fitting a 0.2 Robinhood Chain testnet ETH deployer budget
 (the rest covers deployment gas). **Honest warning:** WETH pool depth is
 tiny (0.08 / 0.02 ETH), so ETH trades will suffer very large price impact
 until more liquidity is added. All seeds are env-configurable.
@@ -295,22 +295,22 @@ npx hardhat test            # 155 tests
 npm run deploy:local        # smoke deploy on in-process Hardhat network
 ```
 
-## Deploy to Sepolia
+## Deploy to Robinhood Chain testnet
 
 1. Use the dedicated **testnet-only** deployer wallet
-   (`0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6`), funded with Sepolia ETH
+   (`0x42633262a611ca54ef0c1b984fe822cb9a3af38c`), funded with Robinhood Chain testnet ETH
    (0.2 ETH covers the 0.1 ETH seed + gas at default settings).
-2. Copy `.env.example` to `.env` and set `SEPOLIA_RPC_URL` and
+2. Copy `.env.example` to `.env` and set `ROBINHOOD_RPC_URL` and
    `DEPLOYER_PRIVATE_KEY`. Never commit `.env`.
 3. Optionally override seed/faucet/staking amounts via env (see
    `.env.example`).
 4. Run:
 
    ```bash
-   npm run deploy:sepolia
+   npm run deploy:robinhood
    ```
 
-   The script refuses any chainId other than 11155111 (Sepolia) — local
+   The script refuses any chainId other than 46630 (Robinhood Chain testnet) — local
    Hardhat/localhost (31337) is the only other allowed target — deploys all
    tokens, factory, router, points, staking, check-in, faucet, token
    factory, LP locker, launchpad, moderation, confiscation escrow and
@@ -322,4 +322,4 @@ npm run deploy:local        # smoke deploy on in-process Hardhat network
    escrow unbanner role; creates and seeds the seven pools; configures
    and funds the faucet; funds the staking rewards pool (default 100,000
    SOUL); and writes all addresses plus `deploymentBlock` to
-   `deployments/sepolia.json` (`deployments/local.json` for local runs).
+   `deployments/robinhoodTestnet.json` (`deployments/local.json` for local runs).

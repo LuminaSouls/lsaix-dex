@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Address } from 'viem';
-import { isDeployed, isOwnerAddress, moderationDeployed, escrowDeployed } from '../config';
+import { TRADING_CHAIN_ID, isDeployed, isOwnerAddress, moderationDeployed, escrowDeployed } from '../config';
 import { t as translate, isLang, type Lang, type MsgKey } from '../i18n';
 import {
   loadDemo, saveDemo, resetDemo as resetDemoState, demoOwnerKey, demoModRecordOf, demoCaseOf,
@@ -309,7 +309,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     addressRef.current = next;
     setAutoAccount(account as Parameters<typeof setAutoAccount>[0]);
     setAddress(next);
-    setChainId(account ? 11155111 : null);
+    setChainId(account ? TRADING_CHAIN_ID : null);
     if (switched) {
       // Nothing wallet-scoped survives a switch: balances, points,
       // pool shares, staking, moderation/escrow, invalid-code count,
@@ -417,7 +417,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       !== address.toLowerCase()) throw new Error('NO_WALLET');
     return secret;
   }, [address]);
-  const switchChain = useCallback(async () => { /* pinned to Sepolia */ }, []);
+  const switchChain = useCallback(async () => { /* pinned to Robinhood Chain Testnet */ }, []);
 
   const toggleFavorite = useCallback((sym: string) => {
     setFavorites((prev) => {

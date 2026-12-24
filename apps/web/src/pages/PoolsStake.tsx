@@ -14,7 +14,7 @@ import { addLiquidityOnchain, claimStakingPointsOnchain, claimStakingRewardsOnch
 export function PoolsPage() {
   const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, refreshOnchain, onchainPools, onchainBalances, go } = useApp();
   const tx = useTxConfirm();
-  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
+  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 ETH';
   const [a, setA] = useState<TokenSymbol>('SOUL');
   const [b, setB] = useState<TokenSymbol>('tUSDC');
   const [amtA, setAmtA] = useState('1');
@@ -141,7 +141,7 @@ export function PoolsPage() {
                       <span style={{ marginInlineStart: -12 }}><TokenIcon sym={p.b} size={36} /></span>
                       <b style={{ marginInlineStart: 10, fontSize: 17 }}>{p.a}/{p.b}</b>
                     </span>
-                    <span className="badge testnet">Sepolia</span>
+                    <span className="badge testnet">Robinhood Chain</span>
                   </div>
                   <div className="pool-stats">
                     <div><span className="k">TVL</span><b className="num">{deployed ? '—' : fmtUsdCompact(tvl)}</b></div>
@@ -237,7 +237,7 @@ export function PoolsPage() {
 export function StakePage() {
   const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, lang, refreshOnchain, onchainStaking } = useApp();
   const tx = useTxConfirm();
-  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
+  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 ETH';
   const [tier, setTier] = useState(2);
   const [amount, setAmount] = useState('10');
   const [busy, setBusy] = useState(false);

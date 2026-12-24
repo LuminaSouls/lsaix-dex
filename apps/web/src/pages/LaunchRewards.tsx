@@ -43,7 +43,7 @@ function PresaleCard({ p }: { p: DemoPresale }) {
   const st = presaleStatus(p);
   const pct = BigInt(p.hardCap) > 0n ? Number(BigInt(p.raised) * 10000n / BigInt(p.hardCap)) / 100 : 0;
   const tx = useTxConfirm();
-  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
+  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 ETH';
   const run = (title: string, rows: [string, string][], fn: () => Promise<void> | void) => {
     tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
@@ -137,7 +137,7 @@ export function LaunchPage() {
   });
   const presales = demo.launch.presales.filter((p) => filter === 'all' || presaleStatus(p) === filter);
   const tx = useTxConfirm();
-  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
+  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 ETH';
   const run = (title: string, rows: [string, string][], fn: () => Promise<void> | void) => {
     tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
@@ -344,7 +344,7 @@ export function RewardsPage() {
       readPoints(address).then((v) => setChainVolume(v.volume)).catch(() => undefined);
     }
   }, [deployed, address, refreshCheckin]);
-  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH';
+  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 ETH';
   const balancesLoaded = !deployed || onchainBalances !== null;
   const ethConfirmedZero = deployed && !!address && balancesLoaded
     && (onchainBalances?.ETH ?? 0n) === 0n;
@@ -411,7 +411,7 @@ export function RewardsPage() {
           ) : (
             <button className="btn primary big block" disabled={busy || checkedToday || !balancesLoaded || ethConfirmedZero} onClick={() => tx.confirm({
             title: t('dailyCheckin'), rows: [[t('points'), `+${pointsForCycleDay(cycleDayOfStreak(streak + 1), r.schedule)}`]],
-            platformFeeSoul: null, networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+            platformFeeSoul: null, networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
             closeOnSuccess: true,
             after: () => { setJustCheckedDay(utcDay()); void refreshCheckin(); },
             action: async () => {
@@ -427,7 +427,7 @@ export function RewardsPage() {
           } })}>{checkedToday
             ? <>✓ {t('checkedInToday')} · {t('nextCheckinIn')} <span className="num" dir="ltr">{nextCheckinText}</span></>
             : !balancesLoaded ? t('loading')
-              : ethConfirmedZero ? t('getSepoliaEth')
+              : ethConfirmedZero ? t('getGasEth')
                 : t('checkInNow')}</button>
           )}
         </div>

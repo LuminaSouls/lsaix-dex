@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { PROMO_IMAGE } from '../assets/images';
 import { OfficialLinksList } from '../components/OfficialLinks';
 import {
-  ALL_TOKENS, BUILTIN_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, SEPOLIA_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
+  ALL_TOKENS, BUILTIN_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, GAS_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
   LOGO_IMAGE, badgesDeployed, contractLabel, tokenDisplayName,
-  OWNER_ADDRESS, SUPPORT_EMAIL, ZERO, type ContractKey,
+  EXPLORER_URL, GAS_FAUCET_URL, OWNER_ADDRESS, SUPPORT_EMAIL, TRADING_CHAIN_ID, ZERO, explorerAddressUrl, explorerTxUrl, type ContractKey,
 } from '../config';
 import { formatUnits, type Address } from 'viem';
 import {
@@ -28,10 +27,10 @@ import {
   demoFaucet, demoReviewSocial, demoValueTusdc,
 } from '../lib/demo';
 import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, parseAmount, shortAddr, timeAgo } from '../lib/format';
-import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, sendOnchain, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
+import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, registerReferralCodeOnchain, resolveUidOnchain, sendOnchain, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
 import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
 import { qrMatrix } from '../lib/qr';
-import { addressFromUid, uidForAddress } from '../lib/uid';
+import { addressFromUid, isNumericUid, uidForAddress } from '../lib/uid';
 import {
   hasWalletPassword, privateKeyFromSecret, setWalletPassword, walletPasswordError,
 } from '../lib/localWallet';
@@ -60,7 +59,7 @@ export function WalletPage() {
   const balancesLoaded = !deployed || onchainBalances !== null;
   const bal = (sym: string): bigint => deployed
     ? (onchainBalances?.[sym] ?? 0n) : BigInt(demo.balances[sym] ?? '0');
-  // Live: only real Sepolia tokens. Demo launch tokens exist in demo only.
+  // Live: only real Robinhood Chain tokens. Demo launch tokens exist in demo only.
   const tokenList = deployed ? BUILTIN_TOKENS : ALL_TOKENS;
   const rows = tokenList.map((tok) => {
     const b = bal(tok.symbol);
@@ -89,7 +88,7 @@ export function WalletPage() {
     ? faucetReadyAt - now
     : demo.lastFaucetAt > 0 ? FAUCET_COOLDOWN_MS - (now - demo.lastFaucetAt) : 0;
   const cooldownText = `${String(Math.floor(Math.max(0, cooldownLeft) / 3600000)).padStart(2, '0')}:${String(Math.floor(Math.max(0, cooldownLeft) / 60000) % 60).padStart(2, '0')}:${String(Math.floor(Math.max(0, cooldownLeft) / 1000) % 60).padStart(2, '0')}`;
-  // Faucet gating uses ONLY the confirmed real Sepolia ETH balance: never
+  // Faucet gating uses ONLY the confirmed real ETH balance: never
   // the demo ledger, and never while balances are still loading.
   const realEth = deployed ? onchainBalances?.ETH : undefined;
   const ethConfirmedZero = deployed && !!address && onchainBalances !== null
@@ -97,15 +96,27 @@ export function WalletPage() {
   /* ---- send ---- */
   const [sendSym, setSendSym] = useState('SOUL');
   const [sendMode, setSendMode] = useState<'address' | 'uid'>('address');
+  // Ordered send flow: 1) address or UID? 2) coin 3) amount + where.
+  const [sendStep, setSendStep] = useState<1 | 2 | 3>(1);
   const [sendTo, setSendTo] = useState('');
   const [sendAmt, setSendAmt] = useState('');
   const sendTok = tokenList.find((x) => x.symbol === sendSym) ?? tokenList[0]!;
   const sendBalance = bal(sendTok.symbol);
   const sendRaw = parseAmount(sendAmt, sendTok.symbol);
   const sendToTrim = sendTo.trim();
-  // Send by UID resolves the checksummed LuminaSouls UID to its wallet
-  // address locally; send by address stays the raw 0x path.
-  const uidResolved = sendMode === 'uid' ? addressFromUid(sendToTrim) : null;
+  // Send by UID: the small numeric UID resolves against the platform's
+  // on-chain participants; the legacy long UID still decodes offline.
+  const [uidResolved, setUidResolved] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setUidResolved(sendMode === 'uid' ? addressFromUid(sendToTrim) : null);
+    if (sendMode === 'uid' && isNumericUid(sendToTrim)) {
+      void resolveUidOnchain(sendToTrim)
+        .then((a) => { if (live) setUidResolved(a); })
+        .catch(() => { if (live) setUidResolved(null); });
+    }
+    return () => { live = false; };
+  }, [sendMode, sendToTrim]);
   const sendDest = sendMode === 'uid' ? (uidResolved ?? '') : sendToTrim;
   const sendSelf = !!address && sendDest.toLowerCase() === address.toLowerCase();
   // Sending the full ETH balance can never cover gas on top.
@@ -127,7 +138,7 @@ export function WalletPage() {
           : [[ar ? 'إلى' : 'To', shortAddr(to)] as [string, string]]),
       ],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
       total: `${fmtRaw(amount, sym, 6)} ${sym}`,
       action: async () => {
         setBusy(true);
@@ -174,7 +185,7 @@ export function WalletPage() {
       title: t('claimFaucet'),
       rows: FAUCET_AMOUNTS.map((f) => [f.symbol, `+${f.amount} ${f.symbol}`] as [string, string]),
       platformFeeSoul: null,
-      networkFee: `~${FAUCET_EST_FEE_ETH} Sepolia ETH`,
+      networkFee: `~${FAUCET_EST_FEE_ETH} ETH`,
       closeOnSuccess: true,
       after: () => {
         // Countdown appears as soon as the form closes; the contract read
@@ -210,7 +221,7 @@ export function WalletPage() {
         <Stat k={t('myPoints')} v={deployed
           ? (onchainPoints !== null ? fmtNum(Number(onchainPoints), 0) : '…')
           : fmtNum(demo.rewards.points, 0)} />
-        <Stat k={t('network')} v={chainId === 1 ? 'Mainnet 🔒' : 'Sepolia'} />
+        <Stat k={t('network')} v="Robinhood Chain Testnet" />
       </div>
       {address && uidForAddress(address) && (
         <div className="card uid-card" style={{ marginBottom: 16 }}>
@@ -222,6 +233,20 @@ export function WalletPage() {
             <button type="button" className="btn sm primary" onClick={() => {
               void navigator.clipboard?.writeText(uidForAddress(address)!); toast(t('copied'), 'ok');
             }}>{ar ? 'نسخ UID' : 'Copy UID'}</button>
+            <button type="button" className="btn sm" onClick={() => tx.confirm({
+              title: ar ? 'تفعيل الإرسال عبر UID' : 'Activate send-by-UID',
+              rows: [['UID', uidForAddress(address)!],
+                [ar ? 'المحفظة' : 'Wallet', address]],
+              platformFeeSoul: null,
+              networkFee: t('gasPaidInEth'),
+              total: '0 SOUL',
+              action: async () => {
+                const h = await registerReferralCodeOnchain();
+                addTx(ar ? 'تفعيل UID' : 'UID activation', h);
+                toast(t('success'), 'ok');
+                return h;
+              },
+            })}>{ar ? 'تفعيل UID' : 'Activate UID'}</button>
           </div>
           <p className="xs muted" style={{ marginTop: 8 }}>{ar
             ? 'شارك الـUID ليستلم أي حساب داخل المنصة بإرسال عبر UID، بدل مشاركة عنوان المحفظة.'
@@ -231,7 +256,7 @@ export function WalletPage() {
       <div className="wallet-quick-actions" role="group" aria-label={t('walletActions')}>
         <button type="button" className={`wallet-action${walletPanel === 'send' ? ' active' : ''}`}
           aria-pressed={walletPanel === 'send'}
-          onClick={() => setWalletPanel((v) => v === 'send' ? null : 'send')}>
+          onClick={() => { setSendStep(1); setWalletPanel((v) => v === 'send' ? null : 'send'); }}>
           <NavIcon name="send" size={25} /><span>{t('send')}</span>
         </button>
         <button type="button" className={`wallet-action${walletPanel === 'receive' ? ' active' : ''}`}
@@ -250,13 +275,35 @@ export function WalletPage() {
       <div className="card" id="sec-send">
         <h3><span className="row" style={{ gap: 8 }}>
           <NavIcon name="send" size={20} />{t('send')}</span></h3>
+        <p className="small muted" aria-live="polite">
+          {ar ? `الخطوة ${sendStep} من 3: ` : `Step ${sendStep} of 3: `}
+          <b>{sendStep === 1
+            ? (ar ? 'عبر العنوان ولا UID؟' : 'By address or UID?')
+            : sendStep === 2
+              ? (ar ? 'اختر العملة' : 'Choose the coin')
+              : (ar ? 'هدفع كام ولأي عنوان؟' : 'How much, and to which address?')}</b>
+        </p>
+        {sendStep === 1 && (<>
+        <div className="row" style={{ gap: 10 }} role="group"
+          aria-label={ar ? 'طريقة الإرسال' : 'Send method'}>
+          <button type="button" className={`btn grow${sendMode === 'address' ? ' primary' : ''}`}
+            aria-pressed={sendMode === 'address'}
+            onClick={() => { setSendMode('address'); setSendTo(''); setSendStep(2); }}>
+            {ar ? 'إرسال إلى عنوان' : 'Send to address'}</button>
+          <button type="button" className={`btn grow${sendMode === 'uid' ? ' primary' : ''}`}
+            aria-pressed={sendMode === 'uid'}
+            onClick={() => { setSendMode('uid'); setSendTo(''); setSendStep(2); }}>
+            {ar ? 'إرسال عبر UID' : 'Send by UID'}</button>
+        </div>
+        </>)}
+        {sendStep === 2 && (<>
         <div className="field"><span>{t('chooseToken')}</span>
           <div className="token-choice-grid">
             {tokenList.map((tok) => (
               <button key={tok.symbol} type="button"
                 className={`token-choice${sendTok.symbol === tok.symbol ? ' selected' : ''}`}
                 aria-pressed={sendTok.symbol === tok.symbol}
-                onClick={() => setSendSym(tok.symbol)}>
+                onClick={() => { setSendSym(tok.symbol); setSendStep(3); }}>
                 <TokenIcon sym={tok.symbol} size={30} />
                 <span className="grow"><b>{tok.symbol}</b><br />
                   <span className="xs muted">{tokenDisplayName(tok, lang)}</span></span>
@@ -265,31 +312,30 @@ export function WalletPage() {
             ))}
           </div>
         </div>
-        <div className="row" style={{ gap: 10 }} role="group"
-          aria-label={ar ? 'طريقة الإرسال' : 'Send method'}>
-          <button type="button" className={`btn grow${sendMode === 'address' ? ' primary' : ''}`}
-            aria-pressed={sendMode === 'address'}
-            onClick={() => { setSendMode('address'); setSendTo(''); }}>
-            {ar ? 'إرسال إلى عنوان' : 'Send to address'}</button>
-          <button type="button" className={`btn grow${sendMode === 'uid' ? ' primary' : ''}`}
-            aria-pressed={sendMode === 'uid'}
-            onClick={() => { setSendMode('uid'); setSendTo(''); }}>
-            {ar ? 'إرسال عبر UID' : 'Send by UID'}</button>
-        </div>
+        <button type="button" className="btn ghost block"
+          onClick={() => setSendStep(1)}>{t('back')}</button>
+        </>)}
+        {sendStep === 3 && (<>
         <label className="field"><span>{sendMode === 'uid'
           ? (ar ? 'UID المستلم' : 'Recipient UID')
-          : (ar ? 'عنوان المستلم (Sepolia)' : 'Recipient address (Sepolia)')}</span>
+          : (ar ? 'عنوان المستلم (شبكة Robinhood Chain التجريبية)' : 'Recipient address (Robinhood Chain Testnet)')}</span>
           <input className="input mono" dir="ltr"
-            maxLength={sendMode === 'uid' ? 48 : 42}
-            placeholder={sendMode === 'uid' ? 'LS-XXXX-XXXX-…' : '0x…'}
-            value={sendTo} onChange={(e) => setSendTo(e.target.value)} /></label>
+            maxLength={sendMode === 'uid' ? 10 : 42}
+            inputMode={sendMode === 'uid' ? 'numeric' : undefined}
+            placeholder={sendMode === 'uid' ? '1234567890' : '0x…'}
+            value={sendTo}
+            onChange={(e) => setSendTo(sendMode === 'uid'
+              ? e.target.value.replace(/[^0-9]/g, '') : e.target.value)} /></label>
         {sendMode === 'uid' && uidResolved && (
           <p className="small muted">{ar ? 'محفظة المستلم: ' : 'Recipient wallet: '}
             <b className="mono num" dir="ltr">{uidResolved}</b></p>)}
         {sendToTrim !== '' && sendMode === 'address' && !isAddressLike(sendToTrim) && (
           <p className="small danger">{ar ? 'العنوان غير صالح؛ يجب أن يبدأ بـ0x متبوعًا بـ40 حرفًا سداسيًا عشريًا.' : 'Invalid address — must be 0x followed by 40 hex characters.'}</p>)}
         {sendToTrim !== '' && sendMode === 'uid' && !uidResolved && (
-          <p className="small danger">{ar ? 'الـUID غير صالح؛ تحقق منه بالكامل مع فواصله.' : 'Invalid UID — check the full UID including its groups.'}</p>)}
+          <p className="small danger">{isNumericUid(sendToTrim)
+            ? (ar ? 'جارٍ البحث عن UID… إن لم يظهر فالمحفظة بلا نشاط على المنصة بعد، أو الرقم غير صحيح.'
+              : 'Looking up UID… if it does not resolve, that wallet has no platform activity yet, or the number is wrong.')
+            : (ar ? 'الـUID أرقام فقط من 10 خانات.' : 'UID is digits only, 10 numbers.')}</p>)}
         {sendSelf && <p className="small danger">{ar ? 'هذا هو حسابك نفسه.' : 'That is your own account.'}</p>}
         <label className="field"><span>{ar ? 'المبلغ' : 'Amount'} · {ar ? 'المتاح' : 'Available'}:{' '}
           <b className="num">{balancesLoaded ? `${fmtRaw(sendBalance, sendTok.symbol, 6)} ${sendTok.symbol}` : '…'}</b></span>
@@ -307,6 +353,12 @@ export function WalletPage() {
           <p className="small danger">{ar ? 'المبلغ أكبر من رصيدك.' : 'Amount exceeds your balance.'}</p>)}
         {sendEthAll && sendRaw <= sendBalance && (
           <p className="small danger">{ar ? 'احتفظ بكمية من ETH لرسوم الشبكة؛ لا يمكنك إرسال الرصيد بالكامل.' : 'Keep some ETH for the network fee — you cannot send the full balance.'}</p>)}
+        <div className="kv"><span className="k">{ar ? 'هدفع' : 'You pay'}</span>
+          <span className="v num"><b>{sendAmt || '0'} {sendTok.symbol}</b></span></div>
+        <div className="kv"><span className="k">{ar ? 'إلى' : 'To'}</span>
+          <span className="v mono small" dir="ltr">{sendMode === 'uid'
+            ? `UID ${sendToTrim || '—'}${uidResolved ? ` · ${shortAddr(uidResolved)}` : ''}`
+            : (sendToTrim ? shortAddr(sendToTrim) : '—')}</span></div>
         {deployed && !address ? (
           <button className="btn primary big block" onClick={() => go('settings')}>
             {t('connectWallet')}</button>
@@ -315,8 +367,11 @@ export function WalletPage() {
             {ar ? `إرسال ${sendTok.symbol}` : `Send ${sendTok.symbol}`}</button>
         )}
         <p className="xs muted">{ar
-          ? 'الإرسال متاح على شبكة Sepolia التجريبية فقط، والعملات تجريبية بلا قيمة حقيقية. تحقق من العنوان بعناية؛ لا يمكن إلغاء المعاملة بعد إرسالها.'
-          : 'Sepolia testnet only; tokens have no real value. Double-check the address — transfers cannot be undone.'}</p>
+          ? 'الإرسال متاح على شبكة Robinhood Chain التجريبية فقط، والعملات تجريبية بلا قيمة حقيقية. تحقق من العنوان بعناية؛ لا يمكن إلغاء المعاملة بعد إرسالها.'
+          : 'Robinhood Chain testnet only; tokens have no real value. Double-check the address — transfers cannot be undone.'}</p>
+        <button type="button" className="btn ghost block"
+          onClick={() => setSendStep(2)}>{t('back')}</button>
+        </>)}
       </div>
       )}
       {walletPanel === 'receive' && (
@@ -345,8 +400,8 @@ export function WalletPage() {
               void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok');
             }}>{t('copyAddress')}</button>
             <p className="xs muted">{ar
-              ? 'شارك هذا العنوان لاستلام عملات Sepolia التجريبية فقط. لا ترسل أموالًا حقيقية على الشبكة الرئيسية إلى هذا العنوان.'
-              : 'Share this address to receive Sepolia test tokens only. Do not send real mainnet funds to it from here.'}</p>
+              ? 'شارك هذا العنوان لاستلام عملات شبكة Robinhood Chain التجريبية فقط. لا ترسل أموالًا حقيقية على الشبكة الرئيسية إلى هذا العنوان.'
+              : 'Share this address to receive Robinhood Chain test tokens only. Do not send real mainnet funds to it from here.'}</p>
           </>
         ) : (
           <>
@@ -410,7 +465,7 @@ export function WalletPage() {
                   <span className="grow small">{tx.label}<br />
                     <span className="xs muted">{timeAgo(tx.at, lang)}{tx.demo ? ` · ${t('demoBadge')}` : ''}</span></span>
                   {tx.hash && isTxHash(tx.hash) && <a className="small" target="_blank" rel="noopener noreferrer"
-                    href={`https://sepolia.etherscan.io/tx/${tx.hash}`}>{t('viewTx')} ↗</a>}
+                    href={explorerTxUrl(tx.hash)}>{t('viewTx')} ↗</a>}
                 </div>
               ))}
             </div>
@@ -422,11 +477,10 @@ export function WalletPage() {
             {address ? (
               <>
                 <p className="mono" dir="ltr" style={{ overflowWrap: 'anywhere', textAlign: 'center' }}>{address}</p>
-                <p className="small muted">Sepolia · {t('network')}: <span className="num">{chainId ?? '—'}</span>
-                  {chainId === 1 && <> · <span className="danger">{t('mainnetLocked')}</span></>}</p>
+                <p className="small muted">Robinhood Chain Testnet · {t('network')}: <span className="num">{chainId ?? '—'}</span></p>
                 <div className="row wrap">
                   <button className="btn sm" onClick={() => { void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok'); }}>{t('copyAddress')}</button>
-                  <a className="btn sm" target="_blank" rel="noopener noreferrer" href={`https://sepolia.etherscan.io/address/${address}`}>{t('viewExplorer')} ↗</a>
+                  <a className="btn sm" target="_blank" rel="noopener noreferrer" href={explorerAddressUrl(address)}>{t('viewExplorer')} ↗</a>
                   <button className="btn sm" onClick={disconnect}>{t('disconnect')}</button>
                   <button className="btn sm danger" onClick={() => go('settings')}>{t('deleteWallet')}</button>
                 </div>
@@ -442,7 +496,7 @@ export function WalletPage() {
           </div>
           <div className="card" id="sec-faucet">
             <h3><span className="row" style={{ gap: 8 }}><NavIcon name="faucet" size={20} />{t('faucet')}</span></h3>
-            <p className="small muted">{t('faucetNote')} · {t('faucetEvery24')} · {t('faucetEstFee')}: ~{FAUCET_EST_FEE_ETH} Sepolia ETH</p>
+            <p className="small muted">{t('faucetNote')} · {t('faucetEvery24')} · {t('faucetEstFee')}: ~{FAUCET_EST_FEE_ETH} ETH</p>
             <div className="list">
               {FAUCET_AMOUNTS.map((f) => (
                 <div key={f.symbol} className="list-item">
@@ -453,7 +507,7 @@ export function WalletPage() {
               ))}
             </div>
             {deployed && (
-              <div className="kv"><span className="k">{ar ? 'رصيد Sepolia ETH الحقيقي' : 'Real Sepolia ETH balance'}</span>
+              <div className="kv"><span className="k">{ar ? 'رصيد ETH الحقيقي' : 'Real ETH balance'}</span>
                 <span className="v num">{!address ? '—'
                   : realEth === undefined ? t('loading')
                     : `${fmtRaw(realEth, 'ETH', 6)} ETH`}</span></div>
@@ -462,11 +516,11 @@ export function WalletPage() {
               <p className="small muted">{ar ? 'نحدّث رصيدك الفعلي من الشبكة…' : 'Refreshing your real balance from the network…'}</p>)}
             {ethConfirmedZero && (
               <p className="small">⚠️ {ar
-                ? 'رصيد Sepolia ETH الفعلي المؤكد صفر، لذلك زر المطالبة معطّل حتى تحصل على ETH للرسوم من صنبور رسمي:'
-                : 'Your confirmed real Sepolia ETH balance is zero, so claiming is disabled until you top up ETH for gas from an official faucet:'}</p>)}
-            <p className="small muted">⛽ {t('getSepoliaEth')}:</p>
+                ? 'رصيد ETH الفعلي المؤكد صفر، لذلك زر المطالبة معطّل حتى تحصل على ETH للرسوم من صنبور رسمي:'
+                : 'Your confirmed real ETH balance is zero, so claiming is disabled until you top up ETH for gas from an official faucet:'}</p>)}
+            <p className="small muted">⛽ {t('getGasEth')}:</p>
             <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
-              {SEPOLIA_FAUCETS.map((f) => (
+              {GAS_FAUCETS.map((f) => (
                 <a key={f.url} className="btn sm" href={f.url} target="_blank" rel="noopener noreferrer">{f.name} ↗</a>
               ))}
             </div>
@@ -568,11 +622,11 @@ export function AboutPage() {
         </div>
         <div className="card">
           <h2>{t('testnetBadge')}</h2>
-          <img onError={(e) => { e.currentTarget.style.display = 'none'; }} src={PROMO_IMAGE} loading="lazy" decoding="async" alt="LuminaSouls DEX Sepolia Testnet" style={{ borderRadius: 14, marginBottom: 12 }} />
-          <div className="kv"><span className="k">{t('network')}</span><span className="v">Ethereum Sepolia · <span className="num">11155111</span></span></div>
-          <div className="kv"><span className="k">Mainnet</span><span className="v danger">🔒 {t('readOnly')}</span></div>
+          <div className="kv"><span className="k">{t('network')}</span><span className="v">Robinhood Chain Testnet · <span className="num">46630</span></span></div>
+          <div className="kv"><span className="k">{t('getGasEth')}</span><span className="v"><a href={GAS_FAUCET_URL} target="_blank" rel="noopener noreferrer">faucet.testnet.chain.robinhood.com ↗</a></span></div>
+          <div className="kv"><span className="k">{t('viewExplorer')}</span><span className="v"><a href={EXPLORER_URL} target="_blank" rel="noopener noreferrer">explorer.testnet.chain.robinhood.com ↗</a></span></div>
           <div className="kv"><span className="k">{t('ownerWallet')}</span><span className="v mono">{shortAddr(OWNER_ADDRESS)}</span></div>
-          <div className="kv"><span className="k">SOUL</span><span className="v num">1 SOUL = 1 Sepolia ETH = 3,000 tUSDC</span></div>
+          <div className="kv"><span className="k">SOUL</span><span className="v num">1 SOUL = 1 ETH = 3,000 tUSDC</span></div>
           <p className="small muted" style={{ marginTop: 8 }}>
             {lang === 'ar'
               ? 'كل العملات على هذه المنصة تجريبية وبلا قيمة حقيقية. لا ترسل أبدًا أموالًا حقيقية أو عبارة استرداد لأي شخص.'
@@ -638,7 +692,7 @@ export function BannedPage() {
             <button className="btn sm" style={{ marginTop: 12 }} onClick={() => {
               const target = (address ?? '0x000000000000000000000000000000000000dEaD') as Address;
               tx.confirm({ title: t('demoUnbanSelf'), rows: [[t('txFrom'), shortAddr(target)]],
-                platformFeeSoul: null, networkFee: '~0.0003 Sepolia ETH',
+                platformFeeSoul: null, networkFee: '~0.0003 ETH',
                 action: () => doModAction('unban', target, 'demo self-test') });
             }}>{t('demoUnbanSelf')}</button>
           )}
@@ -672,7 +726,7 @@ export function BannedPage() {
               <button className="btn primary big block" disabled={busy || !text.trim()} onClick={() => {
                 tx.confirm({ title: t('appealTitle'), rows: [[t('caseId'), `#${c.id}`]],
                   platformFeeSoul: null,
-                  networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+                  networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
                   action: async () => { setBusy(true);
                     try { await app.doSubmitAppeal(c.id, text, evidence.trim(), contact.trim());
                       toast(t('appealSent'), 'ok'); }
@@ -828,7 +882,7 @@ export function AdminPage() {
   const run = (fn: () => Promise<void> | void, title?: string, rows?: [string, string][]) => {
     tx.confirm({ title: title ?? t('admin'), rows: rows ?? [[t('admin'), t('confirm')]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
   };
   if (!adminUnlocked) {
@@ -1048,7 +1102,7 @@ function ModerationAdmin() {
   const runTx = (title: string, fn: () => Promise<void>) => {
     tx.confirm({ title, rows: [[t('modTitle'), target ? shortAddr(target) : '—']],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
       action: async () => { setBusy(true); try { await fn(); toast(t('success'), 'ok'); }
         finally { setBusy(false); } } });
   };
@@ -1416,8 +1470,8 @@ export function SettingsPage() {
               </div>
             ))}
             <p className="small muted" style={{ marginTop: 8 }}>{t('mainnetNotice')}</p>
-            {address && chainId !== 11155111 && (
-              <button className="btn primary" onClick={() => void switchChain()}>{t('switchSepolia')}</button>
+            {address && chainId !== TRADING_CHAIN_ID && (
+              <button className="btn primary" onClick={() => void switchChain()}>{t('switchNetwork')}</button>
             )}
           </div>
           <div className="card">
@@ -1429,7 +1483,7 @@ export function SettingsPage() {
                   {CONTRACTS[k] === ZERO
                     ? <span className="badge demo">{t('notDeployed')}</span>
                     : <a className="mono small" target="_blank" rel="noopener noreferrer"
-                        href={`https://sepolia.etherscan.io/address/${CONTRACTS[k]}`}>{shortAddr(CONTRACTS[k])} ↗</a>}
+                        href={explorerAddressUrl(CONTRACTS[k])}>{shortAddr(CONTRACTS[k])} ↗</a>}
                 </div>
               ))}
             </div>
