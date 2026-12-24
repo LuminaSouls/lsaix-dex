@@ -60,11 +60,17 @@ check('admin is owner wallet only (no email/Google admin path)', () => {
   assert(!isAdminWallet(designated, null));
   assert(!isAdminWallet('0x3333333333333333333333333333333333333333', designated));
   assert(!isAdminWallet(null, designated));
-  // Settings offers both recovery methods clearly + owner designation,
-  // and never asks for the OKX Google wallet secret.
+  // Settings offers both recovery methods clearly, while the
+  // owner/admin wallet section stays hidden from Settings entirely.
   const settings = readFileSync('src/screens/Settings.tsx', 'utf8');
   assert(settings.includes('t.restorePhrase') && settings.includes('t.restoreKey'));
-  assert(settings.includes('designateOwnerWallet') && settings.includes('t.okxOwnerNote'));
+  assert(!settings.includes('designateOwnerWallet') && !settings.includes('t.okxOwnerNote')
+    && !settings.includes('t.ownerAdminTitle') && !settings.includes('app.ownerAddress'));
+  // No duplicate native header above Settings (GlobalHeader + the
+  // in-screen title already cover it; the extra header was a big
+  // empty band at the top).
+  const appTsx = readFileSync('App.tsx', 'utf8');
+  assert(/name="Settings"[^>]*headerShown: false/.test(appTsx));
   const onboarding = readFileSync('src/screens/Onboarding.tsx', 'utf8');
   assert(onboarding.includes('t.restorePhrase') && onboarding.includes('t.restoreKey'));
 });

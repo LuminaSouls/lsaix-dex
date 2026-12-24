@@ -53,7 +53,10 @@ function MoreStack() {
       <Stack.Screen name="Referral" component={Referral} options={{ title: app.t.inviteFriend }} />
       <Stack.Screen name="NftMint" component={NftMint} options={{ title: app.t.nftMint }} />
       <Stack.Screen name="Admin" component={Admin} options={{ title: app.t.adminTitle }} />
-      <Stack.Screen name="Settings" component={Settings} options={{ title: app.t.settings }} />
+      {/* No native stack header here: GlobalHeader already sits above
+          every screen and Settings renders its own title, so a second
+          header only added a large empty band at the top. */}
+      <Stack.Screen name="Settings" component={Settings} options={{ title: app.t.settings, headerShown: false }} />
       <Stack.Screen name="Info" component={Info} options={{ title: app.t.info }} />
     </Stack.Navigator>
   );

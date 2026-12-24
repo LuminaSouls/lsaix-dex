@@ -88,7 +88,7 @@ const ar: InfoSectionContent[] = [
       ] },
       { h: 'صلاحيات الإدارة', lines: [
         'المالك يستطيع: ضبط الرسوم ضمن الحد، إنشاء رموز نقاط، اعتماد مهام المتابعة، منح نقاط، إيقاف الصنبور/الإطلاق، والتحذير/الحظر عند مخالفة القواعد.',
-        'الأدمن بمحفظة المالك فقط. محفظة المشروع الحالية في OKX بتسجيل دخول جوجل وبدون عبارة استرداد، فلا يطلب التطبيق سرّها أبدًا. لاحقًا يستطيع المالك استرداد محفظة مالك جديدة داخل التطبيق بعبارة الاسترداد أو المفتاح الخاص (من شاشة البداية أو الإعدادات) ثم تعيينها محفظة مالك/أدمن على الجهاز من الإعدادات؛ توصيل محفظة خارجية مثل OKX غير متاح حاليًا. إجراءات العقود على السلسلة تظل onlyOwner حتى تُنقل ملكيتها للمحفظة الجديدة.',
+        'الأدمن بمحفظة المالك فقط، وإنشاء محفظة جديدة لا يجعلها محفظة مالك تلقائيًا: صلاحية الإدارة مربوطة بعنوان المالك المسجل في العقود وإعدادات المنصة، وإجراءات العقود على السلسلة محمية بـ onlyOwner.',
         'المصادرة تشمل فقط الأصول المحتجزة داخل عقود المنصة (نقاط/تخزين/تخصيص بيع مسبق) — أصولك خارج عقود المنصة لا يمكن مصائرتها أبدًا.',
       ] },
       { h: 'ضمان الاستئناف (Escrow)', lines: [
@@ -243,7 +243,7 @@ const en: InfoSectionContent[] = [
         'Your wallet key is encrypted on your device and never reaches us or any server; signing happens locally after you confirm in the transaction form, and showing the recovery phrase or private key sits behind a warning and biometric/device lock.',
         'There is no Google sign-in: your wallet is created or recovered from its recovery phrase on your device and stored encrypted there. The optional Google Drive backup is encrypted on your device with a password you choose before upload, so Google cannot read it or open your wallet.',
         'The Admin page is for the owner wallet only — other wallets never see it, and its on-chain actions are signed by the owner wallet.',
-        'The current project wallet lives in OKX behind Google sign-in with no recovery phrase, so the app never asks for its secret. Later, the owner can recover a new owner wallet inside the app by recovery phrase or private key (start screen or Settings) and designate it as the owner/admin wallet on the device in Settings; connecting an external wallet such as OKX is not available yet. On-chain contract actions stay onlyOwner until ownership is transferred to the new wallet.',
+        'Creating a new wallet does not make it the owner wallet: admin access is tied to the owner address registered in the contracts and platform settings, and on-chain contract actions stay protected by onlyOwner.',
       ] },
       { h: 'Limits to know', lines: [
         'Test wallet: never send real funds to it. Your recovery phrase is your responsibility — losing it means losing the wallet.',

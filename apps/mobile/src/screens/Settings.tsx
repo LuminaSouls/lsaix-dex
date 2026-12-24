@@ -121,33 +121,9 @@ export default function Settings() {
           <Sub>{t.walletLocalNote}</Sub>
         </Card>
 
-        {/* ---- Owner / admin wallet + recover another wallet ---- */}
+        {/* ---- Recover another wallet. The owner/admin wallet section
+             is intentionally not shown in Settings. ---- */}
         <Card>
-          <Title>⚑ {t.ownerAdminTitle}</Title>
-          <Sub>{t.contractOwnerWallet}:</Sub>
-          <Text selectable style={{ color: colors.text, fontSize: 12 }}>{app.ownerAddress}</Text>
-          <Sub>{t.okxOwnerNote}</Sub>
-          <Sub>{t.connectOwnerUnavailable}</Sub>
-          {!!app.designatedOwner && (<>
-            <Sub>{t.designatedOwnerWallet}:</Sub>
-            <Text selectable style={{ color: colors.text, fontSize: 12 }}>{app.designatedOwner}</Text>
-          </>)}
-          {app.isOwner && <Sub>{t.ownerAdminActive}</Sub>}
-          <GoldButton label={t.designateOwner} busy={busy} disabled={!app.address}
-            onPress={() => Alert.alert(t.ownerAdminTitle, t.designateOwnerWarn, [
-              { text: t.cancel, style: 'cancel' },
-              { text: t.confirm, onPress: () => run(async () => {
-                if (app.biometricEnabled
-                  && !(await biometricGate(t.ownerAdminTitle))) {
-                  throw new Error(t.authRequired);
-                }
-                await app.designateOwnerWallet();
-              }) },
-            ])} />
-          {!!app.designatedOwner && (
-            <GhostButton label={t.clearDesignatedOwner} disabled={busy}
-              onPress={() => run(app.clearDesignatedOwner)} />
-          )}
           <Title>{t.restoreOtherWallet}</Title>
           <Sub>{t.restoreOtherNote}</Sub>
           <GhostButton label={t.restorePhrase} disabled={busy}
