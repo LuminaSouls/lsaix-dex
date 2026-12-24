@@ -18,7 +18,7 @@ import { Card, DemoBanner, ErrorText, Field, ConfirmPair, GhostButton, GoldButto
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtDate, parseAmount, shortAddr } from '../utils/format';
 import { codeHashOf, demoTotalStaked, STAKE_TIERS } from '../chain/demo';
-import { fetchAdminStats, fetchPendingSocial, fetchCodeOnChain, type AdminStats } from '../chain/rewards';
+import { fetchAdminStats, fetchPendingDiscord, fetchPendingSocial, fetchCodeOnChain, type AdminStats } from '../chain/rewards';
 import { fetchLaunchStats, type LaunchStats } from '../chain/launch';
 import { tokenBySymbol } from '../config/tokens';
 import { BadgeAdminManager } from '../components/Badges';
@@ -151,6 +151,7 @@ export default function Admin() {
   const [launchStats, setLaunchStats] = useState<LaunchStats | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
   const [pending, setPending] = useState<Address[]>([]);
+  const [pendingDiscord, setPendingDiscord] = useState<Address[]>([]);
   const [localCodes, setLocalCodes] = useState<LocalCode[]>([]);
   const [codeChain, setCodeChain] = useState<Record<string, { redeemed: number; active: boolean }>>({});
   const [newCode, setNewCode] = useState<string | null>(null);
@@ -188,10 +189,10 @@ export default function Admin() {
     if (app.demoMode) return;
     setLoadingStats(true); setErr(null);
     try {
-      const [st, ls, pend] = await Promise.all([
-        fetchAdminStats(), fetchLaunchStats().catch(() => null), fetchPendingSocial(),
+      const [st, ls, pend, pendDiscord] = await Promise.all([
+        fetchAdminStats(), fetchLaunchStats().catch(() => null), fetchPendingSocial(), fetchPendingDiscord(),
       ]);
-      setStats(st); setLaunchStats(ls); setPending(pend);
+      setStats(st); setLaunchStats(ls); setPending(pend); setPendingDiscord(pendDiscord);
     } catch (e) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); }
     finally { setLoadingStats(false); }
   }, [app.demoMode]);
@@ -274,6 +275,10 @@ export default function Admin() {
     ? (demo?.rewards.social.state === 1 && app.address
         ? [{ user: app.address, handle: demo.rewards.social.handle }] : [])
     : pending.map((user) => ({ user }));
+  const pendingDiscordList: { user: Address; handle?: string }[] = app.demoMode
+    ? (demo?.rewards.discord?.state === 1 && app.address
+        ? [{ user: app.address, handle: demo.rewards.discord.handle }] : [])
+    : pendingDiscord.map((user) => ({ user }));
 
   return (
     <Screen>
@@ -438,6 +443,20 @@ export default function Admin() {
                 disabled={locked || busy}
                 onReject={() => run(() => app.doReviewSocial(p.user, false))}
                 onConfirm={() => run(() => app.doReviewSocial(p.user, true))} />
+            </View>
+          ))}
+        </Card>
+
+        <Card>
+          <Title>{t.discordTitle}</Title>
+          {pendingDiscordList.length === 0 && <Sub>{t.noPendingClaims}</Sub>}
+          {pendingDiscordList.map((p) => (
+            <View key={p.user} style={{ gap: 6 }}>
+              <Text style={s.value}>{shortAddr(p.user)}{p.handle ? ` · ${p.handle}` : ''}</Text>
+              <ConfirmPair rejectLabel={t.rejectClaim} confirmLabel={t.approveClaim}
+                disabled={locked || busy}
+                onReject={() => run(() => app.doReviewDiscord(p.user, false))}
+                onConfirm={() => run(() => app.doReviewDiscord(p.user, true))} />
             </View>
           ))}
         </Card>

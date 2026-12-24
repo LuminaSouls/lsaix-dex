@@ -55,7 +55,7 @@ const ar: InfoSectionContent[] = [
         'تنبيه صريح: لا يوجد عقد عقود آجلة منشور على السلسلة بعد، فهذا القسم حالة محلية موسومة كاختبار على جهازك فقط: المراكز والرصيد والصنبور لا تُرسل إلى السلسلة، والأسعار مرجعية محلية محاكاة وليست أسعار سوق حية، ولا أموال حقيقية. فتح المركز وإغلاقه يمران بنموذج تأكيد يعرض الرسوم (0.05% من قيمة المركز) والهامش والرافعة وسعر التصفية قبل التأكيد أو الرفض.',
       ] },
       { h: '٩) النقاط والتسجيل اليومي والرموز', lines: [
-        'كل 10,000 tUSDC حجم تداول = 10 نقاط، ومتابعة @LuminaSoulsNFT على X (بعد الاعتماد) = 50 نقطة، والتخزين يمنح نقاطًا يومية.',
+        'كل 10,000 tUSDC حجم تداول = 10 نقاط، ومتابعة @LuminaSoulsNFT على X (بعد الاعتماد) = 50 نقطة، ودخول خادم ديسكورد الرسمي وإرسال اسم حسابك أو معرّفك (بعد الاعتماد) = 50 نقطة، والتخزين يمنح نقاطًا يومية.',
         'التسجيل اليومي معاملة على شبكة اختبار Robinhood Chain تدفع رسوم الشبكة: الأيام 1–6 عشر نقاط، اليومان 7 و15 خمسون نقطة، اليوم 30 مئة نقطة. تفويت يوم يعيد السلسلة إلى البداية.',
         'أدخل رمز النقاط في قسم التسجيل اليومي من خيار «لديّ رمز». تُسجّل المحاولات الخاطئة المتكررة وقد تؤدي إلى التحذير أو الحظر.',
         'النقاط تحدد ترتيبك في المتصدرون وجوائز سك الرموز غير القابلة للاستبدال: أول 100 OG، ومن 101–250 WL، ومن 251–500 أولوية FCFS، و200 عشوائيًا من المؤهلين خارج أول 500.',
@@ -97,6 +97,7 @@ const ar: InfoSectionContent[] = [
       ] },
       { h: 'الشبكة والوضع التجريبي', lines: [
         'التداول على Robinhood Chain Testnet فقط؛ الشبكة الرئيسية مقفلة للقراءة فقط ولا يمكن نقل قيمة عليها من هذا التطبيق.',
+        'يُبنى مشروع LuminaSouls ومنصته ليُطلقا على الشبكة الرئيسية لشبكة Robinhood Chain: النسخة الحالية على شبكة الاختبار للتجربة والتحقق، وعند الإطلاق الرسمي سيتم النشر والتداول على الشبكة الرئيسية.',
         'العقود لم تُنشر بعد على شبكة اختبار Robinhood Chain؛ حتى النشر يعمل التطبيق في وضع محاكاة موسوم بوضوح، وكل الأصول تجريبية بلا قيمة حقيقية.',
       ] },
     ],
@@ -184,7 +185,7 @@ const en: InfoSectionContent[] = [
         'Explicit limit: no futures contract is deployed on-chain yet, so this section is labeled local test state on your device only — positions, balance and faucet are not sent on-chain, prices are simulated local reference prices (not live market prices), and there are no real funds. Opening and closing a position go through a confirmation form showing the fee (0.05% of position value), margin, leverage and liquidation price before you confirm or reject.',
       ] },
       { h: '9) Points, daily check-in & codes', lines: [
-        'Every 10,000 tUSDC of trading volume = 10 points, following @LuminaSoulsNFT on X (after approval) = 50 points, and staking earns daily points.',
+        'Every 10,000 tUSDC of trading volume = 10 points, following @LuminaSoulsNFT on X (after approval) = 50 points, joining the official Discord server and submitting your username or ID (after approval) = 50 points, and staking earns daily points.',
         'Daily check-in is a Robinhood Chain Testnet transaction you pay gas for: days 1–6 = 10 pts, days 7 & 15 = 50 pts, day 30 = 100 pts. Missing a day restarts the streak.',
         'Redeem a points code in Daily Check-in → “I have a code”. Repeated invalid attempts are recorded and may lead to a warning/ban.',
         'Points set your leaderboard rank and NFT mint rewards: top 100 OG, 101–250 WL, 251–500 FCFS priority, plus 200 drawn randomly from eligible below 500.',
@@ -225,6 +226,7 @@ const en: InfoSectionContent[] = [
       ] },
       { h: 'Network & demo mode', lines: [
         'Trading is Robinhood Chain Testnet only; mainnet is locked read-only and no value can move on it from this app.',
+        'The LuminaSouls project and its platform are being built to launch on the Robinhood Chain mainnet: the current version runs on the testnet for testing and verification, and at the official launch, deployment and trading will take place on mainnet.',
         'Contracts are not deployed on Robinhood Chain Testnet yet; until deployment the app runs in a clearly labeled simulation, and all assets are test assets with no real value.',
       ] },
     ],

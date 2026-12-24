@@ -7,7 +7,7 @@ import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBan
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtCompactNum, fmtCountdown, shortAddr } from '../utils/format';
 import {
-  POINTS_PER_THRESHOLD, SOCIAL_POINTS, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
+  DISCORD_POINTS, POINTS_PER_THRESHOLD, SOCIAL_POINTS, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
   pointsForCycleDay, utcDay,
 } from '../chain/demo';
 import { fetchRewards, type RewardsData } from '../chain/rewards';
@@ -44,7 +44,7 @@ export default function Rewards() {
     return () => clearTimeout(id);
   }, [route.params?.section, route.params?.nonce]);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
-  const [handle, setHandle] = useState(''); const [code, setCode] = useState('');
+  const [handle, setHandle] = useState(''); const [discordId, setDiscordId] = useState(''); const [code, setCode] = useState('');
   const [codeMsg, setCodeMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [lbCfg, setLbCfg] = useState<LeaderboardConfig>(DEFAULT_LB_CONFIG);
   const [lbSearch, setLbSearch] = useState(''); const [lbShown, setLbShown] = useState(50);
@@ -94,6 +94,8 @@ export default function Rewards() {
   const progress = thresholdRaw > 0n ? Number(intoThreshold * 10000n / thresholdRaw) / 100 : 0;
   const socialState = app.demoMode ? (demo?.rewards.social.state ?? 0) : (chain?.socialState ?? 0);
   const socialPts = app.demoMode ? SOCIAL_POINTS : Number(chain?.socialPoints ?? SOCIAL_POINTS);
+  const discordState = app.demoMode ? (demo?.rewards.discord?.state ?? 0) : (chain?.discordState ?? 0);
+  const discordPts = app.demoMode ? DISCORD_POINTS : Number(chain?.discordPoints ?? DISCORD_POINTS);
 
   // Check-in state
   const today = utcDay();
@@ -144,6 +146,7 @@ export default function Rewards() {
     .filter((x) => !lbSearch || x.address.toLowerCase().includes(lbSearch.trim().toLowerCase()))
     .slice(0, lbShown);
   const claimLabel = [t.claimNone, t.claimPending, t.claimApproved, t.claimRejected][socialState] ?? t.claimNone;
+  const discordClaimLabel = [t.claimNone, t.claimPending, t.claimApproved, t.claimRejected][discordState] ?? t.claimNone;
 
   return (
     <Screen>
@@ -229,6 +232,20 @@ export default function Rewards() {
               rows: [[t.xHandle, handle.trim()], [t.nextReward, `+${socialPts} ${t.pts}`]],
               platformFeeSoul: null, networkFee: netFee,
               action: () => app.doSubmitSocial(handle.trim()), after: () => { setHandle(''); void load(); } })} />
+        </Card>
+
+        <Card>
+          <Title>{t.discordTitle}</Title>
+          <Sub>{t.discordDesc} (+{discordPts} {t.pts})</Sub>
+          <Row><Text style={s.label}>{t.pending}</Text><Text style={s.value}>{discordClaimLabel}</Text></Row>
+          {app.demoMode && demo?.rewards.discord?.handle ? <Sub>{demo.rewards.discord.handle}</Sub> : null}
+          <GhostButton label={t.openDiscord} onPress={() => void Linking.openURL(OFFICIAL_LINKS.discord)} />
+          <Field value={discordId} onChangeText={setDiscordId} placeholder={t.discordId} autoCapitalize="none" autoCorrect={false} />
+          <GoldButton busy={busy} disabled={locked || !discordId.trim() || discordState === 1 || discordState === 2}
+            label={t.submitDiscordClaim} onPress={() => tx.confirm({ title: t.discordTitle,
+              rows: [[t.discordId, discordId.trim()], [t.nextReward, `+${discordPts} ${t.pts}`]],
+              platformFeeSoul: null, networkFee: netFee,
+              action: () => app.doSubmitDiscord(discordId.trim()), after: () => { setDiscordId(''); void load(); } })} />
         </Card>
 
         <View onLayout={(e) => { offsets.current.promo = e.nativeEvent.layout.y; }}>

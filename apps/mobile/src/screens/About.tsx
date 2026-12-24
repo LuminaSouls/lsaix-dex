@@ -34,6 +34,10 @@ export default function About() {
           <TestnetBadge compact />
         </Card>
         <Card>
+          <Row><Text style={{ fontSize: 26 }}>♛</Text><Text style={[s.value, { flex: 1 }]}>{t.mainnetTitle}</Text></Row>
+          <Sub>{t.mainnetDesc}</Sub>
+        </Card>
+        <Card>
           <Title>{t.officialLinks}</Title>
           <OfficialLinksList />
         </Card>

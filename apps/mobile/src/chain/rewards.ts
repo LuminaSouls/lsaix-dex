@@ -77,19 +77,22 @@ export async function fetchPointsEvents(): Promise<PointsEvent[]> {
 export interface RewardsData {
   points: bigint; volume: bigint; threshold: bigint; perThreshold: bigint;
   socialPoints: bigint; socialState: number;
+  discordPoints: bigint; discordState: number;
   streak: bigint; lastCheckInDay: bigint; totalCheckIns: bigint;
   canCheckIn: boolean; nextReward: bigint;
   history: PointsEvent[]; leaderboard: { user: string; points: bigint }[];
 }
 export async function fetchRewards(address: Address): Promise<RewardsData> {
   need(CONTRACTS.points, 'POINTS');
-  const [points, volume, threshold, perThreshold, socialPoints, socialState] = await Promise.all([
+  const [points, volume, threshold, perThreshold, socialPoints, socialState, discordPoints, discordState] = await Promise.all([
     read(CONTRACTS.points, PA, 'points', [address]),
     read(CONTRACTS.points, PA, 'cumulativeVolume', [address]),
     read(CONTRACTS.points, PA, 'volumeThreshold'),
     read(CONTRACTS.points, PA, 'pointsPerThreshold'),
     read(CONTRACTS.points, PA, 'socialPoints'),
     read(CONTRACTS.points, PA, 'socialClaimState', [address]),
+    read(CONTRACTS.points, PA, 'discordPoints').catch(() => 50n),
+    read(CONTRACTS.points, PA, 'discordClaimState', [address]).catch(() => 0),
   ]);
   let streak = 0n, lastCheckInDay = 0n, totalCheckIns = 0n, canCheckIn = false, nextReward = 0n;
   if (CONTRACTS.checkin !== ZERO) {
@@ -119,6 +122,7 @@ export async function fetchRewards(address: Address): Promise<RewardsData> {
   leaderboard.sort((a, b) => (b.points > a.points ? 1 : b.points < a.points ? -1 : a.user.localeCompare(b.user)));
   return {
     points, volume, threshold, perThreshold, socialPoints, socialState: Number(socialState),
+    discordPoints: BigInt(discordPoints as bigint), discordState: Number(discordState),
     streak, lastCheckInDay, totalCheckIns, canCheckIn: !!canCheckIn, nextReward,
     history: events.filter((e) => e.user === me).reverse(),
     leaderboard,
@@ -181,6 +185,8 @@ export const claimStakingPointsOnChain = (a: LocalAccount, id: number) =>
 export const checkInOnChain = (a: LocalAccount) => write(a, CONTRACTS.checkin, CA, 'checkIn');
 export const submitSocialOnChain = (a: LocalAccount, handle: string) =>
   write(a, CONTRACTS.points, PA, 'submitSocialClaim', [handle]);
+export const submitDiscordOnChain = (a: LocalAccount, discordId: string) =>
+  write(a, CONTRACTS.points, PA, 'submitDiscordClaim', [discordId]);
 export async function redeemCodeOnChain(account: LocalAccount, code: string): Promise<Hash> {
   need(CONTRACTS.points, 'POINTS');
   // Pre-checks give precise UI errors instead of a bare revert.
@@ -300,12 +306,18 @@ export async function fetchPendingSocial(): Promise<Address[]> {
   if (CONTRACTS.points === ZERO) return [];
   return read(CONTRACTS.points, PA, 'pendingSocialClaims').catch(() => []);
 }
+export async function fetchPendingDiscord(): Promise<Address[]> {
+  if (CONTRACTS.points === ZERO) return [];
+  return read(CONTRACTS.points, PA, 'pendingDiscordClaims').catch(() => []);
+}
 export async function fetchCodeOnChain(hash: string) {
   const c = await read(CONTRACTS.points, PA, 'getCode', [hash]);
   return { points: c[0] as bigint, maxRedemptions: c[1] as bigint, redeemedCount: c[2] as bigint, expiry: c[3] as bigint, active: !!c[4], exists: !!c[5] };
 }
 export const approveSocialOnChain = (a: LocalAccount, user: Address) => write(a, CONTRACTS.points, PA, 'approveSocialClaim', [user]);
 export const rejectSocialOnChain = (a: LocalAccount, user: Address) => write(a, CONTRACTS.points, PA, 'rejectSocialClaim', [user]);
+export const approveDiscordOnChain = (a: LocalAccount, user: Address) => write(a, CONTRACTS.points, PA, 'approveDiscordClaim', [user]);
+export const rejectDiscordOnChain = (a: LocalAccount, user: Address) => write(a, CONTRACTS.points, PA, 'rejectDiscordClaim', [user]);
 export const createCodeOnChain = (a: LocalAccount, hash: string, points: number, maxUsers: number, expirySec: number) =>
   write(a, CONTRACTS.points, PA, 'createCode', [hash, BigInt(points), BigInt(maxUsers), BigInt(expirySec)]);
 export const deactivateCodeOnChain = (a: LocalAccount, hash: string) => write(a, CONTRACTS.points, PA, 'deactivateCode', [hash]);

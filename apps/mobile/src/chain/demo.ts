@@ -21,6 +21,7 @@ export interface DemoRewards {
   positions: DemoPosition[]; codes: DemoCode[];
   checkin: { streak: number; lastDay: number; total: number; history: number[] };
   social: { handle: string; state: number }; // 0 none 1 pending 2 approved 3 rejected
+  discord: { handle: string; state: number }; // Discord join task, independent of X
   referral: { boundReferrer: string; referrerPoints: number; inviteePoints: number;
     referrals: { invitee: string; points: number; at: number }[] };
   totalPointsIssuedExtra: number; feesCollected: Record<string, string>;
@@ -91,10 +92,12 @@ export const STAKE_TIERS = [
 export const VOLUME_THRESHOLD_TUSDC = 10000; // tUSDC (human units)
 export const POINTS_PER_THRESHOLD = 10;
 export const SOCIAL_POINTS = 50;
+export const DISCORD_POINTS = 50;
 export const seedRewards = (): DemoRewards => ({
   points: 0, volumeTusdc: '0', pointsLog: [], positions: [], codes: [],
   checkin: { streak: 0, lastDay: -1, total: 0, history: [] },
   social: { handle: '', state: 0 },
+  discord: { handle: '', state: 0 },
   referral: { boundReferrer: '', referrerPoints: 20, inviteePoints: 50, referrals: [] },
   totalPointsIssuedExtra: 0, feesCollected: {}, feeBps: DEFAULT_FEE_BPS,
   faucetPaused: false, feeTo: '', schedule: [10, 50, 100],
@@ -492,6 +495,22 @@ export function demoReviewSocial(s0: DemoState, approve: boolean): DemoState {
   if (s.rewards.social.state !== 1) throw new Error('NO_PENDING_CLAIM');
   s.rewards.social.state = approve ? 2 : 3;
   if (approve) award(s, SOCIAL_POINTS, 'social-follow');
+  return s;
+}
+
+export function demoSubmitDiscord(s0: DemoState, handle: string): DemoState {
+  const s = clone(s0);
+  s.rewards.discord ??= { handle: '', state: 0 };
+  if (s.rewards.discord.state === 2) throw new Error('ALREADY_APPROVED');
+  s.rewards.discord = { handle: handle.trim(), state: 1 };
+  return s;
+}
+export function demoReviewDiscord(s0: DemoState, approve: boolean): DemoState {
+  const s = clone(s0);
+  s.rewards.discord ??= { handle: '', state: 0 };
+  if (s.rewards.discord.state !== 1) throw new Error('NO_PENDING_CLAIM');
+  s.rewards.discord.state = approve ? 2 : 3;
+  if (approve) award(s, DISCORD_POINTS, 'discord-join');
   return s;
 }
 export function demoCreateCode(s0: DemoState, code: string, points: number, maxRedemptions: number, expiryDays: number): DemoState {
