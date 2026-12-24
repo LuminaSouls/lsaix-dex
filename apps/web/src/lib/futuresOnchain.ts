@@ -1,9 +1,9 @@
-/** LuminaFutures on-chain wiring (Sepolia testnet).
+/** LuminaFutures on-chain wiring (Robinhood Chain testnet).
  *  The contract is deployed (address baked into config, env can
  *  override), so the Futures page reads prices / balances / positions
  *  from the contract and sends real transactions. Reads go through
  *  the batched public client; writes go through the local wallet
- *  after requireTradingWallet() asserts Sepolia (mainnet hard-locked),
+ *  after requireTradingWallet() asserts Robinhood Chain (mainnet hard-locked),
  *  same pattern as lib/badges.ts. Amounts: USDT margin/balance/volume
  *  are 6-decimal, prices are 8-decimal, qty is 18-decimal. */
 import type { Address, Hash } from 'viem';
@@ -14,6 +14,7 @@ export const futuresAbi = [
   { type: 'function', name: 'claimFaucet', stateMutability: 'nonpayable', inputs: [], outputs: [] },
   { type: 'function', name: 'deposit', stateMutability: 'nonpayable', inputs: [{ name: 'amount', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'withdraw', stateMutability: 'nonpayable', inputs: [{ name: 'amount', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'transferBalance', stateMutability: 'nonpayable', inputs: [{ name: 'to', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'openPosition', stateMutability: 'nonpayable',
     inputs: [{ name: 'marketId', type: 'uint256' }, { name: 'isLong', type: 'bool' }, { name: 'margin', type: 'uint256' }, { name: 'leverage', type: 'uint256' }, { name: 'stopLoss', type: 'uint256' }, { name: 'takeProfit', type: 'uint256' }],
     outputs: [{ name: 'id', type: 'uint256' }] },
@@ -192,6 +193,10 @@ export const liquidateOnchain = (id: bigint): Promise<Hash> =>
 /** Withdraw available balance to the wallet as fUSDT. */
 export const withdrawFuturesOnchain = (amount: number): Promise<Hash> =>
   write('withdraw', [usdt6(amount)]);
+/** Free internal transfer to another account (withdraw by UID):
+ *  no platform fee, instant, balance stays inside the platform. */
+export const transferFuturesBalanceOnchain = (to: string, amount: number): Promise<Hash> =>
+  write('transferBalance', [to as Address, usdt6(amount)]);
 /** Deposit fUSDT from the wallet into the futures balance
  *  (needs an ERC20 allowance to the futures contract first). */
 export const depositFuturesOnchain = (amount: number): Promise<Hash> =>

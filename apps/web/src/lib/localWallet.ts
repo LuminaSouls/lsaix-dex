@@ -1,5 +1,5 @@
 /**
- * Local self-custody wallet for the web app (Sepolia testnet only).
+ * Local self-custody wallet for the web app (Robinhood Chain testnet only).
  *
  * No account sign-in of any kind: the user either creates a new wallet
  * (12-word BIP39 recovery phrase, shown once with a save confirmation

@@ -67,6 +67,17 @@ export async function encryptDriveBackup(
   });
 }
 
+/** Public address stored beside the ciphertext, so the UI can show
+ *  which wallet was found BEFORE asking for the registered password.
+ *  The secret itself stays encrypted; decrypt re-validates it. */
+export function peekDriveBackupAddress(json: string): string | null {
+  try {
+    const p = JSON.parse(json) as { address?: string; meta?: { address?: string } };
+    const a = p.address ?? p.meta?.address ?? '';
+    return /^0x[0-9a-fA-F]{40}$/.test(a) ? a : null;
+  } catch { return null; }
+}
+
 /** Decrypt a downloaded backup. Wrong password => BACKUP_DECRYPT_FAILED;
  *  the recovered secret is re-validated and must derive the stored
  *  address, so a tampered backup cannot open a different wallet. */

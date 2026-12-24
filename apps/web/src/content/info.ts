@@ -12,7 +12,7 @@ export interface InfoSectionContent {
 const ar: InfoSectionContent[] = [
   {
     id: 'howto', icon: '◎', title: 'تعليمات الاستخدام',
-    intro: 'دليل خطوة بخطوة لاستخدام LuminaSouls DEX على شبكة Sepolia التجريبية. كل الأموال تجريبية وبلا قيمة حقيقية، والشبكة الرئيسية مقفلة للقراءة فقط.',
+    intro: 'دليل خطوة بخطوة لاستخدام LuminaSouls DEX على شبكة Robinhood Chain التجريبية. كل الأموال تجريبية وبلا قيمة حقيقية، ولا يمكن نقل قيمة على أي شبكة أخرى من هذا التطبيق.',
     blocks: [
       { h: '١) إنشاء محفظتك أو استردادها', lines: [
         'لا يوجد تسجيل دخول بحساب ولا ربط بمحفظة خارجية. عند فتح الموقع أول مرة تظهر شاشة البداية: أنشئ محفظة جديدة أو استرد محفظتك الحالية، بعد الموافقة على الشروط والخصوصية.',
@@ -23,18 +23,18 @@ const ar: InfoSectionContent[] = [
       ] },
       { h: '٢) محفظتك ومعاملاتك', lines: [
         'عنوان محفظتك هو هويتك في المنصة: النقاط والشارات والإحالات وسجل المعاملات مرتبطة به، وسجل كل محفظة يظهر لها وحدها.',
-        'تظهر كل معاملة في نموذج تأكيد داخل المنصة يعرض المبالغ ورسوم المنصة بـSOUL ورسوم شبكة Sepolia بصورة منفصلة، ويمكنك التأكيد أو الرفض قبل التنفيذ.',
+        'تظهر كل معاملة في نموذج تأكيد داخل المنصة يعرض المبالغ ورسوم المنصة بـSOUL ورسوم شبكة Robinhood Chain بصورة منفصلة، ويمكنك التأكيد أو الرفض قبل التنفيذ.',
         'من الإعدادات أو المحفظة يمكنك قفل المحفظة (خروج من الجلسة مع بقائها مشفّرة على الجهاز) أو حذفها من الجهاز نهائيًا بعد تحذير وتأكيد؛ بعد الحذف لا تُفتح إلا بعبارة الاسترداد أو المفتاح الخاص أو النسخة الاحتياطية الاختيارية.',
         'يمكنك عرض عبارة الاسترداد أو المفتاح الخاص من الإعدادات بعد التحذير والتأكيد؛ وأي صفحة تطلبهما منك خارج الإعدادات احتيالية.',
       ] },
       { h: '٣) الحصول على عملات اختبار (الصنبور)', lines: [
         'من المحفظة ← الصنبور: اطلب 0.01 SOUL مجانًا كل 24 ساعة للتجربة.',
-        'تحتاج أيضًا قليلًا من Sepolia ETH لرسوم الغاز التجريبية عند النشر على الشبكة.',
+        'تحتاج أيضًا قليلًا من ETH لرسوم الغاز التجريبية عند النشر على الشبكة.',
       ] },
       { h: '٤) التبديل', lines: [
         'اختر العملة التي تدفعها والتي تستلمها، أدخل المبلغ، وراجع السعر وتأثير السعر والحد الأدنى للاستلام والانزلاق المسموح.',
         'تُخصم رسوم منصة بنسبة 2.5% بـSOUL من كل صفقة وتذهب إلى محفظة المشروع، ويمكن للإدارة زيادتها حتى 5% كحد أقصى. إذا كان رصيد SOUL غير كافٍ للرسوم، تتوقف المعاملة حتى تشتري SOUL.',
-        'السيولة التجريبية ضحلة — الصفقات الكبيرة تحرّك السعر كثيرًا. سعر SOUL المرجعي عند الإطلاق: 1 SOUL = 1 Sepolia ETH.',
+        'السيولة التجريبية ضحلة — الصفقات الكبيرة تحرّك السعر كثيرًا. سعر SOUL المرجعي عند الإطلاق: 1 SOUL = 1 ETH.',
       ] },
       { h: '٥) إضافة السيولة إلى المسبح', lines: [
         'اختر مسبحًا وأضف العملتين بنسبة المسبح لتحصل على حصتك من السيولة ورسوم التداول، ويمكنك سحبها في أي وقت.',
@@ -51,7 +51,7 @@ const ar: InfoSectionContent[] = [
       ] },
       { h: '٨) النقاط والتسجيل اليومي والرموز', lines: [
         'كل 10,000 tUSDC حجم تداول = 10 نقاط، ومتابعة @LuminaSoulsNFT على X (بعد الاعتماد) = 50 نقطة، والتخزين يمنح نقاطًا يومية. وفي العقود الآجلة: كل 50,000 USDT حجم تداول تراكمي (فتح + إغلاق) = 10 نقاط محلية لهذه المحفظة على هذا الجهاز، تظهر في قسم العقود الآجلة وقسم النقاط موسومة بأنها محلية، ولا تُضاف إلى نقاط العقد على سلسلة الكتل ولا إلى المتصدرين.',
-        'التسجيل اليومي معاملة على Sepolia تدفع رسوم الشبكة: الأيام 1–6 عشر نقاط، اليومان 7 و15 خمسون نقطة، اليوم 30 مئة نقطة. تفويت يوم يعيد السلسلة إلى البداية.',
+        'التسجيل اليومي معاملة على شبكة Robinhood Chain التجريبية تدفع رسوم الشبكة: الأيام 1–6 عشر نقاط، اليومان 7 و15 خمسون نقطة، اليوم 30 مئة نقطة. تفويت يوم يعيد السلسلة إلى البداية.',
         'أدخل رمز النقاط في قسم التسجيل اليومي من خيار «لديّ رمز». تُسجّل المحاولات الخاطئة المتكررة وقد تؤدي إلى التحذير أو الحظر.',
         'النقاط تحدد ترتيبك في المتصدرون وجوائز سك الرموز غير القابلة للاستبدال: أول 100 OG، ومن 101–250 WL، ومن 251–500 أولوية FCFS، و200 عشوائيًا من المؤهلين خارج أول 500.',
       ] },
@@ -98,8 +98,8 @@ const ar: InfoSectionContent[] = [
         'قدّم دليلك أنك لم تغش: إن ثبت أن الحظر خطأ تُعاد إليك كل الأصول بالكامل. لا تُحوَّل للمشروع إلا بعد رفض الاستئناف أو انتهاء مهلته وفترة السماح.',
       ] },
       { h: 'الشبكة والوضع التجريبي', lines: [
-        'التداول على Ethereum Sepolia فقط؛ الشبكة الرئيسية مقفلة للقراءة فقط ولا يمكن نقل قيمة عليها من هذا التطبيق.',
-        'العقود منشورة على Sepolia (بلوك 12391590) والمنصة تعمل حيًا على الشبكة؛ كل الأصول تجريبية بلا قيمة حقيقية.',
+        'التداول على شبكة Robinhood Chain التجريبية فقط، ولا يمكن نقل قيمة على أي شبكة أخرى من هذا التطبيق.',
+        'العقود غير منشورة بعد على شبكة Robinhood Chain التجريبية؛ تعمل المنصة في وضع محاكاة موسوم حتى تُنشر العقود وتُضبط عناوينها، وكل الأصول تجريبية بلا قيمة حقيقية.',
       ] },
     ],
   },
@@ -129,13 +129,13 @@ const ar: InfoSectionContent[] = [
     intro: 'تواصل معنا عبر القنوات الرسمية فقط. الدعم لن يطلب عبارة الاسترداد أو المفتاح الخاص أو الرمز السري أبدًا.',
     blocks: [
       { h: 'أسئلة شائعة', lines: [
-        'لماذا لا يعمل التداول؟ تأكد أنك على Sepolia — الشبكة الرئيسية مقفلة للقراءة فقط.',
+        'لماذا لا يعمل التداول؟ تأكد أنك على شبكة Robinhood Chain التجريبية، فهي الشبكة الوحيدة المتاحة في هذا التطبيق.',
         'الصنبور لا يعطيني؟ توجد فترة انتظار بين المطالبات، وإساءة الاستخدام قد تؤدي للتحذير.',
         'الرمز لا يعمل؟ قد يكون منتهيًا أو مستنفدًا أو مستخدمًا منك من قبل. المحاولات الخاطئة المتكررة تُسجّل.',
         'إذا فاتك يوم تسجيل، تعود السلسلة إلى البداية. سجّل يوميًا؛ يبدأ اليوم عند منتصف الليل بتوقيت UTC.',
         'حُظرت وأرى أن الحظر خطأ؟ قدّم استئنافًا من شاشة الحظر مع الدليل؛ أصولك المحتجزة تبقى في حساب الاحتجاز وتُعاد بالكامل إن ثبت الخطأ.',
         'إذا فقدت الوصول إلى محفظتك، استردها بعبارة الاسترداد أو المفتاح الخاص، أو من النسخة الاحتياطية الاختيارية المشفّرة على Google Drive إن كنت قد رفعتها. لا نملك مفاتيحك ولا نستطيع استعادتها لك.',
-        'هل المعاملات حقيقية؟ نعم، على شبكة Sepolia التجريبية: معاملات اختبار حقيقية على السلسلة بأصول بلا قيمة مالية.',
+        'هل المعاملات حقيقية؟ العقود غير منشورة بعد على شبكة Robinhood Chain التجريبية، لذا تعمل المنصة حاليًا في وضع محاكاة موسوم؛ وبعد نشر العقود تصبح المعاملات معاملات اختبار حقيقية على السلسلة بأصول بلا قيمة مالية.',
       ] },
     ],
   },
@@ -144,7 +144,7 @@ const ar: InfoSectionContent[] = [
 const en: InfoSectionContent[] = [
   {
     id: 'howto', icon: '◎', title: 'How to Use',
-    intro: 'A step-by-step guide to LuminaSouls DEX on the Sepolia testnet. All funds are test funds with no real value, and mainnet is locked read-only.',
+    intro: 'A step-by-step guide to LuminaSouls DEX on the Robinhood Chain testnet. All funds are test funds with no real value, and no value can move on any other network from this app.',
     blocks: [
       { h: '1) Create or recover your wallet', lines: [
         'There is no account sign-in and no external-wallet connection. When you open the site for the first time you get the start screen: create a new wallet or recover your existing one, after agreeing to the Terms & Privacy.',
@@ -155,18 +155,18 @@ const en: InfoSectionContent[] = [
       ] },
       { h: '2) Your wallet & transactions', lines: [
         'Your wallet address is your identity on the platform: points, badges, referrals and transaction history are tied to it, and each wallet only ever sees its own history.',
-        'Every transaction shows an in-app confirmation form with amounts, the platform fee in SOUL, and the Sepolia network fee as separate lines; you confirm or reject before it executes.',
+        'Every transaction shows an in-app confirmation form with amounts, the platform fee in SOUL, and the Robinhood Chain network fee as separate lines; you confirm or reject before it executes.',
         'From Settings or Wallet you can lock the wallet (exit the session while it stays encrypted on the device) or delete it from the device permanently after a warning and confirmation; after deletion it can only be opened with the recovery phrase, private key, or the optional backup.',
         'You can reveal the recovery phrase or private key from Settings after a warning and confirmation — any other page asking for them is a scam.',
       ] },
       { h: '3) Get test tokens (faucet)', lines: [
         'Wallet → Faucet: claim 0.01 SOUL free every 24 hours for testing.',
-        'You also need a little Sepolia ETH for testnet gas once contracts are live.',
+        'You also need a little ETH for testnet gas once contracts are live.',
       ] },
       { h: '4) Swap', lines: [
         'Pick the token you pay and the token you receive, enter an amount, and review rate, price impact, minimum received and slippage.',
         'A 2.5% platform fee in SOUL is taken from every trade to the project wallet (admin may raise it up to a hard 5% cap). If your SOUL balance cannot cover the fee, the trade stops until you buy SOUL.',
-        'Testnet liquidity is shallow — large trades move the price a lot. SOUL launch reference: 1 SOUL = 1 Sepolia ETH.',
+        'Testnet liquidity is shallow — large trades move the price a lot. SOUL launch reference: 1 SOUL = 1 ETH.',
       ] },
       { h: '5) Add liquidity (Pools)', lines: [
         'Pick a pool and add both tokens at the pool ratio to earn your share of liquidity and trading fees; withdraw any time.',
@@ -183,7 +183,7 @@ const en: InfoSectionContent[] = [
       ] },
       { h: '8) Points, daily check-in & codes', lines: [
         'Every 10,000 tUSDC of trading volume = 10 points, following @LuminaSoulsNFT on X (after approval) = 50 points, and staking earns daily points. In Futures, every cumulative 50,000 USDT of trading volume (open + close) = 10 local points for that wallet on this device, shown labeled as local in Futures and in Points, and never added to on-chain contract points or the leaderboard.',
-        'Daily check-in is a Sepolia transaction you pay gas for: days 1–6 = 10 pts, days 7 & 15 = 50 pts, day 30 = 100 pts. Missing a day restarts the streak.',
+        'Daily check-in is a Robinhood Chain transaction you pay gas for: days 1–6 = 10 pts, days 7 & 15 = 50 pts, day 30 = 100 pts. Missing a day restarts the streak.',
         'Redeem a points code in Daily Check-in → “I have a code”. Repeated invalid attempts are recorded and may lead to a warning/ban.',
         'Points set your leaderboard rank and NFT mint rewards: top 100 OG, 101–250 WL, 251–500 FCFS priority, plus 200 drawn randomly from eligible below 500.',
       ] },
@@ -230,8 +230,8 @@ const en: InfoSectionContent[] = [
         'Submit evidence you did not cheat: if the ban was wrong, everything is returned in full. Assets move to the project only after a rejected appeal or an expired appeal window plus grace period.',
       ] },
       { h: 'Network & demo mode', lines: [
-        'Trading is Ethereum Sepolia only; mainnet is locked read-only and no value can move on it from this app.',
-        'Contracts are deployed on Sepolia (block 12391590) and the platform runs live on-chain; all assets are test assets with no real value.',
+        'Trading is on the Robinhood Chain Testnet only; no value can move on any other network from this app.',
+        'Contracts are not deployed on the Robinhood Chain Testnet yet; the platform runs in a clearly labeled simulation until the contracts are deployed and their addresses are configured. All assets are test assets with no real value.',
       ] },
     ],
   },
@@ -261,13 +261,13 @@ const en: InfoSectionContent[] = [
     intro: 'Contact us through official channels only. Support will never ask for your recovery phrase, private key, or PIN.',
     blocks: [
       { h: 'FAQ', lines: [
-        'Why can’t I trade? Make sure you are on Sepolia — mainnet is locked read-only.',
+        'Why can’t I trade? Make sure you are on the Robinhood Chain Testnet — it is the only network available in this app.',
         'Faucet not giving tokens? There is a cooldown between claims, and abuse may lead to a warning.',
         'Code not working? It may be expired, fully redeemed, or already used by you. Repeated invalid attempts are recorded.',
         'Missed a check-in day? The streak restarts from zero — check in daily (days start at UTC midnight).',
         'Banned but believe it is wrong? Submit an appeal from the ban screen with evidence; seized assets stay in escrow and are returned in full if the ban was wrong.',
         'Lost wallet access? Recover it with the recovery phrase or private key, or from the optional encrypted Google Drive backup if you uploaded one — we do not hold your keys and cannot recover them for you.',
-        'Are transactions real? Yes — real Sepolia testnet transactions on-chain, with test assets that have no monetary value.',
+        'Are transactions real? Contracts are not deployed on the Robinhood Chain Testnet yet, so the platform currently runs in a clearly labeled simulation; after deployment, transactions become real testnet transactions on-chain, with test assets that have no monetary value.',
       ] },
     ],
   },

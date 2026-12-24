@@ -1,6 +1,6 @@
 /** On-chain layer for LuminaBadges (ERC1155 soulbound achievement badges).
  * Reads via viem public client; writes via the local wallet after
- * requireTradingWallet() asserts Sepolia (mainnet hard-locked). Claim sends
+ * requireTradingWallet() asserts Robinhood Chain (mainnet hard-locked). Claim sends
  * the EXACT claimPriceWei read from the contract. */
 import { keccak256, toBytes, type Address, type Hash, type Hex } from 'viem';
 import { dedupeBadges } from './referral';
