@@ -3,7 +3,7 @@ import { LOGO_IMAGE, OFFICIAL_LINKS } from './config';
 
 import type { MsgKey } from './i18n';
 import { AppProvider, useApp, type Route } from './state/AppContext';
-import { DemoBadge, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './components/ui';
+import { LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './components/ui';
 import { WalletStartCard } from './components/WalletStart';
 import { shortAddr } from './lib/format';
 import { HomePage, TradePage } from './pages/HomeTrade';
@@ -57,7 +57,7 @@ const NAV: { route: Route; key: MsgKey; icon: NavIconName; tab?: boolean; primar
 ];
 
 function Shell() {
-  const { t, route, section, go, address, isOwner, deployed, modRecord, walletStatus } = useApp();
+  const { t, route, section, go, address, isOwner, modRecord, walletStatus } = useApp();
   const [gateDismissed, setGateDismissed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [lastDrawerKey, setLastDrawerKey] = useState<string | null>(null);
@@ -70,7 +70,7 @@ function Shell() {
     }, 80);
     return () => clearTimeout(id);
   }, [route, section]);
-  const showAdmin = isOwner || !deployed;
+  const showAdmin = isOwner;
   // Wallet isolation: every page remounts when the open wallet
   // changes, so no page-local state (futures positions/history,
   // faucet countdown, points, forms, confirm dialogs, badge lists)
@@ -99,7 +99,6 @@ function Shell() {
           </nav>
           <div className="header-actions">
             <span className="hide-phone"><TestnetBadge /></span>
-            <span className="hide-phone"><DemoBadge /></span>
             <span className="net-pill hide-phone"><span className="dot" />Robinhood Chain</span>
             <LanguageSelect />
             {address ? (
@@ -140,7 +139,7 @@ function Shell() {
       <footer className="footer">
         <div className="footer-in">
           <div>
-            <b>✦ LuminaSouls DEX</b> <TestnetBadge /> <DemoBadge />
+            <b>✦ LuminaSouls DEX</b> <TestnetBadge />
             <p className="small muted" style={{ margin: '6px 0 0' }}>{t('footerNote')}</p>
           </div>
           <div className="footer-links">

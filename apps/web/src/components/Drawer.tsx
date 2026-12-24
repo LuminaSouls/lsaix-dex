@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp, type Route } from '../state/AppContext';
-import { DemoBadge, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './ui';
+import { LanguageSelect, NavIcon, TestnetBadge, type NavIconName } from './ui';
 import { shortAddr } from '../lib/format';
 import type { InfoSection } from '../content/info';
 import { useBadgeArt } from '../assets/badgeArt';
@@ -23,8 +23,7 @@ export function HamburgerButton({ onClick }: { onClick: () => void }) {
 
 /** Right-side drawer (slides from the physical right in RTL and LTR alike).
  *  Closes on item tap, backdrop click, and Escape; locks body scroll while
- *  open. Admin item follows the existing nav gating (owner, or the labeled
- *  demo preview before deployment) — never weakened here. */
+ *  open. Admin item is owner-wallet only. */
 export function Drawer({ open, onClose, lastKey, onSelect }: {
   open: boolean;
   onClose: () => void;
@@ -32,7 +31,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   onSelect: (key: string) => void;
 }) {
   const app = useApp();
-  const { t, lang, route, section, go, address, isOwner, deployed, userProfile } = app;
+  const { t, lang, route, section, go, address, isOwner, userProfile } = app;
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -55,7 +54,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
     go(r, sec);
   };
   const info = (key: string, sec: InfoSection) => nav(key, 'info', sec);
-  const showAdmin = isOwner || !deployed;
+  const showAdmin = isOwner;
   const canSignOut = !!address;
 
   const main: DrawerItem[] = [
@@ -150,7 +149,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
           <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label={t('closeMenu')}>✕</button>
         </div>
         <div className="row wrap" style={{ margin: '10px 0 4px' }}>
-          <TestnetBadge /><DemoBadge />
+          <TestnetBadge />
         </div>
         <div style={{ margin: '8px 0 2px' }}><LanguageSelect /></div>
         <nav aria-label={t('menu')}>

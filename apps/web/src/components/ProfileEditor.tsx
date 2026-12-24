@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../state/AppContext';
-import { badgesDeployed } from '../config';
-import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
+import { fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
 import { sanitizeText } from '../lib/security';
 import { shortAddr } from '../lib/format';
 import { badgeArtKey, badgeDisplayName } from '../lib/referral';
@@ -12,7 +11,7 @@ import { BADGE_ART_DATA } from '../assets/badgeArtData';
  *  badges this wallet already owns. Saved locally, tied to the account. */
 export function ProfileEditor() {
   const app = useApp();
-  const { lang, address, deployed, demo, userProfile, saveUserProfile, toast } = app;
+  const { lang, address, userProfile, saveUserProfile, toast } = app;
   const ar = lang === 'ar';
   const L = {
     title: ar ? 'تعديل الملف الشخصي' : 'Edit profile',
@@ -20,12 +19,11 @@ export function ProfileEditor() {
     namePh: ar ? 'أدخل اسم العرض…' : 'Write your name…',
     avatar: ar ? 'صورة الملف الشخصي من شاراتك' : 'Profile picture from your NFT badges',
     hint: ar
-      ? 'اختر صورة من الشارات التي قمت بسكها وحصلت عليها فقط، أو حمّل صورة من جهازك. لا يُسمح باستخدام الشارات المقفلة أو غير المسكوكة. تُحفظ البيانات محليًا على جهازك وترتبط بحسابك.'
-      : 'Pick a picture only from badges you have minted and own, or upload your own. Locked/unminted badges are not allowed. Saved locally on your device, tied to your account.',
+      ? 'اختر صورة من الشارات التي قمت بسكها وحصلت عليها فقط، أو اختر صورة بنفسك. لا يُسمح باستخدام الشارات المقفلة أو غير المسكوكة. تُحفظ البيانات محليًا على جهازك وترتبط بحسابك.'
+      : 'Pick a picture only from badges you have minted and own, or choose your own picture. Locked/unminted badges are not allowed. Saved locally on your device, tied to your account.',
     none: ar ? 'لا توجد لديك شارات بعد. قم بسك شارة من قسم الشارات وستظهر هنا.' : 'No badges yet. Mint one from the Badges section and it will appear here.',
     loading: ar ? 'جارٍ تحميل شاراتك…' : 'Loading your badges…',
     defaultPic: ar ? 'الصورة الافتراضية' : 'Default picture',
-    upload: ar ? 'حمّل صورة من جهازك' : 'Upload your own picture',
     uploadErr: ar ? 'هذه الصورة غير صالحة. يرجى اختيار صورة أخرى.' : 'That image is not valid, try another one.',
     save: ar ? 'حفظ الملف الشخصي' : 'Save profile',
     saved: ar ? 'تم حفظ الملف الشخصي ✅' : 'Profile saved ✅',
@@ -44,13 +42,7 @@ export function ProfileEditor() {
   }, [userProfile]);
 
   const load = useCallback(async () => {
-    if (!deployed) {
-      setOwned(demo.badges.list
-        .filter((b) => demo.badges.owned.includes(b.id))
-        .map((b) => demoBadgeView(b, true, false)));
-      return;
-    }
-    if (!badgesDeployed || !address) { setOwned([]); return; }
+    if (!address) { setOwned([]); return; }
     try {
       const all = await fetchBadges(address);
       const seen = new Set<string>();
@@ -61,7 +53,7 @@ export function ProfileEditor() {
         seen.add(k); return true;
       }));
     } catch { setOwned([]); }
-  }, [deployed, address, demo]);
+  }, [address]);
   useEffect(() => { void load(); }, [load]);
 
   if (!address) {
@@ -166,7 +158,7 @@ export function ProfileEditor() {
           })}
         </div>
       )}
-      <div className="field" style={{ marginTop: 12 }}><span>{L.upload}</span>
+      <div className="field" style={{ marginTop: 12 }}>
         <button type="button" className="btn" onClick={() => fileInputRef.current?.click()}>
           {ar ? 'اختر صورة' : 'Choose image'}
         </button>

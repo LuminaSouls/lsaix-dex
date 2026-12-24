@@ -75,19 +75,30 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, chi
           <b className="num" dir="ltr">{fmt(contractPrice, coin.decimals)} USDT</b>
         </span>
       </div>
-      {change !== null && (
-        <div className="bn-change num" dir="ltr"
-          style={{ color: change >= 0 ? GREEN : RED }}>
-          {change >= 0 ? '+' : ''}{change.toFixed(2)}%
-        </div>
-      )}
+      {/* ---- current price, big, like Binance: live market price with
+           the 24h change beside it; execution price stays in header ---- */}
+      <div className="bn-price-now">
+        <span className="bn-price-label">{ar ? 'السعر الآن' : 'Price now'}</span>
+        <b className="bn-price-value num" dir="ltr"
+          style={{ color: change === null || change >= 0 ? GREEN : RED }}>
+          {fmt(snap?.lastPrice ?? contractPrice, coin.decimals)}
+        </b>
+        <span className="bn-price-unit num" dir="ltr">USDT</span>
+        {change !== null && (
+          <span className="bn-change num" dir="ltr"
+            style={{ color: change >= 0 ? GREEN : RED }}>
+            {change >= 0 ? '+' : ''}{change.toFixed(2)}%
+            <span className="bn-change-24h"> 24h</span>
+          </span>
+        )}
+      </div>
 
       {/* ---- candlesticks FIRST: always visible under the header ---- */}
       <section className="bn-chart" aria-label={ar ? 'الرسم البياني' : 'Chart'}>
         <div className="bn-chart-head">
           <b dir="ltr">{symbol}USDT</b>
           <span className="bn-perp">Perp</span>
-          <span>{ar ? 'الرسم البياني' : 'Chart'}</span>
+          <span>{ar ? 'الرسم البياني · الشموع' : 'Chart · Candles'}</span>
           <span className="grow" />
           <span className="xs muted">{ar
             ? 'شموع السوق الحية؛ التنفيذ بسعر عقد Robinhood Chain'

@@ -89,3 +89,17 @@ export async function verifyWalletPassword(
 export async function clearWalletPassword(address: string): Promise<void> {
   try { await SecureStore.deleteItemAsync(keyFor(address)); } catch { /* ignore */ }
 }
+
+/** Change the wallet password/PIN: the CURRENT one must verify for
+ *  this exact address first, then the new one replaces its verifier.
+ *  There is no reset: only a one-way verifier is stored, never the
+ *  password itself, so a forgotten old password cannot be recovered
+ *  by us — the recovery phrase is the way back. */
+export async function changeWalletPassword(
+  address: string, oldPassword: string, newPassword: string,
+): Promise<void> {
+  if (!(await verifyWalletPassword(address, oldPassword))) {
+    throw new Error('WALLET_PASSWORD_WRONG');
+  }
+  await setWalletPassword(address, newPassword);
+}

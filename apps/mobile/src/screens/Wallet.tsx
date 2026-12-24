@@ -9,11 +9,9 @@ import { useTxConfirm } from '../components/TxConfirm';
 import { Card, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, NavIcon, Row, Screen, GasFaucetButtons, Sub, Title, TokenBadge, TokenIcon, s } from '../components/ui';
 import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, tokenDisplayName, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtUsdCompact, parseAmount, shortAddr } from '../utils/format';
-import { fetchRewards, registerReferralCodeOnChain, resolveUidOnChain } from '../chain/rewards';
-import { FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH } from '../chain/demo';
+import { fetchRewards, registerReferralCodeOnChain, resolveUidOnChain, FAUCET_EST_FEE_ETH } from '../chain/rewards';
 import { estimateFaucetFeeWei, faucetStatus, publicClient } from '../chain/client';
 import { OwnedNfts } from '../components/Badges';
-import { demoValueTusdc, demoTotalStaked } from '../chain/demo';
 import { colors } from '../theme';
 import { addressFromUid, isNumericUid, uidForAddress } from '../wallet/uid';
 import { ROBINHOOD_EXPLORER_URL } from '../config/chains';
@@ -39,17 +37,16 @@ export default function Wallet() {
   const ar = app.lang === 'ar';
   const rtl = app.rtl;
   // Web wallet head stats: total value / my points / network. Points are
-  // read on-chain like the Rewards screen; a failed read shows '—', never
-  // the stale local-simulation number.
+  // read on-chain like the Rewards screen; a failed read shows '—'.
   const [chainPoints, setChainPoints] = useState<bigint | null>(null);
   useEffect(() => {
-    if (app.demoMode || !app.address) { setChainPoints(null); return undefined; }
+    if (!app.address) { setChainPoints(null); return undefined; }
     let live = true;
     fetchRewards(app.address)
       .then((r) => { if (live) setChainPoints(r.points); })
       .catch(() => { if (live) setChainPoints(null); });
     return () => { live = false; };
-  }, [app.demoMode, app.address, app.activity.length]);
+  }, [app.address, app.activity.length]);
   const [walletPanel, setWalletPanel] = useState<'send' | 'receive' | null>(null);
   const [sendSym, setSendSym] = useState<TokenSymbol>('SOUL');
   const [to, setTo] = useState(''); const [amount, setAmount] = useState('');
@@ -77,8 +74,7 @@ export default function Wallet() {
       faucetAddressRef.current = app.address;
       setFaucetReadyAt(0);
     }
-    if (app.demoMode && app.demo) setFaucetReadyAt(app.demo.lastFaucetAt ? app.demo.lastFaucetAt + FAUCET_COOLDOWN_MS : 0);
-    else if (app.address) faucetStatus(app.address).then((st) => {
+    if (app.address) faucetStatus(app.address).then((st) => {
       if (!st) return;
       setFaucetCooldownSec(Number(st.cooldownSec));
       if (st.lastClaimSec > 0n) {
@@ -87,7 +83,7 @@ export default function Wallet() {
         setFaucetReadyAt((prev) => Math.max(prev, ready));
       }
     }).catch(() => undefined);
-  }, [app.demoMode, app.demo, app.address, app.activity.length]);
+  }, [app.address, app.activity.length]);
   const [nowTick, setNowTick] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNowTick(Date.now()), 1000);
@@ -100,14 +96,13 @@ export default function Wallet() {
   // (direct read = 0 AND shared map = 0) or on cooldown.
   const [ethWei, setEthWei] = useState<bigint | null>(null);
   useEffect(() => {
-    if (app.demoMode) { setEthWei(app.balances.ETH ?? 0n); return undefined; }
     if (!app.address) { setEthWei(null); return undefined; }
     let cancelled = false;
     publicClient(46630).getBalance({ address: app.address })
       .then((v) => { if (!cancelled) setEthWei(v); })
       .catch(() => { if (!cancelled) setEthWei(null); });
     return () => { cancelled = true; };
-  }, [app.demoMode, app.address, app.balances.ETH, app.activity.length]);
+  }, [app.address, app.balances.ETH, app.activity.length]);
   const ethDisplay: bigint | null = ethWei !== null && ethWei > 0n
     ? ethWei
     : (app.balances.ETH ?? 0n) > 0n ? app.balances.ETH!
@@ -117,12 +112,12 @@ export default function Wallet() {
   const faucetLeftMs = Math.max(0, faucetReadyAt - nowTick);
   const faucetLeftText = `${String(Math.floor(faucetLeftMs / 3600000)).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 60000) % 60).padStart(2, '0')}:${String(Math.floor(faucetLeftMs / 1000) % 60).padStart(2, '0')}`;
   const confirmFaucet = async () => {
-    if (!app.demoMode && (!app.unlocked || !app.address)) {
+    if (!app.unlocked || !app.address) {
       setErr(t.walletRequired);
       return;
     }
     // Fresh balance check at tap time: only a confirmed zero blocks here.
-    if (!app.demoMode && app.address) {
+    if (app.address) {
       const fresh = await publicClient(46630).getBalance({ address: app.address })
         .catch(() => null);
       if (fresh !== null) {
@@ -131,7 +126,7 @@ export default function Wallet() {
       }
     }
     let feeText = `~${FAUCET_EST_FEE_ETH} ETH`;
-    if (!app.demoMode && app.address) {
+    if (app.address) {
       const wei = await estimateFaucetFeeWei(app.address).catch(() => null);
       if (wei !== null) feeText = `~${fmt(wei, 18, 6)} ETH`;
     }
@@ -149,9 +144,8 @@ export default function Wallet() {
     });
   };
   // Portfolio rows exactly like web: asset / balance / price / value / send,
-  // sorted by value. Demo prices come from the simulation (web formula);
-  // on-chain prices are derived from pool reserves against tUSDC (multi-hop),
-  // unknown prices stay '—' instead of a fabricated number.
+  // sorted by value. Prices are derived from pool reserves against tUSDC
+  // (multi-hop); unknown prices stay '—' instead of a fabricated number.
   const onchainPrices = ((): Map<string, number> => {
     const prices = new Map<string, number>([['tUSDC', 1], ['USDT', 1]]);
     const norm = (v: bigint, sym: TokenSymbol) => Number(v) / 10 ** tokenBySymbol(sym).decimals;
@@ -169,22 +163,12 @@ export default function Wallet() {
   })();
   const portfolioRows = app.tokens.map((tok) => {
     const b = app.balances[tok.symbol] ?? 0n;
-    let price = 0; let val = 0;
-    if (app.demoMode && app.demo) {
-      val = Number(demoValueTusdc(app.demo, tok.symbol, b)) / 1e6;
-      price = b > 0n
-        ? val / (Number(b) / 10 ** tok.decimals)
-        : Number(demoValueTusdc(app.demo, tok.symbol, 10n ** BigInt(tok.decimals))) / 1e6;
-    } else {
-      price = onchainPrices.get(tok.symbol) ?? 0;
-      val = price * Number(b) / 10 ** tok.decimals;
-    }
+    const price = onchainPrices.get(tok.symbol) ?? 0;
+    const val = price * Number(b) / 10 ** tok.decimals;
     return { tok, b, val, price };
   }).sort((x, y) => y.val - x.val);
   const totalValue = portfolioRows.reduce((acc, r) => acc + r.val, 0);
-  const pointsText = app.demoMode
-    ? String(app.demo?.rewards.points ?? 0)
-    : chainPoints !== null ? chainPoints.toString() : '—';
+  const pointsText = chainPoints !== null ? chainPoints.toString() : '—';
   return (
     <Screen>
       <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
@@ -197,11 +181,11 @@ export default function Wallet() {
             </View>
             <View style={{
               borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10, borderWidth: 1,
-              borderColor: app.demoMode ? 'rgba(255,210,122,0.45)' : 'rgba(123,227,168,0.45)',
-              backgroundColor: app.demoMode ? 'rgba(255,210,122,0.08)' : 'rgba(123,227,168,0.08)',
+              borderColor: 'rgba(123,227,168,0.45)',
+              backgroundColor: 'rgba(123,227,168,0.08)',
             }}>
-              <Text style={{ color: app.demoMode ? colors.warn : colors.success, fontSize: 12, fontWeight: '800' }}>
-                {app.demoMode ? t.demo : ar ? 'متصل بالعقود' : 'Contracts connected'}
+              <Text style={{ color: colors.success, fontSize: 12, fontWeight: '800' }}>
+                {ar ? 'متصل بالعقود' : 'Contracts connected'}
               </Text>
             </View>
           </View>
@@ -423,7 +407,7 @@ export default function Wallet() {
                      [t.amount, `${amount || '0'} ${sendSym}`]]
                   : [[t.recipient, shortAddr(dest)], [t.amount, `${amount || '0'} ${sendSym}`]],
                 platformFeeSoul: null,
-                networkFee: app.demoMode ? '~0.0002 ETH' : t.gasPaidInEth,
+                networkFee: t.gasPaidInEth,
                 total: `${amount || '0'} ${sendSym}`,
                 action: () => app.doSend(sendSym, dest as Address, parseAmount(amount, tokenBySymbol(sendSym).decimals)) });
             }} />
@@ -436,9 +420,7 @@ export default function Wallet() {
         <View onLayout={(e) => { offsets.current.portfolio = e.nativeEvent.layout.y; }}>
         <Card>
           <Title>{t.portfolio}</Title>
-          <Sub>{app.demoMode
-            ? (ar ? 'وضع المحاكاة: هذه أرصدة تجريبية محلية، ليست من الشبكة.' : 'Simulation mode: these are local demo balances, not from the network.')
-            : (ar ? 'الأرصدة مقروءة مباشرة من شبكة Robinhood Chain Testnet (السلسلة)، وليست أرصدة محاكاة.' : 'Balances are read directly from the Robinhood Chain Testnet (on-chain), not simulation balances.')}</Sub>
+          <Sub>{ar ? 'الأرصدة مقروءة مباشرة من شبكة Robinhood Chain Testnet (على السلسلة).' : 'Balances are read directly from the Robinhood Chain Testnet (on-chain).'}</Sub>
           <View>
             <View style={{
               flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 6,
@@ -513,31 +495,24 @@ export default function Wallet() {
             ))}
           </View>
           <Text style={s.label}>{t.lpPositions}</Text>
-          {app.demoMode && app.demo
-            ? app.demo.pools.filter((x) => BigInt(x.lpMine) > 0n).length === 0
-              ? <Sub>{t.noActivity}</Sub>
-              : app.demo.pools.filter((x) => BigInt(x.lpMine) > 0n).map((x) => (
-                <Row key={`${x.a}/${x.b}`}><Text style={s.value}>{x.a}/{x.b}</Text><Text style={s.label}>{fmt(BigInt(x.lpMine), 18, 8)} LP</Text></Row>))
-            : app.poolsOnChain.filter((x) => x.lpMine > 0n).length === 0
-              ? <Sub>{t.noActivity}</Sub>
-              : app.poolsOnChain.filter((x) => x.lpMine > 0n).map((x) => (
-                <Row key={x.pair}><Text style={s.value}>{x.a}/{x.b}</Text><Text style={s.label}>{fmt(x.lpMine, 18, 8)} LP</Text></Row>))}
+          {app.poolsOnChain.filter((x) => x.lpMine > 0n).length === 0
+            ? <Sub>{t.noActivity}</Sub>
+            : app.poolsOnChain.filter((x) => x.lpMine > 0n).map((x) => (
+              <Row key={x.pair}><Text style={s.value}>{x.a}/{x.b}</Text><Text style={s.label}>{fmt(x.lpMine, 18, 8)} LP</Text></Row>))}
           <Row><Text style={s.label}>{t.stakingSummary}</Text>
-            <Text style={s.value}>{app.demoMode && app.demo
-              ? `${fmt(demoTotalStaked(app.demo), 18, 6)} SOUL · ${app.demo.rewards.positions.filter((x) => x.active).length} ${t.position}`
-              : app.stakingOnChain
-                ? `${fmt(app.stakingOnChain.positions.filter((x) => x.active).reduce((a, x) => a + x.amount, 0n), 18, 6)} SOUL · ${app.stakingOnChain.positions.filter((x) => x.active).length} ${t.position}`
-                : '—'}</Text></Row>
+            <Text style={s.value}>{app.stakingOnChain
+              ? `${fmt(app.stakingOnChain.positions.filter((x) => x.active).reduce((a, x) => a + x.amount, 0n), 18, 6)} SOUL · ${app.stakingOnChain.positions.filter((x) => x.active).length} ${t.position}`
+              : '—'}</Text></Row>
         </Card>
         </View>
         <View onLayout={(e) => { offsets.current.faucet = e.nativeEvent.layout.y; }}>
         <Card>
           <Title>{t.faucet}</Title>
-          <Sub>{t.faucetGives} ({t.perClaim}){app.demoMode ? ` · ${t.simulated}` : ''}:</Sub>
+          <Sub>{t.faucetGives} ({t.perClaim}):</Sub>
           {FAUCET_AMOUNTS.map((f) => (
             <Row key={f.symbol}><TokenBadge symbol={f.symbol} /><Text style={s.value}>+{f.amount} {f.symbol}</Text></Row>
           ))}
-          <Sub>{t.faucetEvery24} · {t.faucetEstFee}: ~{FAUCET_EST_FEE_ETH} ETH{app.demoMode ? ` (${t.simulated})` : ''}</Sub>
+          <Sub>{t.faucetEvery24} · {t.faucetEstFee}: ~{FAUCET_EST_FEE_ETH} ETH</Sub>
           <Row><TokenBadge symbol="ETH" />
             <Text style={s.value}>{t.balance}: {ethDisplay !== null
               ? `${fmt(ethDisplay, 18, 6)} ETH`
@@ -545,8 +520,8 @@ export default function Wallet() {
           {faucetWait && <Sub>⏳ {t.faucetWait} {faucetLeftText}</Sub>}
           {ethConfirmedZero && <Sub>⚠️ {t.needGasEth}</Sub>}
           <GasFaucetButtons />
-          <GoldButton busy={busy} disabled={locked || faucetWait || ethConfirmedZero || !app.address || (!app.demoMode && !app.unlocked)}
-            label={(!app.demoMode && !app.unlocked) ? t.createWallet : faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
+          <GoldButton busy={busy} disabled={locked || faucetWait || ethConfirmedZero || !app.address || !app.unlocked}
+            label={!app.unlocked ? t.createWallet : faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
             onPress={() => void confirmFaucet()} />
         </Card>
         </View>
@@ -570,7 +545,7 @@ export default function Wallet() {
               <Row>
                 <View style={{ flex: 1 }}>
                   <Text style={s.value}>{a.kind}: {a.label}</Text>
-                  <Text style={s.label}>{new Date(a.at).toLocaleString()} · {a.simulated ? t.simulated : (a.hash ? shortAddr(a.hash) : '')} · {a.status}{a.hash ? ` · ${t.viewOnExplorer} ↗` : ''}</Text>
+                  <Text style={s.label}>{new Date(a.at).toLocaleString()} · {a.hash ? shortAddr(a.hash) : ''} · {a.status}{a.hash ? ` · ${t.viewOnExplorer} ↗` : ''}</Text>
                 </View>
               </Row>
             </Pressable>

@@ -2,20 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatUnits, parseUnits, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from './TxConfirm';
-import { DemoBadge, Empty, Progress, TestnetBadge } from './ui';
-import { TRADING_CHAIN_ID, badgesDeployed } from '../config';
+import { Empty, Progress, TestnetBadge } from './ui';
+import { TRADING_CHAIN_ID } from '../config';
 import { fmtDate } from '../lib/format';
 import { boundedInt, isAddressLike, sanitizeText } from '../lib/security';
 import {
-  claimBadgeOnchain, createBadgeOnchain, demoBadgeView, fetchBadges,
+  claimBadgeOnchain, createBadgeOnchain, fetchBadges,
   safeBadgeImageUri, setBadgeActiveOnchain, setBadgeWhitelistOnchain,
   thresholdDecimals, updateBadgeOnchain, MAX_BADGE_DATA_URI,
   type BadgeParams, type BadgeView,
 } from '../lib/badges';
-import {
-  demoBadgeEligible, demoBadgeProgress, demoClaimBadge, demoCreateBadge,
-  demoSetBadgeActive, demoSetBadgeWhitelist, demoUpdateBadge,
-} from '../lib/demo';
 import { publicClient } from '../lib/wallet';
 import type { MsgKey } from '../i18n';
 import { CheckinBadges, ReferralBadges } from './Referral';
@@ -70,7 +66,7 @@ function badgeErrorText(t: T, msg: string): string {
   if (msg.includes('BADGE_ENDED') || /ended|expired/i.test(msg)) return t('badgeEnded');
   if (msg.includes('BANNED') || /banned/i.test(msg)) return t('bannedTitle');
   if (msg.includes('INSUFFICIENT')) return t('insufficient');
-  if (msg.includes('BADGES_NOT_DEPLOYED')) return t('badgeNotDeployed');
+  if (msg.includes('BADGES_UNAVAILABLE')) return t('badgeNotDeployed');
   if (msg.includes('ADMIN_ONLY')) return t('adminOnly');
   if (msg.includes('NO_WALLET') || msg.includes('NO_ACCOUNT')) return t('badgeConnectFirst');
   return msg.length > 180 ? `${t('badgeClaimFailed')}: ${msg.slice(0, 180)}…` : msg;
@@ -95,35 +91,26 @@ function BadgeImage({ b }: { b: BadgeView }) {
 }
 
 /** Badges gallery (Rewards section; drawer deep-links to #sec-badges).
- * Demo mode reads the labeled local simulator; on-chain reads LuminaBadges. */
+ * Reads LuminaBadges on Robinhood Chain Testnet. */
 export function BadgesGallery({ stats }: { stats: BadgeStats }) {
   const app = useApp();
-  const { t, demo, setDemo, deployed, address, connect, toast, addTx, lang, modRecord, chainId } = app;
+  const { t, address, connect, toast, addTx, lang, modRecord, chainId } = app;
   const [chain, setChain] = useState<BadgeView[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [confirmBadge, setConfirmBadge] = useState<BadgeView | null>(null);
-  const onChain = deployed && badgesDeployed;
   const load = useCallback(async () => {
-    if (!onChain) return;
     setLoading(true);
     try { setChain(await fetchBadges(address)); setErr(null); }
     catch (e) { setErr(badgeErrorText(t, e instanceof Error ? e.message : String(e))); }
     finally { setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onChain, address]);
+  }, [address]);
   useEffect(() => { void load(); }, [load]);
 
-  const badges: BadgeView[] = !deployed
-    ? demo.badges.list.map((b) => demoBadgeView(
-      b, demo.badges.owned.includes(b.id), demoBadgeEligible(demo, b, address)))
-    : (chain ?? []);
+  const badges: BadgeView[] = chain ?? [];
   const progressOf = (b: BadgeView): { current: bigint; target: bigint } | null => {
-    if (!deployed) {
-      const db = demo.badges.list.find((x) => x.id === b.id);
-      return db ? demoBadgeProgress(demo, db) : null;
-    }
     switch (b.conditionType) {
       case 0: return { current: stats.points, target: b.threshold };
       case 1: return { current: BigInt(stats.streak), target: b.threshold };
@@ -136,25 +123,19 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
   // below; the Achievement grid shows only the remaining badges.
   const achievementBadges = badges.filter((b) => !hasOwnBadgeSection(b));
   const banned = modRecord?.status === 2;
-  const wrongChain = deployed && !!address && chainId !== null && chainId !== TRADING_CHAIN_ID;
+  const wrongChain = !!address && chainId !== null && chainId !== TRADING_CHAIN_ID;
   const nowSec = Math.floor(Date.now() / 1000);
 
   const doClaim = async (b: BadgeView) => {
     setBusyId(b.id); setErr(null);
     try {
       if (banned) throw new Error('BANNED');
-      if (!deployed) {
-        setDemo(demoClaimBadge(demo, b.id, address));
-        addTx(`${t('badgeClaim')}: ${badgeDisplayName(b.name, lang)} (${t('demoBadge')})`);
-        toast(`${t('badgeClaimSuccess')} · ${t('demoBadge')}`, 'ok');
-      } else {
-        const hash = await claimBadgeOnchain(b.id, b.claimPriceWei);
-        addTx(`${t('badgeClaim')}: ${badgeDisplayName(b.name, lang)}`, hash);
-        toast(t('txSent'), 'ok');
-        await publicClient.waitForTransactionReceipt({ hash }).catch(() => undefined);
-        toast(t('badgeClaimSuccess'), 'ok');
-        await load();
-      }
+      const hash = await claimBadgeOnchain(b.id, b.claimPriceWei);
+      addTx(`${t('badgeClaim')}: ${badgeDisplayName(b.name, lang)}`, hash);
+      toast(t('txSent'), 'ok');
+      await publicClient.waitForTransactionReceipt({ hash }).catch(() => undefined);
+      toast(t('badgeClaimSuccess'), 'ok');
+      await load();
     } catch (e) {
       const text = badgeErrorText(t, e instanceof Error ? e.message : String(e));
       setErr(text); toast(text, 'err');
@@ -165,12 +146,10 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
     <div className="card glow" id="sec-badges">
       <div className="row wrap between">
         <h2 style={{ margin: 0 }}>⬟ {t('badgesTitle')}</h2>
-        <span className="row wrap"><TestnetBadge /><DemoBadge />
-          {onChain && <button className="btn sm" onClick={() => void load()}>{t('retry')}</button>}</span>
+        <span className="row wrap"><TestnetBadge />
+          <button className="btn sm" onClick={() => void load()}>{t('retry')}</button></span>
       </div>
       <p className="small muted">{t('badgesSub')}</p>
-      {!deployed && <div className="notice info">✦ {t('badgeDemoNote')}</div>}
-      {deployed && !badgesDeployed && <div className="notice">{t('badgeNotDeployed')}</div>}
       {err && <div className="notice danger">{err}</div>}
       {loading && <p className="small muted">{t('loading')}</p>}
       {badges.length === 0 && !loading ? <Empty text={t('badgeNoBadges')} /> : achievementBadges.length === 0 ? null : (
@@ -201,10 +180,9 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
                 <BadgeImage b={b} />
                 <div className="row between wrap" style={{ marginTop: 10 }}>
                   <b style={{ fontSize: 17 }}>{badgeDisplayName(b.name, lang)}</b>
-                  <span className={`badge ${b.owned || eligible ? 'testnet' : 'demo'}`}>{stateLabel}</span>
+                  <span className={`badge ${b.owned || eligible ? 'testnet' : 'warn'}`}>{stateLabel}</span>
                 </div>
                 {badgeDisplayDescription(b.description, lang) && <p className="small muted">{badgeDisplayDescription(b.description, lang)}</p>}
-                {b.demo && <p className="xs muted">✦ {t('demoBadge')}{b.id > 1 ? ` · ${t('badgeDemoExample')}` : ''}</p>}
                 <div className="kv"><span className="k">{t('badgeCondition')}</span>
                   <span className="v">{conditionText(t, b)}</span></div>
                 {prog && pct !== null && !b.owned && (
@@ -221,7 +199,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
                 <div className="kv"><span className="k">{t('badgeWindow')}</span>
                   <span className="v">{windowText(t, b, lang)}</span></div>
                 <p className="xs muted">⬟ {t('badgeSoulbound')}</p>
-                {!b.owned && (deployed && !address ? (
+                {!b.owned && (!address ? (
                   <button className="btn primary block" onClick={() => void connect()}>{t('connectWallet')}</button>
                 ) : (
                   <button className="btn primary block" disabled={!claimable || busyId === b.id}
@@ -248,12 +226,11 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
             <div className="kv"><span className="k">{t('txFrom')}</span>
               <span className="v mono">{address ?? '—'}</span></div>
             <div className="kv"><span className="k">{t('faucetEstFee')}</span>
-              <span className="v num">{deployed ? t('gasPaidInEth') : '~0.0003 ETH'}</span></div>
+              <span className="v num">{t('gasPaidInEth')}</span></div>
             <div className="kv"><span className="k"><b>{t('txTotal')}</b></span>
               <span className="v num" style={{ color: 'var(--gold)' }}><b>{priceText(t, confirmBadge)}</b></span></div>
             <p className="small muted">
               {confirmBadge.claimPriceWei === 0n ? t('badgeClaimConfirmFree') : t('badgeClaimConfirmBody')}
-              {!deployed && <> · {t('badgeDemoNote')}</>}
             </p>
             <div className="confirm-actions">
               <button className="btn ghost" onClick={() => setConfirmBadge(null)}>{t('reject')}</button>
@@ -296,7 +273,7 @@ const parseDecimal = (v: string, dec: number): bigint => {
 export function BadgeAdminManager() {
   const app = useApp();
   const tx = useTxConfirm();
-  const { t, demo, setDemo, deployed, address, isOwner, toast, addTx, lang } = app;
+  const { t, address, isOwner, toast, addTx, lang } = app;
   const [chain, setChain] = useState<BadgeView[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -310,30 +287,26 @@ export function BadgeAdminManager() {
   const [wlBadgeId, setWlBadgeId] = useState<number | null>(null);
   const [wlText, setWlText] = useState('');
   const [confirmParams, setConfirmParams] = useState<BadgeParams | null>(null);
-  const onChain = deployed && badgesDeployed;
 
   const load = useCallback(async () => {
-    if (!onChain) return;
     try { setChain(await fetchBadges(address)); }
     catch (e) { setErr(badgeErrorText(t, e instanceof Error ? e.message : String(e))); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onChain, address]);
+  }, [address]);
   useEffect(() => { void load(); }, [load]);
 
-  const badges: BadgeView[] = !deployed
-    ? demo.badges.list.map((b) => demoBadgeView(b, demo.badges.owned.includes(b.id), false))
-    : (chain ?? []);
+  const badges: BadgeView[] = chain ?? [];
 
   const run = (fn: () => Promise<void>, okMsg: string, after?: () => void) => {
     tx.confirm({ title: t('badgesTitle'), rows: [[t('badgesTitle'), okMsg]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       action: async () => {
         setBusy(true); setErr(null);
         try {
-          if (deployed && !isOwner) throw new Error('ADMIN_ONLY');
+          if (!isOwner) throw new Error('ADMIN_ONLY');
           await fn();
-          toast(`${okMsg}${!deployed ? ` · ${t('demoBadge')}` : ''}`, 'ok');
+          toast(okMsg, 'ok');
           after?.(); await load();
         } catch (e) {
           const text = badgeErrorText(t, e instanceof Error ? e.message : String(e));
@@ -389,10 +362,7 @@ export function BadgeAdminManager() {
     if (!p) return;
     setConfirmParams(null);
     run(async () => {
-      if (!deployed) {
-        setDemo(editingId ? demoUpdateBadge(demo, editingId, p) : demoCreateBadge(demo, p));
-        addTx(`${editingId ? t('badgeSave') : t('badgeCreate')}: ${p.name} (${t('demoBadge')})`);
-      } else if (editingId) {
+      if (editingId) {
         await chainWrite(`${t('badgeSave')}: ${p.name}`, () => updateBadgeOnchain(editingId, p));
       } else {
         await chainWrite(`${t('badgeCreate')}: ${p.name}`, () => createBadgeOnchain(p));
@@ -422,13 +392,8 @@ export function BadgeAdminManager() {
     const tokens = wlText.split(/[\s,]+/).filter(Boolean);
     if (!tokens.length || tokens.some((x) => !isAddressLike(x))) { setErr(t('badgeInvalidAddresses')); return; }
     void run(async () => {
-      if (!deployed) {
-        setDemo(demoSetBadgeWhitelist(demo, wlBadgeId, tokens, allowed));
-        addTx(`${t('badgeWhitelist')} #${wlBadgeId} (${t('demoBadge')})`);
-      } else {
-        await chainWrite(`${t('badgeWhitelist')} #${wlBadgeId}`,
-          () => setBadgeWhitelistOnchain(wlBadgeId, tokens as Address[], allowed));
-      }
+      await chainWrite(`${t('badgeWhitelist')} #${wlBadgeId}`,
+        () => setBadgeWhitelistOnchain(wlBadgeId, tokens as Address[], allowed));
     }, t('badgeWhitelistDone'), () => setWlText(''));
   };
   const previewUri = safeBadgeImageUri(imageUrl.trim()) || keptImage;
@@ -437,11 +402,9 @@ export function BadgeAdminManager() {
     <div className="card glow" style={{ marginTop: 16 }}>
       <div className="row wrap between">
         <h2 style={{ margin: 0 }}>⬟ {t('badgeAdminTitle')}</h2>
-        <span className="row wrap"><DemoBadge />
-          {onChain && <button className="btn sm" onClick={() => void load()}>{t('retry')}</button>}</span>
+        <span className="row wrap">
+          <button className="btn sm" onClick={() => void load()}>{t('retry')}</button></span>
       </div>
-      {!deployed && <div className="notice info">✦ {t('badgeDemoNote')}</div>}
-      {deployed && !badgesDeployed && <div className="notice">{t('badgeNotDeployed')}</div>}
       {err && <div className="notice danger">{err}</div>}
 
       <h3>{editingId ? `${t('badgeEditing')} #${editingId}` : t('badgeCreate')}</h3>
@@ -499,7 +462,7 @@ export function BadgeAdminManager() {
         </label>
       </div>
       <div className="row wrap">
-        <button className="btn primary" disabled={busy || (deployed && !badgesDeployed)} onClick={submit}>
+        <button className="btn primary" disabled={busy} onClick={submit}>
           {busy ? t('loading') : editingId ? t('badgeSave') : t('badgeCreate')}
         </button>
         {editingId !== null && <button className="btn" onClick={resetForm}>{t('badgeCancelEdit')}</button>}
@@ -511,7 +474,7 @@ export function BadgeAdminManager() {
           {badges.map((b) => (
             <div key={b.id} className="list-item" style={{ flexWrap: 'wrap' }}>
               <span className="grow small">
-                <b>#{b.id} {badgeDisplayName(b.name, lang)}</b>{b.demo ? ` · ${t('demoBadge')}` : ''}<br />
+                <b>#{b.id} {badgeDisplayName(b.name, lang)}</b><br />
                 <span className="xs muted">{conditionText(t, b)} · {t('badgePrice')}: {priceText(t, b)}
                   {' · '}{t('badgeMinted')}: <span className="num">{b.minted.toString()}/{b.maxSupply === 0n ? '∞' : b.maxSupply.toString()}</span>
                   {' · '}{windowText(t, b, lang)}</span>
@@ -521,13 +484,8 @@ export function BadgeAdminManager() {
               </span>
               <button className="btn sm" disabled={busy} onClick={() => startEdit(b)}>{t('badgeEdit')}</button>
               <button className="btn sm" disabled={busy} onClick={() => void run(async () => {
-                if (!deployed) {
-                  setDemo(demoSetBadgeActive(demo, b.id, !b.active));
-                  addTx(`${b.active ? t('badgePause') : t('badgeActivate')} #${b.id} (${t('demoBadge')})`);
-                } else {
-                  await chainWrite(`${b.active ? t('badgePause') : t('badgeActivate')} #${b.id}`,
-                    () => setBadgeActiveOnchain(b.id, !b.active));
-                }
+                await chainWrite(`${b.active ? t('badgePause') : t('badgeActivate')} #${b.id}`,
+                  () => setBadgeActiveOnchain(b.id, !b.active));
               }, t('badgeUpdated'))}>{b.active ? t('badgePause') : t('badgeActivate')}</button>
               {[4, 5, 6].includes(b.conditionType) && (
                 <button className="btn sm" disabled={busy}
@@ -565,7 +523,7 @@ export function BadgeAdminManager() {
             <div className="kv"><span className="k">{t('badgeSupply')}</span>
               <span className="v num">{confirmParams.maxSupply === 0n
                 ? t('badgeUnlimited') : confirmParams.maxSupply.toString()}</span></div>
-            <p className="small muted">{t('badgeImageNote')}{!deployed && <> · {t('badgeDemoNote')}</>}</p>
+            <p className="small muted">{t('badgeImageNote')}</p>
             <div className="confirm-actions">
               <button className="btn ghost" onClick={() => setConfirmParams(null)}>{t('cancel')}</button>
               <button className="btn primary" disabled={busy} onClick={() => void doSubmit()}>
