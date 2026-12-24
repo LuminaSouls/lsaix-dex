@@ -179,7 +179,8 @@ export async function fetchFaucetInventory(): Promise<FaucetInventoryItem[]> {
   const c = publicClient(46630);
   return Promise.all(infos.filter((x) => x.amount > 0n).map(async (info) => {
     const [faucetBalance, ownerBalance] = await Promise.all([
-      c.readContract({ address: info.token, abi: erc20Abi, functionName: 'balanceOf', args: [ACTIVE_FAUCET] }).catch(() => 0n),
+      // No catch: a failed read is "unknown", never a false "empty".
+      c.readContract({ address: info.token, abi: erc20Abi, functionName: 'balanceOf', args: [ACTIVE_FAUCET] }),
       c.readContract({ address: info.token, abi: erc20Abi, functionName: 'balanceOf', args: [OWNER_ADDRESS] }).catch(() => 0n),
     ]);
     return { ...info, symbol: tokenByAddress(info.token)?.symbol ?? info.token.slice(0, 8),
@@ -269,6 +270,31 @@ export async function addLiquidityOnChain(account: LocalAccount, a: TokenSymbol,
   await ensureAllowance(account, pathAddr(a), CONTRACTS.router, optA);
   await ensureAllowance(account, pathAddr(b), CONTRACTS.router, optB);
   return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'addLiquidity', args: [pathAddr(a), pathAddr(b), optA, optB, min(optA), min(optB), account.address, deadline()] });
+}
+/** Admin liquidity top-up: same router path as addLiquidityOnChain
+ *  (approve each token when needed, then addLiquidity / addLiquidityETH),
+ *  but hard-gated to the owner wallet — no other wallet can sign it. */
+export async function addAdminLiquidityOnChain(account: LocalAccount, a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint): Promise<Hash> {
+  if (account.address.toLowerCase() !== OWNER_ADDRESS.toLowerCase()) throw new Error('OWNER_ONLY');
+  return addLiquidityOnChain(account, a, b, amtA, amtB, 0.5);
+}
+/** Estimated network fee (wei) for approve(s) + addLiquidity at the
+ *  current gas price; null when the gas price cannot be read. */
+export async function estimateAddLiquidityFeeWei(
+  account: Address, a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint,
+): Promise<bigint | null> {
+  try {
+    const c = publicClient(46630);
+    const gasPrice = await c.getGasPrice();
+    let approvals = 0;
+    for (const [sym, amt] of [[a, amtA], [b, amtB]] as const) {
+      if (sym === 'ETH' || amt <= 0n) continue;
+      const current = await c.readContract({ address: pathAddr(sym), abi: erc20Abi, functionName: 'allowance', args: [account, CONTRACTS.router] })
+        .catch(() => 0n);
+      if (current < amt) approvals += 1;
+    }
+    return gasPrice * BigInt(230000 + approvals * 55000);
+  } catch { return null; }
 }
 export async function removeLiquidityOnChain(account: LocalAccount, pool: OnChainPool, pct: number): Promise<Hash> {
   assertTradingChain(46630);

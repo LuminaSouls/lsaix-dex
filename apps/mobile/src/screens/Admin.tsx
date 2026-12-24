@@ -9,16 +9,16 @@ import {
   rankEntries, eligibleBelowTop500, drawRandomWinners, listHashOf,
   seedCommitmentOf, toCsv, LB_CONFIG_KEY, DEFAULT_LB_CONFIG, type LeaderboardConfig,
 } from '../chain/leaderboard';
-import { fetchFaucetInventory, publicClient, refillFaucetOnChain, type FaucetInventoryItem } from '../chain/client';
+import { addAdminLiquidityOnChain, estimateAddLiquidityFeeWei, fetchFaucetInventory, publicClient, refillFaucetOnChain, type FaucetInventoryItem } from '../chain/client';
 import * as Crypto from 'expo-crypto';
-import { isAddress, type Address } from 'viem';
+import { formatUnits, isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { Card, ErrorText, Field, ConfirmPair, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtDate, parseAmount, shortAddr } from '../utils/format';
 import { codeHashOf, STAKE_TIERS, fetchAdminStats, fetchPendingDiscord, fetchPendingSocial, fetchCodeOnChain, fetchRewards, fetchStaking, type AdminStats } from '../chain/rewards';
 import { fetchLaunchStats, type LaunchStats } from '../chain/launch';
-import { tokenBySymbol } from '../config/tokens';
+import { SOUL_REF, tokenBySymbol, type TokenSymbol } from '../config/tokens';
 import { BadgeAdminManager } from '../components/Badges';
 import { ReferralAdmin } from '../components/Referral';
 import { useTxConfirm } from '../components/TxConfirm';
@@ -139,6 +139,207 @@ function FaucetAdminMonitor() {
   );
 }
 
+
+/** Admin liquidity top-up (web twin): pick any existing Robinhood pool,
+ *  see its reserves and the owner wallet balances, enter one side (the
+ *  other is quoted at the current pool ratio, still editable), quick
+ *  amounts / balance percentages, then the equal accept/reject
+ *  confirmation sheet (amounts actually pulled, expected LP, share
+ *  after, network fee) before approve + addLiquidity through the
+ *  router. Owner wallet only. The WETH side is paid in native ETH
+ *  (addLiquidityETH wraps it), since the owner holds ETH, not WETH. */
+function AdminLiquidity() {
+  const app = useApp(); const { t } = app;
+  const tx = useTxConfirm();
+  const pools = app.poolsOnChain;
+  const balances = app.balances;
+  const [sel, setSel] = useState('');
+  const [amtA, setAmtA] = useState('');
+  const [amtB, setAmtB] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void app.refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const pool = pools.find((x) => `${x.a}/${x.b}` === sel)
+    ?? pools.find((x) => x.a === 'SOUL' && x.b === 'tUSDC') ?? pools[0] ?? null;
+  const key = pool ? `${pool.a}/${pool.b}` : '';
+  const execSym = (sym: TokenSymbol): TokenSymbol => (sym === 'WETH' ? 'ETH' : sym);
+  const balOf = (sym: TokenSymbol): bigint => balances[execSym(sym)] ?? 0n;
+  const balEff = (sym: TokenSymbol): bigint => {
+    const bal = balOf(sym);
+    return execSym(sym) === 'ETH' && bal > 10n ** 16n ? bal - 10n ** 16n : bal;
+  };
+  const rawToInput = (raw: bigint, sym: TokenSymbol): string =>
+    formatUnits(raw, tokenBySymbol(execSym(sym)).decimals);
+  const hasReserves = !!pool && pool.reserveA > 0n && pool.reserveB > 0n;
+  const maxPossibleA = (): bigint => {
+    if (!pool || !hasReserves) return balEff(pool?.a ?? 'SOUL');
+    const byB = (balEff(pool.b) * pool.reserveA) / pool.reserveB;
+    const byA = balEff(pool.a);
+    return byA < byB ? byA : byB;
+  };
+  const setFromA = (rawA: bigint) => {
+    if (!pool) return;
+    setAmtA(rawA > 0n ? rawToInput(rawA, pool.a) : '');
+    if (hasReserves && rawA > 0n) setAmtB(rawToInput((rawA * pool.reserveB) / pool.reserveA, pool.b));
+  };
+  const prefilledFor = useRef('');
+  useEffect(() => {
+    if (!pool || prefilledFor.current === key) return;
+    if (balOf(pool.a) === 0n && balOf(pool.b) === 0n) return; // balances not loaded yet
+    prefilledFor.current = key;
+    if (hasReserves) {
+      const cap = maxPossibleA() / 2n;
+      const want = pool.reserveA * 10n;
+      setFromA(want < cap ? want : cap > 0n ? cap : maxPossibleA());
+    } else {
+      const refPrice = (sym: TokenSymbol): number => {
+        switch (sym) {
+          case 'SOUL': case 'ETH': case 'WETH': return SOUL_REF.tusdc;
+          case 'tUSDC': case 'tUSDT': case 'tDAI': case 'USDT': return 1;
+          case 'tWBTC': return SOUL_REF.tusdc / SOUL_REF.twbtc;
+          case 'tLINK': return SOUL_REF.tusdc / SOUL_REF.tlink;
+          default: return 0;
+        }
+      };
+      const aRaw = parseAmount('1000', tokenBySymbol(execSym(pool.a)).decimals);
+      const useA = aRaw <= balEff(pool.a) ? aRaw : balEff(pool.a) / 2n;
+      setAmtA(useA > 0n ? rawToInput(useA, pool.a) : '');
+      const refA = refPrice(pool.a), refB = refPrice(pool.b);
+      if (useA > 0n && refA > 0 && refB > 0) {
+        const bNum = (Number(formatUnits(useA, tokenBySymbol(execSym(pool.a)).decimals)) * refA) / refB;
+        setAmtB(String(bNum));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, balances]);
+  const chip = (label: string, active: boolean, disabled: boolean, onPress: () => void) => (
+    <Pressable key={label} disabled={disabled} onPress={onPress}
+      style={{ paddingHorizontal: 12, paddingVertical: 10, borderRadius: 999, borderWidth: 1,
+        borderColor: active ? colors.gold : colors.border,
+        backgroundColor: active ? colors.surface2 : 'transparent', opacity: disabled ? 0.4 : 1 }}>
+      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '700' }}>{label}</Text>
+    </Pressable>
+  );
+  if (!pool) {
+    return (
+      <Card>
+        <Title>💧 {t.addLiquidity}</Title>
+        <Sub>{t.liqAdminNote}</Sub>
+        <Sub>{t.loading}</Sub>
+      </Card>
+    );
+  }
+  const eA = execSym(pool.a), eB = execSym(pool.b);
+  const labelOf = (sym: TokenSymbol): string => (sym === 'WETH' ? 'ETH (WETH)' : sym);
+  const amtARaw = parseAmount(amtA, tokenBySymbol(eA).decimals);
+  const amtBRaw = parseAmount(amtB, tokenBySymbol(eB).decimals);
+  let optA = amtARaw, optB = amtBRaw;
+  if (hasReserves && amtARaw > 0n && amtBRaw > 0n) {
+    const bOptimal = (amtARaw * pool.reserveB) / pool.reserveA;
+    if (bOptimal <= amtBRaw) optB = bOptimal; else optA = (amtBRaw * pool.reserveA) / pool.reserveB;
+  }
+  const sqrt = (v: bigint): bigint => {
+    if (v <= 0n) return 0n;
+    let x = v, y = (x + 1n) / 2n;
+    while (y < x) { x = y; y = (x + v / x) / 2n; }
+    return x;
+  };
+  const minted = optA <= 0n || optB <= 0n ? 0n
+    : hasReserves && pool.lpTotal > 0n
+      ? (() => { const mA = (optA * pool.lpTotal) / pool.reserveA; const mB = (optB * pool.lpTotal) / pool.reserveB; return mA < mB ? mA : mB; })()
+      : sqrt(optA * optB);
+  const shareAfter = pool.lpTotal + minted > 0n
+    ? Number(((pool.lpMine + minted) * 10000n) / (pool.lpTotal + minted)) / 100 : 0;
+  const ethBal = balances.ETH ?? 0n;
+  const insufficient = optA > balOf(pool.a) || optB > balOf(pool.b)
+    || ethBal === 0n || (eA === 'ETH' && optA >= ethBal) || (eB === 'ETH' && optB >= ethBal);
+  const onAmtA = (v: string) => {
+    setAmtA(v);
+    if (hasReserves) {
+      const raw = parseAmount(v, tokenBySymbol(eA).decimals);
+      if (raw > 0n) setAmtB(rawToInput((raw * pool.reserveB) / pool.reserveA, pool.b));
+    }
+  };
+  const onAmtB = (v: string) => {
+    setAmtB(v);
+    if (hasReserves) {
+      const raw = parseAmount(v, tokenBySymbol(eB).decimals);
+      if (raw > 0n) setAmtA(rawToInput((raw * pool.reserveA) / pool.reserveB, pool.a));
+    }
+  };
+  const quickDisabled = (rawA: bigint): boolean => rawA <= 0n || rawA > balOf(pool.a)
+    || (hasReserves && (rawA * pool.reserveB) / pool.reserveA > balOf(pool.b));
+  const row = (label: string, value: string) => (
+    <Row><Text style={s.label}>{label}</Text><Text style={s.value}>{value}</Text></Row>
+  );
+  const openConfirm = async () => {
+    if (!app.isOwner || !app.account) { Alert.alert(t.addLiquidity, t.liqOwnerOnlyNote); return; }
+    const account = app.account;
+    const feeWei = await estimateAddLiquidityFeeWei(account.address, eA, eB, optA, optB).catch(() => null);
+    tx.confirm({
+      title: `${t.addLiquidity}: ${key}`,
+      rows: [
+        [t.liqSelectPool, key],
+        [labelOf(pool.a), `${fmt(optA, tokenBySymbol(eA).decimals, 8)} ${eA}`],
+        [labelOf(pool.b), `${fmt(optB, tokenBySymbol(eB).decimals, 8)} ${eB}`],
+        [t.liqExpectedLp, `≈ ${fmt(minted, 18, 8)} LP`],
+        [t.liqShareAfter, `${shareAfter.toFixed(2)}%`],
+        [t.reserves, `${fmt(pool.reserveA + optA, tokenBySymbol(pool.a).decimals, 4)} ${pool.a} / ${fmt(pool.reserveB + optB, tokenBySymbol(pool.b).decimals, 4)} ${pool.b}`],
+      ],
+      platformFeeSoul: null,
+      networkFee: feeWei !== null ? `≈ ${fmt(feeWei, 18, 8)} ETH` : t.gasPaidInEth,
+      total: `${fmt(optA, tokenBySymbol(eA).decimals, 8)} ${eA} + ${fmt(optB, tokenBySymbol(eB).decimals, 8)} ${eB}`,
+      action: async () => {
+        setBusy(true);
+        try { return await addAdminLiquidityOnChain(account, eA, eB, amtARaw, amtBRaw); }
+        finally { setBusy(false); }
+      },
+    });
+  };
+  return (
+    <Card>
+      <Title>💧 {t.addLiquidity}</Title>
+      <Sub>{t.liqAdminNote}</Sub>
+      {!app.isOwner && <Text style={{ color: colors.danger, fontWeight: '800' }}>🔒 {t.liqOwnerOnlyNote}</Text>}
+      <Text style={s.label}>{t.liqSelectPool}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {pools.map((x) => {
+          const k = `${x.a}/${x.b}`;
+          return chip(k, k === key, false, () => { prefilledFor.current = ''; setSel(k); });
+        })}
+      </View>
+      {row(t.reserves, `${fmt(pool.reserveA, tokenBySymbol(pool.a).decimals, 6)} ${pool.a} / ${fmt(pool.reserveB, tokenBySymbol(pool.b).decimals, 6)} ${pool.b}`)}
+      {row(t.liqOwnerBalance, `${fmt(balOf(pool.a), tokenBySymbol(eA).decimals, 6)} ${eA} / ${fmt(balOf(pool.b), tokenBySymbol(eB).decimals, 6)} ${eB}`)}
+      {row(t.yourLp, pool.lpTotal > 0n ? `${(Number((pool.lpMine * 10000n) / pool.lpTotal) / 100).toFixed(2)}% · ${fmt(pool.lpMine, 18, 8)} LP` : '—')}
+      {!hasReserves && <Text style={{ color: colors.warn, fontWeight: '700' }}>⚠️ {t.liqEmptyPool}</Text>}
+      {(pool.a === 'WETH' || pool.b === 'WETH') && <Sub>{t.liqEthWethNote}</Sub>}
+      <Text style={s.label}>{labelOf(pool.a)} · {t.balance}: {fmt(balOf(pool.a), tokenBySymbol(eA).decimals, 6)}</Text>
+      <Field value={amtA} onChangeText={(v) => onAmtA(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" placeholder="0.0" />
+      <Text style={s.label}>{labelOf(pool.b)} · {t.balance}: {fmt(balOf(pool.b), tokenBySymbol(eB).decimals, 6)}</Text>
+      <Field value={amtB} onChangeText={(v) => onAmtB(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" placeholder="0.0" />
+      <Text style={s.label}>{t.liqQuickAmounts} ({labelOf(pool.a)})</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {[100, 1000, 10000, 100000].map((n) => {
+          const raw = parseAmount(String(n), tokenBySymbol(eA).decimals);
+          return chip(n.toLocaleString('en-US'), false, quickDisabled(raw), () => setFromA(raw));
+        })}
+        {[1, 5, 10, 25, 50].map((pct) => {
+          const raw = (balEff(pool.a) * BigInt(pct)) / 100n;
+          return chip(`${pct}%`, false, quickDisabled(raw), () => setFromA(raw));
+        })}
+        {hasReserves && chip(t.liqMaxPossible, false, maxPossibleA() <= 0n, () => setFromA(maxPossibleA()))}
+      </View>
+      {row(t.liqExpectedLp, `≈ ${fmt(minted, 18, 8)} LP`)}
+      {row(t.liqShareAfter, `${shareAfter.toFixed(2)}%`)}
+      <Sub>{t.liqApproveNote}</Sub>
+      <GoldButton busy={busy}
+        disabled={!app.isOwner || amtARaw <= 0n || amtBRaw <= 0n || insufficient}
+        label={amtARaw <= 0n || amtBRaw <= 0n ? t.enterAmount : insufficient ? t.insufficient : `${t.addLiquidity}: ${key}`}
+        onPress={() => void openConfirm()} />
+      {tx.element}
+    </Card>
+  );
+}
+
 export default function Admin() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
@@ -231,7 +432,7 @@ export default function Admin() {
       <Screen><ScrollView contentContainerStyle={{ gap: 12 }}>
         <Title>🔒 {t.adminTitle}</Title>
         <TestnetBadge compact />
-        <Card><Sub>{t.adminLocked}</Sub><Sub>{t.address}: {shortAddr(app.address)}</Sub></Card>
+        <Card><Sub>{t.adminLocked}</Sub><Sub>💧 {t.liqOwnerOnlyNote}</Sub><Sub>{t.address}: {shortAddr(app.address)}</Sub></Card>
       </ScrollView></Screen>
     );
   }
@@ -274,8 +475,8 @@ export default function Admin() {
             {statRow(t.poolsCount, String(stats.poolsCount))}
             {statRow(t.tvl, `$${fmtCompact(stats.tvlTusdc, 6)}`)}
             {statRow(t.totalPointsIssued, stats.totalPointsIssued.toString())}
-            {statRow(t.totalStaked, `${fmtCompact(stats.totalStaked, 18)} SOUL`)}
-            {statRow(t.rewardsPool, `${fmtCompact(stats.rewardsPool, 18)} SOUL`)}
+            {statRow(t.totalStaked, stats.totalStaked === null ? '…' : `${fmtCompact(stats.totalStaked, 18)} SOUL`)}
+            {statRow(t.rewardsPool, stats.rewardsPool === null ? '…' : `${fmtCompact(stats.rewardsPool, 18)} SOUL`)}
             {statRow(t.codesStat, `${stats.codesCreated.toString()} / ${stats.codesRedeemed.toString()}`)}
             {statRow(t.checkinsStat, `${stats.checkInsAll.toString()} / ${stats.checkInsToday}`)}
             {stats.poolRows.map((p) => (
@@ -284,6 +485,8 @@ export default function Admin() {
           </>}
           <Sub>{t.scanNote}</Sub>
         </Card>
+
+        <AdminLiquidity />
 
         <Card>
           <Title>{t.launchpadStats}</Title>

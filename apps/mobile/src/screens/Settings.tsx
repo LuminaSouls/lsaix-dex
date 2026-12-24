@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useRoute } from '@react-navigation/native';
 import { Alert, ScrollView, Switch, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import {
@@ -18,6 +19,19 @@ import { uidForAddress } from '../wallet/uid';
 
 export default function Settings() {
   const app = useApp(); const { t } = app;
+  // Drawer deep-link: { section: 'kyc', nonce } scrolls to the KYC card.
+  const route = useRoute<{ key: string; name: string; params?: { section?: string; nonce?: number } }>();
+  const scrollRef = useRef<{ scrollTo: (o: { y: number; animated?: boolean }) => void } | null>(null);
+  const kycY = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (route.params?.section !== 'kyc') return undefined;
+    const id = setTimeout(() => {
+      if (kycY.current !== undefined) {
+        scrollRef.current?.scrollTo({ y: Math.max(0, kycY.current - 8), animated: true });
+      }
+    }, 350);
+    return () => clearTimeout(id);
+  }, [route.params?.section, route.params?.nonce]);
   const [seed, setSeed] = useState<string | null>(null);
   const [privKey, setPrivKey] = useState<string | null>(null);
   const [backupPassword, setBackupPassword] = useState('');
@@ -57,13 +71,14 @@ export default function Settings() {
   };
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28 }}>
+      <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 14, paddingBottom: 28 }}>
         <Title>✦ {t.settings}</Title>
         <TestnetBadge compact /><MainnetBanner /><ErrorText text={err} />
         <ProfileEditor />
 
         {/* ---- KYC placeholder: locked, coming soon. No identity
              documents are requested or collected until this opens. ---- */}
+        <View onLayout={(e) => { kycY.current = e.nativeEvent.layout.y; }}>
         <Card>
           <Row>
             <Title>🔒 {app.lang === 'ar' ? 'التحقق من الهوية (KYC)' : 'Identity Verification (KYC)'}</Title>
@@ -80,6 +95,7 @@ export default function Settings() {
               : '🔒 Start identity verification — coming soon'}
             disabled onPress={() => undefined} />
         </Card>
+        </View>
 
         {/* ---- Local wallet (no Google sign-in) ---- */}
         <Card>
@@ -393,16 +409,6 @@ export default function Settings() {
               await copySensitive(privKey); Alert.alert(t.clipboardWarn);
             })} />
           </>}
-          <GoldButton danger label={t.deleteWallet} disabled={!app.meta}
-            onPress={() => Alert.alert(t.deleteWallet, t.deleteWalletWarn2, [
-              { text: t.cancel, style: 'cancel' },
-              { text: t.confirm, style: 'destructive', onPress: () => run(async () => {
-                if (app.biometricEnabled && !(await biometricGate(t.deleteWallet))) {
-                  throw new Error(t.authRequired);
-                }
-                await app.removeWallet();
-              }) },
-            ])} />
         </Card>
 
         <Card>

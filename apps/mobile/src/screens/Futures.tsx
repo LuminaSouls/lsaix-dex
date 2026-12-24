@@ -48,7 +48,7 @@ export default function Futures() {
 
 /**
  * Live LuminaFutures screen: everything comes from the Robinhood Chain testnet contract
- * — 20 market prices polled every ~10s, balance /
+ * — 20 market prices polled every ~3s, balance /
  * faucet countdown / volume points, open positions with on-chain PnL
  * and liquidation price. Open/close/trigger/liquidate/withdraw/claim
  * are real transactions through the TxConfirm accept/reject form.
@@ -89,6 +89,10 @@ function FuturesLive() {
   const [withdrawText, setWithdrawText] = useState('');
   const [depositText, setDepositText] = useState('');
   const [transferOpen, setTransferOpen] = useState(false);
+  // + panel direction: wallet -> Futures (deposit) or Futures ->
+  // wallet (withdraw fUSDT), flipped with the ⇄ swap button.
+  const [transferDir, setTransferDir] = useState<'toFutures' | 'toWallet'>('toFutures');
+  const [transferText, setTransferText] = useState('');
   const [withdrawMode, setWithdrawMode] = useState<'uid' | 'wallet'>('uid');
   const [withdrawUid, setWithdrawUid] = useState('');
   const [withdrawUidAddr, setWithdrawUidAddr] = useState<string | null>(null);
@@ -107,35 +111,86 @@ function FuturesLive() {
   const [msg, setMsg] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
-  const load = useCallback(async () => {
-    if (!address) return;
+  // Live market, never blocking the form: contract prices poll every
+  // 3s on their own — including with no wallet connected, so the
+  // chart, price-now and execution price are live before login —
+  // the heavier account/positions read polls every 8s, and the
+  // leverage cap is read on mount / after a transaction only. Every
+  // read is fire-and-forget with an in-flight guard, so a slow RPC
+  // round never stacks polls and never disables the trade buttons;
+  // a failed background poll keeps the last known values (an error
+  // is only surfaced when nothing has loaded yet).
+  const marketsInFlight = useRef(false);
+  const accountInFlight = useRef(false);
+  const marketsLoaded = useRef(false);
+  const loadedForRef = useRef<string | null>(null);
+  const loadMarkets = useCallback(async () => {
+    if (marketsInFlight.current) return;
+    marketsInFlight.current = true;
     try {
-      setContractMaxLev(await fetchFuturesMaxLeverage().catch(() => 50));
-      const mk = await fetchFuturesMarkets();
-      const [a, pos] = await Promise.all([
-        fetchFuturesAccount(address), fetchFuturesPositions(address, mk),
-      ]);
-      setMarkets(mk); setAcct(a); setPositions(pos); setLoadedFor(address);
-      setErr(null);
+      setMarkets(await fetchFuturesMarkets());
+      marketsLoaded.current = true;
     } catch (e) {
-      setErr(localizeError(t, e instanceof Error ? e.message : String(e)));
-    }
+      if (!marketsLoaded.current) {
+        setErr(localizeError(t, e instanceof Error ? e.message : String(e)));
+      }
+    } finally { marketsInFlight.current = false; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address]);
+  const loadAccount = useCallback(async () => {
+    if (!address || accountInFlight.current) return;
+    accountInFlight.current = true;
+    try {
+      const [a, pos] = await Promise.all([
+        fetchFuturesAccount(address), fetchFuturesPositions(address),
+      ]);
+      setAcct(a); setPositions(pos);
+      loadedForRef.current = address; setLoadedFor(address);
+      setErr(null);
+    } catch (e) {
+      if (loadedForRef.current !== address) {
+        setErr(localizeError(t, e instanceof Error ? e.message : String(e)));
+      }
+    } finally { accountInFlight.current = false; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address]);
+  // Full refresh (mount, wallet switch, after every transaction):
+  // all reads in parallel instead of one awaited after another.
+  const load = useCallback(async () => {
+    await Promise.all([
+      fetchFuturesMaxLeverage().then(setContractMaxLev).catch(() => { /* keep cap */ }),
+      loadMarkets(),
+      loadAccount(),
+    ]);
+  }, [loadMarkets, loadAccount]);
 
   useEffect(() => {
     // Wallet switch: never show the previous wallet's balance/positions.
-    setAcct(null); setPositions([]); setLoadedFor(null); setMsg(null); setErr(null);
+    // Market prices are public and stay up across the switch.
+    setAcct(null); setPositions([]); setLoadedFor(null); loadedForRef.current = null;
+    setMsg(null); setErr(null);
     void load();
-    const poll = setInterval(() => { void load(); }, 10_000);
+    const pricePoll = setInterval(() => { void loadMarkets(); }, 3_000);
+    const acctPoll = setInterval(() => { void loadAccount(); }, 8_000);
     const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => { clearInterval(poll); clearInterval(tick); };
-  }, [load]);
+    return () => { clearInterval(pricePoll); clearInterval(acctPoll); clearInterval(tick); };
+  }, [load, loadMarkets, loadAccount]);
 
   const market = markets.find((m) => m.symbol === symbol) ?? markets[0];
   const mark = market?.price ?? 0;
   const markOf = (sym: string): number =>
     markets.find((m) => m.symbol === sym)?.price ?? 0;
+  // PnL ticking with the 3s price poll between account reads:
+  // qty x (mark - entry), signed by direction, loss capped at the
+  // isolated margin. The contract pnlOf from the account poll
+  // re-anchors it every 8s.
+  const livePnlOf = (p: OnchainPosition): number => {
+    const pMark = markOf(p.symbol);
+    const qty = Number(p.qtyRaw) / 1e18;
+    if (pMark <= 0 || qty <= 0) return p.pnl;
+    const raw = qty * (pMark - p.entryPrice) * (p.isLong ? 1 : -1);
+    return Math.max(-p.margin, raw);
+  };
   const balance = acct?.balance ?? 0;
   const limitPrice = parseNum(limitText);
   const isLimit = orderType === 'limit';
@@ -202,6 +257,51 @@ function FuturesLive() {
     });
   };
 
+  // + panel transfer, either direction (⇄ flips it): wallet ->
+  // Futures deposits fUSDT (approve + deposit inside
+  // depositFuturesOnChain); Futures -> wallet withdraws fUSDT back
+  // to the wallet (withdrawFuturesOnChain). Balances, max and the
+  // button all follow the chosen direction; both paths go through
+  // the same confirmation form.
+  const transferToFutures = transferDir === 'toFutures';
+  const transferFromMax = transferToFutures ? (acct?.walletFusdt ?? 0) : balance;
+  const transferAmt = parseNum(transferText);
+  const confirmTransfer = () => {
+    const amt = transferAmt;
+    const walletLabel = app.lang === 'ar' ? 'محفظتي (USDT)' : 'My wallet (USDT)';
+    tx.confirm({
+      title: transferToFutures
+        ? (app.lang === 'ar' ? 'نقل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures')
+        : (app.lang === 'ar' ? 'سحب من العقود الآجلة إلى المحفظة' : 'Withdraw from Futures to wallet'),
+      to: CONTRACTS.futures,
+      rows: [
+        [t.amount, `${fmtUsd(amt)} USDT`],
+        [app.lang === 'ar' ? 'من' : 'From',
+          transferToFutures ? walletLabel : t.futuresLiveBalance],
+        [app.lang === 'ar' ? 'إلى' : 'To',
+          transferToFutures ? t.futuresLiveBalance : walletLabel],
+        [t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} USDT`],
+        [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
+        [app.lang === 'ar' ? 'بعد التحويل' : 'After transfer',
+          transferToFutures
+            ? `${fmtUsd(balance + amt)} USDT`
+            : `${fmtUsd((acct?.walletFusdt ?? 0) + amt)} USDT`],
+      ],
+      platformFeeSoul: null, networkFee: netFee,
+      total: `${fmtUsd(amt)} USDT`,
+      action: () => (transferToFutures
+        ? depositFuturesOnChain(account(), amt)
+        : withdrawFuturesOnChain(account(), amt)),
+      after: () => {
+        setTransferText('');
+        setMsg(transferToFutures
+          ? (app.lang === 'ar' ? 'تم النقل إلى العقود الآجلة ✓' : 'Transferred to Futures ✓')
+          : (app.lang === 'ar' ? 'تم السحب إلى المحفظة ✓' : 'Withdrawn to wallet ✓'));
+        void load(); void app.refresh();
+      },
+    });
+  };
+
   function row(k: string, v: string) { return (
     <Row key={k}>
       <Text style={[s.label, { flex: 1 }]}>{k}</Text>
@@ -218,18 +318,23 @@ function FuturesLive() {
       [t.margin, `${fmtUsd(p.margin)} USDT`],
       [t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`],
       [t.futuresLiveMark, `${fmtPrice(pMark)} USDT`],
-      [t.pnl, `${p.pnl >= 0 ? '+' : ''}${fmtUsd(p.pnl)} USDT`],
+      [t.pnl, `${livePnlOf(p) >= 0 ? '+' : ''}${fmtUsd(livePnlOf(p))} USDT`],
       [t.futuresFee, `${fmtUsd(closeFee)} USDT`],
     ];
   };
 
+  // Stable identity between price polls: a fresh array every render
+  // (the 1s countdown tick included) made the market picker refetch
+  // and the chart subtree re-render constantly.
+  const marketCoins = useMemo(() => (markets.length ? markets : FUTURES_COINS.map((c, id) => ({
+    id, symbol: c.symbol, price: 0,
+  }))).map((m) => ({
+    symbol: m.symbol, name: m.symbol === 'XAU' ? 'Gold 🥇' : m.symbol, price: m.price,
+  })), [markets]);
+
   const marketPanel = (
           <FuturesMarket symbol={symbol} contractPrice={mark} ar={app.lang === 'ar'} rtl={app.rtl}
-            coins={(markets.length ? markets : FUTURES_COINS.map((c, id) => ({
-              id, symbol: c.symbol, price: 0,
-            }))).map((m) => ({
-              symbol: m.symbol, name: m.symbol === 'XAU' ? 'Gold 🥇' : m.symbol, price: m.price,
-            }))}
+            coins={marketCoins}
             onSelect={(sym) => { setSymbol(sym); setLimitText(''); setSlText(''); setTpText(''); }}
             positions={(
         <View style={{ borderTopWidth: 1, borderTopColor: '#1e2329', paddingTop: 6, gap: 10 }}>
@@ -244,6 +349,7 @@ function FuturesLive() {
           {positions.length === 0 && <Sub>{t.noFuturesPositions}</Sub>}
           {positions.map((p) => {
             const pMark = markOf(p.symbol);
+            const pPnl = livePnlOf(p);
             const trig = futuresTriggerState(p, pMark);
             return (
               <View key={p.id.toString()} style={{
@@ -255,10 +361,10 @@ function FuturesLive() {
                     {p.symbol}/USDT · {p.isLong ? t.long : t.short} · {p.leverage}x
                   </Text>
                   <Text style={{
-                    color: p.pnl >= 0 ? colors.success : colors.danger, fontWeight: '900',
+                    color: pPnl >= 0 ? colors.success : colors.danger, fontWeight: '900',
                     flexShrink: 1, minWidth: 0, textAlign: app.rtl ? 'left' : 'right',
                   }}>
-                    {p.pnl >= 0 ? '+' : ''}{fmtUsd(p.pnl)} USDT
+                    {pPnl >= 0 ? '+' : ''}{fmtUsd(pPnl)} USDT
                   </Text>
                 </Row>
                 {row(t.margin, `${fmtUsd(p.margin)} USDT`)}
@@ -268,7 +374,7 @@ function FuturesLive() {
                 {row(t.liqPrice, `${fmtPrice(p.liquidationPrice)} USDT`)}
                 {p.stopLoss !== null && row(t.stopLoss, `${fmtPrice(p.stopLoss)} USDT`)}
                 {p.takeProfit !== null && row(t.takeProfit, `${fmtPrice(p.takeProfit)} USDT`)}
-                {row(t.pnl, `${p.pnl >= 0 ? '+' : ''}${fmtUsd(p.pnl)} USDT`)}
+                {row(t.pnl, `${pPnl >= 0 ? '+' : ''}${fmtUsd(pPnl)} USDT`)}
                 <GhostButton label={t.closePosition} disabled={locked}
                   onPress={() => tx.confirm({
                     title: t.confirmClosePosition,
@@ -461,10 +567,11 @@ function FuturesLive() {
                 accessibilityRole="button"
                 accessibilityState={{ expanded: transferOpen }}
                 accessibilityLabel={app.lang === 'ar'
-                  ? 'تحويل USDT من المحفظة إلى العقود الآجلة'
-                  : 'Transfer USDT from wallet to Futures'}
+                  ? 'تحويل USDT بين المحفظة والعقود الآجلة'
+                  : 'Transfer USDT between wallet and Futures'}
+                hitSlop={8}
                 style={({ pressed }) => ({
-                  width: 44, height: 44, borderRadius: 999, borderWidth: 1,
+                  width: 30, height: 30, borderRadius: 999, borderWidth: 1,
                   borderColor: '#f0b90b',
                   backgroundColor: transferOpen ? '#f0b90b' : 'rgba(240,185,11,0.14)',
                   alignItems: 'center', justifyContent: 'center',
@@ -472,7 +579,7 @@ function FuturesLive() {
                 })}>
                 <Text style={{
                   color: transferOpen ? '#0b0e11' : '#f0b90b',
-                  fontSize: 24, fontWeight: '900', lineHeight: 28,
+                  fontSize: 18, fontWeight: '900', lineHeight: 21,
                 }}>+</Text>
               </Pressable>
             </View>
@@ -483,25 +590,81 @@ function FuturesLive() {
               borderRadius: 12, backgroundColor: '#12161c', width: '100%', minWidth: 0,
             }}>
               <Text style={{ color: '#eaecef', fontWeight: '900', fontSize: 15 }}>
-                {app.lang === 'ar' ? 'تحويل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures'}
+                {transferToFutures
+                  ? (app.lang === 'ar' ? 'تحويل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures')
+                  : (app.lang === 'ar' ? 'تحويل من العقود الآجلة إلى المحفظة' : 'Transfer from Futures to wallet')}
               </Text>
-              {row(t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} USDT`)}
-              {row(t.futuresLiveBalance, `${fmtUsd(balance)} USDT`)}
-              <Field value={depositText} onChangeText={setDepositText}
+              <View style={{
+                flexDirection: app.rtl ? 'row-reverse' : 'row',
+                alignItems: 'stretch', gap: 8, width: '100%', minWidth: 0,
+              }}>
+                <View style={{
+                  flex: 1, minWidth: 0, padding: 10, borderWidth: 1,
+                  borderColor: '#2b3139', borderRadius: 10, backgroundColor: '#0b0e11', gap: 4,
+                }}>
+                  <Text style={{ color: '#848e9c', fontSize: 12 }}>
+                    {app.lang === 'ar' ? 'من' : 'From'} · {transferToFutures
+                      ? (app.lang === 'ar' ? 'محفظتي (USDT)' : 'My wallet (USDT)')
+                      : t.futuresLiveBalance}
+                  </Text>
+                  <Text style={{ color: '#eaecef', fontWeight: '900', writingDirection: 'ltr' }}>
+                    {fmtUsd(transferFromMax)} USDT
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setTransferDir(
+                    (d) => (d === 'toFutures' ? 'toWallet' : 'toFutures'))}
+                  accessibilityRole="button"
+                  accessibilityLabel={app.lang === 'ar'
+                    ? 'تبديل اتجاه التحويل' : 'Swap transfer direction'}
+                  hitSlop={6}
+                  style={({ pressed }) => ({
+                    width: 36, height: 36, borderRadius: 999, borderWidth: 1,
+                    borderColor: '#f0b90b', backgroundColor: 'rgba(240,185,11,0.14)',
+                    alignItems: 'center', justifyContent: 'center', alignSelf: 'center',
+                    opacity: pressed ? 0.82 : 1,
+                  })}>
+                  <Text style={{
+                    color: '#f0b90b', fontSize: 18, fontWeight: '900', lineHeight: 21,
+                  }}>⇄</Text>
+                </Pressable>
+                <View style={{
+                  flex: 1, minWidth: 0, padding: 10, borderWidth: 1,
+                  borderColor: '#2b3139', borderRadius: 10, backgroundColor: '#0b0e11', gap: 4,
+                }}>
+                  <Text style={{ color: '#848e9c', fontSize: 12 }}>
+                    {app.lang === 'ar' ? 'إلى' : 'To'} · {transferToFutures
+                      ? t.futuresLiveBalance
+                      : (app.lang === 'ar' ? 'محفظتي (USDT)' : 'My wallet (USDT)')}
+                  </Text>
+                  <Text style={{ color: '#eaecef', fontWeight: '900', writingDirection: 'ltr' }}>
+                    {fmtUsd(transferToFutures ? balance : (acct?.walletFusdt ?? 0))} USDT
+                  </Text>
+                </View>
+              </View>
+              <Field value={transferText} onChangeText={setTransferText}
                 keyboardType="decimal-pad" placeholder={t.amount} />
+              <Sub>{transferToFutures
+                ? (app.lang === 'ar'
+                  ? 'يُعتمد عقد العقود الآجلة ثم يُودع USDT من محفظتك في رصيد العقود الآجلة.'
+                  : 'Approves the futures contract, then deposits USDT from your wallet into your futures balance.')
+                : (app.lang === 'ar'
+                  ? 'يُسحب USDT من رصيد العقود الآجلة إلى محفظتك مباشرة، وتدفع رسوم الشبكة فقط.'
+                  : 'Withdraws USDT from your futures balance straight to your wallet; you pay network gas only.')}</Sub>
               <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 8 }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <GhostButton label={t.max}
-                    onPress={() => setDepositText(String(
-                      Math.floor((acct?.walletFusdt ?? 0) * 100) / 100))} />
+                    onPress={() => setTransferText(String(
+                      Math.floor(transferFromMax * 100) / 100))} />
                 </View>
                 <View style={{ flex: 2, minWidth: 0 }}>
                   <GoldButton
-                    label={app.lang === 'ar' ? 'تحويل USDT' : 'Transfer USDT'}
+                    label={transferToFutures
+                      ? (app.lang === 'ar' ? 'تحويل USDT إلى العقود الآجلة' : 'Transfer USDT to Futures')
+                      : (app.lang === 'ar' ? 'سحب USDT إلى المحفظة' : 'Withdraw USDT to wallet')}
                     disabled={!address || locked || loadedFor !== address
-                      || !(parseNum(depositText) > 0)
-                      || parseNum(depositText) > (acct?.walletFusdt ?? 0)}
-                    onPress={confirmDeposit} />
+                      || !(transferAmt > 0) || transferAmt > transferFromMax}
+                    onPress={confirmTransfer} />
                 </View>
               </View>
               {!address && <Sub>{t.walletRequired}</Sub>}

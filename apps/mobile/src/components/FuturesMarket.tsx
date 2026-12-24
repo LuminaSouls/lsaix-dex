@@ -39,20 +39,40 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
   const [snap, setSnap] = useState<MarketSnapshot | null>(null);
   const [changes, setChanges] = useState<Record<string, number>>({});
 
+  // Live candles: snapshot (incl. the still-forming last candle and
+  // the price-now ticker) refreshes every 3s in the background. An
+  // in-flight guard keeps slow responses from stacking, a failed
+  // fetch keeps the last candles on screen, and changing only the
+  // interval keeps the current chart up until the new one lands —
+  // the form and its buttons are never blocked by a refresh.
+  const snapSymbol = useRef<string | null>(null);
   useEffect(() => {
     let live = true;
+    let inFlight = false;
     const load = () => {
-      void fetchMarketSnapshot(symbol, interval).then((x) => { if (live && x) setSnap(x); });
+      if (inFlight) return;
+      inFlight = true;
+      void fetchMarketSnapshot(symbol, interval)
+        .then((x) => {
+          if (live && x) { snapSymbol.current = symbol; setSnap(x); }
+        })
+        .finally(() => { inFlight = false; });
     };
-    setSnap(null); load();
-    const id = setInterval(load, 5000);
+    if (snapSymbol.current !== symbol) setSnap(null);
+    load();
+    const id = setInterval(load, 3000);
     return () => { live = false; clearInterval(id); };
   }, [symbol, interval]);
+  // Depend on the symbol list itself, not the coins array identity:
+  // the parent rebuilds that array on every render (1s countdown
+  // tick included), which used to refetch 24h changes every second
+  // while the picker was open.
+  const symbolsKey = coins.map((c) => c.symbol).join(',');
   useEffect(() => {
-    if (pickerOpen) {
-      void fetchChanges24h(coins.map((c) => c.symbol)).then(setChanges);
+    if (pickerOpen && symbolsKey) {
+      void fetchChanges24h(symbolsKey.split(',')).then(setChanges);
     }
-  }, [pickerOpen, coins]);
+  }, [pickerOpen, symbolsKey]);
 
   const listed = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -253,7 +273,13 @@ const clampVisible = (n: number) =>
  * termination, so the page neither scrolls nor zooms while pinching
  * on the chart; one-finger scrolling elsewhere is untouched.
  */
-function CandleChart({ snap, ar }: { snap: MarketSnapshot; ar: boolean }) {
+// Memoized: the parent screen re-renders every second (faucet
+// countdown), but the chart only needs to redraw when a new
+// snapshot lands — re-rendering 120 candles + MAs each tick made
+// the whole form feel stuck.
+const CandleChart = React.memo(function CandleChart(
+  { snap, ar }: { snap: MarketSnapshot; ar: boolean },
+) {
   const all = snap.candles;
   const [visible, setVisible] = useState(60);
   const visibleRef = useRef(visible);
@@ -375,4 +401,4 @@ function CandleChart({ snap, ar }: { snap: MarketSnapshot; ar: boolean }) {
         : 'Pinch on the candles to zoom in and out.'}</Text>
     </View>
   );
-}
+});

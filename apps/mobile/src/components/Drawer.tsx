@@ -145,6 +145,8 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
   ];
   const account: DrawerItem[] = [
     { key: 'settings', icon: 'settings', label: t.settings, route: 'Settings', action: () => go('settings', 'More', { screen: 'Settings' }) },
+    { key: 'kyc', icon: 'security', label: app.lang === 'ar' ? 'التحقق من الهوية (KYC)' : 'Identity Verification (KYC)', route: 'Settings',
+      action: () => go('kyc', 'More', { screen: 'Settings', params: { section: 'kyc', nonce: Date.now() } }) },
     ...(app.adminUnlocked
       ? [{ key: 'admin', icon: 'admin', label: t.adminTitle, route: 'Admin', action: () => go('admin', 'More', { screen: 'Admin' }) } as DrawerItem]
       : []),
@@ -152,7 +154,9 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
     {
       key: 'signout', icon: 'signout', label: t.signOutLock, route: '', danger: true,
       action: () => close(() => {
-        Alert.alert(t.signOutLock, t.exitWalletWarn, [
+        Alert.alert(t.signOutLock, app.lang === 'ar'
+          ? 'تسجيل الخروج يحذف المحفظة من هذا الجهاز تلقائيًا: النسخة المشفرة وكلمة سرها وبياناتها. نسخة Google Drive (إن وجدت) تبقى على Drive كما هي ولا تُمس. العودة بعبارة الاسترداد أو المفتاح الخاص أو نسخة Drive — تأكد أنك حافظ عبارة الاسترداد قبل الخروج.'
+          : 'Signing out automatically deletes the wallet from this device: the encrypted copy, its password and its data. Your Google Drive backup (if any) stays on Drive untouched. Return with your recovery phrase, private key, or the Drive backup — make sure you have saved the recovery phrase before leaving.', [
           { text: t.cancel, style: 'cancel' },
           { text: t.confirm, onPress: () => { void app.signOut().catch(() => undefined); } },
         ]);

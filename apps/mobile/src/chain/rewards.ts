@@ -161,15 +161,17 @@ export interface StakePositionView {
   aprBps: number; active: boolean; pendingRewards: bigint; pendingPoints: bigint;
 }
 export interface StakeData {
-  positions: StakePositionView[]; totalStaked: bigint; rewardsPool: bigint;
+  positions: StakePositionView[];
+  /** null = read failed (unknown) — never display as a false 0. */
+  totalStaked: bigint | null; rewardsPool: bigint | null;
   tiers: { tier: number; durationSec: number; aprBps: number; multiplierBps: number }[];
 }
 export async function fetchStaking(address: Address): Promise<StakeData> {
   need(CONTRACTS.staking, 'STAKING');
   const [count, totalStaked, rewardsPool] = await Promise.all([
     read(CONTRACTS.staking, SA, 'positionCount', [address]),
-    read(CONTRACTS.staking, SA, 'totalStaked').catch(() => 0n),
-    read(CONTRACTS.staking, SA, 'rewardsPoolBalance').catch(() => 0n),
+    read(CONTRACTS.staking, SA, 'totalStaked').catch(() => null),
+    read(CONTRACTS.staking, SA, 'rewardsPoolBalance').catch(() => null),
   ]);
   const tiers = await Promise.all([0, 1, 2, 3, 4].map(async (tier) => {
     const [d, a, m] = await Promise.all([
@@ -231,7 +233,8 @@ export async function redeemCodeOnChain(account: LocalAccount, code: string): Pr
 /* ---------------- admin ---------------- */
 export interface AdminStats {
   uniqueUsers: number; txCount: number; totalVolume: bigint; poolsCount: number;
-  tvlTusdc: bigint; totalPointsIssued: bigint; totalStaked: bigint; rewardsPool: bigint;
+  tvlTusdc: bigint; totalPointsIssued: bigint;
+  totalStaked: bigint | null; rewardsPool: bigint | null;
   codesCreated: bigint; codesRedeemed: bigint; checkInsAll: bigint; checkInsToday: number;
   faucetPaused: boolean | null; feeTo: string; feeBps: number;
   feesByToken: { token: string; symbol: string; amount: bigint }[];
@@ -302,8 +305,8 @@ export async function fetchAdminStats(): Promise<AdminStats> {
     CONTRACTS.points !== ZERO ? read(CONTRACTS.points, PA, 'totalVolume').catch(() => 0n) : 0n,
     CONTRACTS.points !== ZERO ? read(CONTRACTS.points, PA, 'totalCodesCreated').catch(() => 0n) : 0n,
     CONTRACTS.points !== ZERO ? read(CONTRACTS.points, PA, 'totalCodeRedemptions').catch(() => 0n) : 0n,
-    CONTRACTS.staking !== ZERO ? read(CONTRACTS.staking, SA, 'totalStaked').catch(() => 0n) : 0n,
-    CONTRACTS.staking !== ZERO ? read(CONTRACTS.staking, SA, 'rewardsPoolBalance').catch(() => 0n) : 0n,
+    CONTRACTS.staking !== ZERO ? read(CONTRACTS.staking, SA, 'totalStaked').catch(() => null) : null,
+    CONTRACTS.staking !== ZERO ? read(CONTRACTS.staking, SA, 'rewardsPoolBalance').catch(() => null) : null,
     CONTRACTS.checkin !== ZERO ? read(CONTRACTS.checkin, CA, 'totalCheckInsAll').catch(() => 0n) : 0n,
     ACTIVE_FAUCET !== ZERO ? read(ACTIVE_FAUCET, faucetIsV2 ? faucetV2Abi : faucetAbi, 'paused').catch(() => null) : null,
     CONTRACTS.factory !== ZERO ? read(CONTRACTS.factory, factoryAbi, 'feeTo').catch(() => '') : '',
