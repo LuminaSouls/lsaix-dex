@@ -93,6 +93,12 @@ button:disabled{opacity:.45}.wide{width:100%}.muted{color:#c9bce6;line-height:1.
 <script>'use strict';
 var OWNER='0x42633262a611ca54ef0c1b984fe822cb9a3af38c';
 var CHAIN_HEX='0xb626';
+var RPC_URL='https://rpc.testnet.chain.robinhood.com';
+var RPC_FALLBACK='https://robinhood-testnet.drpc.org';
+// OKX in-app browser: prefer its injected provider explicitly.
+var provider=(window.okxwallet&&window.okxwallet.ethereum)||window.okxwallet||
+  (window.ethereum&&window.ethereum.providers&&window.ethereum.providers.find(function(p){return p.isOkxWallet}))||
+  window.ethereum;
 var BC=${JSON.stringify(bytecode)};
 var SEL=${JSON.stringify(selectors)};
 var A={}, PAIRS={}, account=null, deploymentBlock=null;
@@ -123,10 +129,30 @@ function enc(types,vals){
   return head+tail;
 }
 function callData(sig,types,vals){return SEL[sig]+enc(types,vals)}
-async function rpc(method,params){return window.ethereum.request({method:method,params:params})}
+async function rpc(method,params){return provider.request({method:method,params:params})}
+// Read-only calls go straight to the official RPC (CORS-open). OKX's own
+// backend cannot simulate/fetch tx data for this custom chain and cancels
+// with "Transaction data is unavailable" when it has to estimate gas itself,
+// so we estimate here and hand OKX a fully-specified transaction.
+async function directRpc(method,params){
+  var urls=[RPC_URL,RPC_FALLBACK],lastErr=null;
+  for(var i=0;i<urls.length;i++){
+    try{
+      var r=await fetch(urls[i],{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({jsonrpc:'2.0',id:1,method:method,params:params})});
+      var j=await r.json();
+      if(j.error)throw new Error(j.error.message||('RPC '+method));
+      return j.result;
+    }catch(e){lastErr=e}
+  }
+  throw lastErr||new Error('RPC '+method);
+}
+async function readRpc(method,params){
+  try{return await directRpc(method,params)}catch(e){return rpc(method,params)}
+}
 async function waitReceipt(hash){
   for(var i=0;i<120;i++){
-    var r=await rpc('eth_getTransactionReceipt',[hash]);
+    var r=await readRpc('eth_getTransactionReceipt',[hash]);
     if(r){if(r.status==='0x0')throw new Error('tx reverted '+hash);return r}
     await new Promise(function(res){setTimeout(res,2000)});
   }
@@ -141,9 +167,39 @@ function confirmStep(title){
 }
 async function send(title,to,data,value){
   if(!(await confirmStep(title)))throw new Error('رفض المستخدم: '+title);
-  var tx={from:account,data:data};if(to)tx.to=to;
-  if(value)tx.value='0x'+BigInt(value).toString(16);
-  var hash=await rpc('eth_sendTransaction',[tx]);
+  var base={from:account,data:data,chainId:CHAIN_HEX,
+    value:'0x'+BigInt(value||0).toString(16)};
+  if(to)base.to=to;
+  // Preflight on the official RPC: surface reverts before the wallet opens,
+  // and get explicit gas + gasPrice so OKX never has to fetch/simulate tx
+  // data for chain 46630 itself (that is what produced
+  // "Transaction data is unavailable" / "Network error" in OKX).
+  var est=BigInt(await directRpc('eth_estimateGas',[base]));
+  var gas='0x'+(est*130n/100n+21000n).toString(16);
+  var gp=BigInt(await directRpc('eth_gasPrice',[]));
+  if(gp<10000000n)gp=10000000n; // 0.01 gwei floor, the testnet flat price
+  var gasPrice='0x'+(gp*120n/100n).toString(16);
+  // Attempt order: legacy gasPrice (best OKX/custom-chain support), then
+  // EIP-1559, then minimal. A fallback only runs when OKX errored before
+  // returning a hash with a data/network/internal error — never after a
+  // plain user rejection, so nothing can be sent twice by accident.
+  var attempts=[
+    Object.assign({},base,{gas:gas,gasPrice:gasPrice}),
+    Object.assign({},base,{gas:gas,maxFeePerGas:'0x'+(gp*240n/100n).toString(16),maxPriorityFeePerGas:'0x0'}),
+    base
+  ];
+  var hash=null,lastErr=null;
+  for(var i=0;i<attempts.length;i++){
+    try{hash=await rpc('eth_sendTransaction',[attempts[i]]);break}
+    catch(e){
+      lastErr=e;
+      var msg=String((e&&e.message)||e);
+      var retryable=/unavailable|network|internal|32603|503|timeout/i.test(msg)||(e&&e.code===-32603);
+      if(!retryable||i===attempts.length-1)throw e;
+      log('المحفظة رفضت الصيغة '+(i+1)+' ('+msg+') — بجرب صيغة تانية، أكد في المحفظة','err');
+    }
+  }
+  if(!hash)throw lastErr||new Error('no tx hash');
   log(title+' … '+hash);
   var r=await waitReceipt(hash);
   log('✓ '+title,'done');
@@ -167,20 +223,20 @@ $('copyAll').onclick=async function(){
 };
 $('connect').onclick=async function(){
   try{
-    if(!window.ethereum)throw new Error('مفيش محفظة في المتصفح');
+    if(!provider)throw new Error('مفيش محفظة في المتصفح');
     var accs=await rpc('eth_requestAccounts',[]);
     account=accs[0];
-    try{await rpc('wallet_switchEthereumChain',[{chainId:CHAIN_HEX}])}
-    catch(e){
-      await rpc('wallet_addEthereumChain',[{chainId:CHAIN_HEX,chainName:'Robinhood Chain Testnet',
-        nativeCurrency:{name:'Ether',symbol:'ETH',decimals:18},
-        rpcUrls:['https://rpc.testnet.chain.robinhood.com'],
-        blockExplorerUrls:['https://explorer.testnet.chain.robinhood.com']}]);
-    }
+    // Propose the official chain config first (fixes a stored wrong RPC in
+    // OKX), then switch. Either step may already be satisfied.
+    try{await rpc('wallet_addEthereumChain',[{chainId:CHAIN_HEX,chainName:'Robinhood Chain Testnet',
+      nativeCurrency:{name:'Ether',symbol:'ETH',decimals:18},
+      rpcUrls:[RPC_URL],
+      blockExplorerUrls:['https://explorer.testnet.chain.robinhood.com']}])}catch(e){}
+    try{await rpc('wallet_switchEthereumChain',[{chainId:CHAIN_HEX}])}catch(e){}
     var cid=await rpc('eth_chainId',[]);
-    if(cid!==CHAIN_HEX)throw new Error('الشبكة مش Robinhood Chain Testnet');
+    if(String(cid).toLowerCase()!==CHAIN_HEX)throw new Error('الشبكة مش Robinhood Chain Testnet — بدّل الشبكة في المحفظة وحاول تاني');
     if(account.toLowerCase()!==OWNER.toLowerCase())throw new Error('المحفظة الموصلة مش محفظة المالك');
-    var bal=await rpc('eth_getBalance',[account,'latest']);
+    var bal=await readRpc('eth_getBalance',[account,'latest']);
     status('متصل: '+account+' — الرصيد '+(Number(BigInt(bal))/1e18)+' ETH');
     $('run').disabled=false;
   }catch(e){status(e.message,'err')}
@@ -188,7 +244,7 @@ $('connect').onclick=async function(){
 $('run').onclick=async function(){
   $('run').disabled=true;
   try{
-    deploymentBlock=parseInt(await rpc('eth_blockNumber',[]),16);
+    deploymentBlock=parseInt(await readRpc('eth_blockNumber',[]),16);
     await deploy('WETH','WETH',[],[]);
     await deploy('SoulToken','SoulToken',['address'],[OWNER]);
     await deploy('TestUSDC','TestUSDC',['address'],[OWNER]);
@@ -252,7 +308,7 @@ $('run').onclick=async function(){
     var pairs=PAIRS;
     for(var k=0;k<pairDefs.length;k++){
       await call('إنشاء مسبح '+pairDefs[k][0],A.LuminaFactory,'createPair(address,address)',['address','address'],[pairDefs[k][1],pairDefs[k][2]]);
-      var res=await rpc('eth_call',[{to:A.LuminaFactory,data:callData('getPair(address,address)',['address','address'],[pairDefs[k][1],pairDefs[k][2]])},'latest']);
+      var res=await readRpc('eth_call',[{to:A.LuminaFactory,data:callData('getPair(address,address)',['address','address'],[pairDefs[k][1],pairDefs[k][2]])},'latest']);
       pairs[pairDefs[k][0]]='0x'+res.slice(-40);
       log('مسبح '+pairDefs[k][0]+' = '+pairs[pairDefs[k][0]]);refreshCopy();
     }
