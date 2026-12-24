@@ -7,20 +7,19 @@ import {
 
 const fmt = (v: number, d: number) =>
   v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-const fmtQty = (v: number) =>
-  v >= 1000 ? `${(v / 1000).toFixed(2)}K` : v.toLocaleString('en-US', { maximumFractionDigits: 3 });
 const GREEN = '#0ecb81'; const RED = '#f6465d';
 
 /**
  * Binance USD-M futures screen layout (web):
  *   header: SYMBOLUSDT Perp ▾ + 24h change (tap ▾ = listed markets)
- *   top split: order book (asks / mid / bids / ratio) | order form
- *   positions (passed in) under the split, like Binance's tabs
- *   candlestick chart ALWAYS visible below (no candle button): the
- *   live up/down candles move with the market, interval tabs,
- *   MA(7)/MA(25)/MA(99), price axis, time axis, volume, last-price tag.
- * Chart/book are live public market reference data; execution stays
+ *   candlestick chart ALWAYS visible directly under the header, for
+ *   every coin (no candle button): live up/down candles, interval
+ *   tabs, MA(7)/MA(25)/MA(99), price/time axes, volume, last tag.
+ *   split under the chart: address book (localStorage) | order form
+ *   positions (passed in) under the split, like Binance's tabs.
+ * The chart is live public market reference data; execution stays
  * at the LuminaFutures contract price, labeled in the header.
+ * There is no order book on this screen.
  */
 export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, children, positions }: {
   symbol: string; contractPrice: number;
@@ -28,7 +27,7 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, chi
   onSelect: (symbol: string) => void;
   /** Order form (Buy/Sell, leverage, margin, TP/SL, open button). */
   children?: ReactNode;
-  /** Positions tab content, rendered between the split and the chart. */
+  /** Positions tab content, rendered under the address-book/form split. */
   positions?: ReactNode;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -58,14 +57,6 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, chi
       || c.nameEn.toLowerCase().includes(q) || c.nameAr.includes(q));
   }, [query]);
   const change = snap?.changePct24h ?? changes[symbol] ?? null;
-  const asks = (snap?.asks ?? []).slice(0, 6);
-  const bids = (snap?.bids ?? []).slice(0, 6);
-  const maxQty = Math.max(1e-9, ...asks.map((a) => a.qty), ...bids.map((b) => b.qty));
-  const bidQty = bids.reduce((a, b) => a + b.qty, 0);
-  const askQty = asks.reduce((a, b) => a + b.qty, 0);
-  const bidPct = bidQty + askQty > 0 ? (bidQty / (bidQty + askQty)) * 100 : 50;
-  const midUp = !snap || snap.candles.length < 2
-    || snap.lastPrice >= snap.candles[snap.candles.length - 2]!.c;
 
   return (
     <div className="futures-market bn">
@@ -91,55 +82,7 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, chi
         </div>
       )}
 
-      {/* ---- top split: order book | order form ---- */}
-      <div className="bn-top">
-        <div className="bn-book" dir="ltr" aria-label={ar ? 'دفتر الأوامر' : 'Order book'}>
-          <div className="bn-book-head">
-            <span>{ar ? 'المبلغ (USDT)' : 'Amount (USDT)'}</span>
-            <span>{ar ? 'السعر (USDT)' : 'Price (USDT)'}</span>
-          </div>
-          {snap ? (
-            <>
-              {[...asks].reverse().map((a, i) => (
-                <div key={`a${i}`} className="bn-book-row">
-                  <span className="bn-book-bar ask" style={{ width: `${(a.qty / maxQty) * 100}%` }} />
-                  <span className="num bn-qty">{fmtQty(a.qty * a.price)}</span>
-                  <span className="num" style={{ color: RED }}>{fmt(a.price, coin.decimals)}</span>
-                </div>
-              ))}
-              <div className="bn-mid num" style={{ color: midUp ? GREEN : RED }}>
-                {fmt(snap.lastPrice, coin.decimals)}
-              </div>
-              <div className="bn-mid-sub num">{fmt(contractPrice, coin.decimals)}</div>
-              {bids.map((b, i) => (
-                <div key={`b${i}`} className="bn-book-row">
-                  <span className="bn-book-bar bid" style={{ width: `${(b.qty / maxQty) * 100}%` }} />
-                  <span className="num bn-qty">{fmtQty(b.qty * b.price)}</span>
-                  <span className="num" style={{ color: GREEN }}>{fmt(b.price, coin.decimals)}</span>
-                </div>
-              ))}
-              <div className="bn-ratio" dir="ltr">
-                <span className="num" style={{ color: RED }}>{(100 - bidPct).toFixed(2)}%</span>
-                <span className="bn-ratio-bar">
-                  <span style={{ width: `${100 - bidPct}%`, background: RED }} />
-                  <span style={{ width: `${bidPct}%`, background: GREEN }} />
-                </span>
-                <span className="num" style={{ color: GREEN }}>{bidPct.toFixed(2)}%</span>
-              </div>
-            </>
-          ) : (
-            <p className="small muted">{ar
-              ? 'جارٍ تحميل دفتر الأوامر الحي…'
-              : 'Loading the live order book…'}</p>
-          )}
-        </div>
-        <div className="bn-form">{children}</div>
-      </div>
-
-      {/* ---- positions, Binance tabs style ---- */}
-      {positions}
-
-      {/* ---- candlesticks: always visible below, moving with market ---- */}
+      {/* ---- candlesticks FIRST: always visible under the header ---- */}
       <section className="bn-chart" aria-label={ar ? 'الرسم البياني' : 'Chart'}>
         <div className="bn-chart-head">
           <b dir="ltr">{symbol}USDT</b>
@@ -166,6 +109,15 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, chi
             ? 'جارٍ تحميل الشموع الحية… إن تعذّر الاتصال بالسوق يبقى سعر العقد ظاهرًا أعلى.'
             : 'Loading live candles… if the market feed is unreachable the contract price stays shown above.'}</p>}
       </section>
+
+      {/* ---- split: address book | order form ---- */}
+      <div className="bn-top">
+        <AddressBook ar={ar} />
+        <div className="bn-form">{children}</div>
+      </div>
+
+      {/* ---- positions, Binance tabs style ---- */}
+      {positions}
 
       {pickerOpen && (
         <div className="modal-back" role="dialog" aria-modal="true"
@@ -214,6 +166,103 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, chi
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ---------------- Address book (replaces the old order book) ----------------
+ * Saved contacts (name + wallet address or UID) in localStorage only —
+ * never sent anywhere. Tap an entry to copy it; add/delete inline. */
+interface AddressEntry { id: string; name: string; value: string }
+const ADDRESS_BOOK_KEY = 'lsaix.addressBook.v1';
+const isAddressOrUid = (v: string): boolean =>
+  /^0x[0-9a-fA-F]{40}$/.test(v) || /^\d{10}$/.test(v);
+function loadAddressBook(): AddressEntry[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ADDRESS_BOOK_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((x): x is AddressEntry => !!x && typeof x === 'object'
+      && typeof (x as AddressEntry).name === 'string'
+      && typeof (x as AddressEntry).value === 'string'
+      && isAddressOrUid((x as AddressEntry).value.trim()))
+      .map((x) => ({ id: String(x.id ?? x.value), name: x.name.slice(0, 40), value: x.value.trim() }))
+      .slice(0, 100);
+  } catch { return []; }
+}
+function AddressBook({ ar }: { ar: boolean }) {
+  const [entries, setEntries] = useState<AddressEntry[]>(loadAddressBook);
+  const [name, setName] = useState('');
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+  const [copiedId, setCopiedId] = useState('');
+  const save = (next: AddressEntry[]) => {
+    setEntries(next);
+    try { localStorage.setItem(ADDRESS_BOOK_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  };
+  const add = () => {
+    const n = name.trim().slice(0, 40);
+    const v = value.trim();
+    if (!n) { setError(ar ? 'اكتب اسمًا أولًا.' : 'Enter a name first.'); return; }
+    if (!isAddressOrUid(v)) {
+      setError(ar
+        ? 'القيمة يجب أن تكون عنوان محفظة (0x…) أو UID من 10 أرقام.'
+        : 'Value must be a wallet address (0x…) or a 10-digit UID.');
+      return;
+    }
+    if (entries.some((e) => e.value.toLowerCase() === v.toLowerCase())) {
+      setError(ar ? 'هذا العنوان/الـUID محفوظ بالفعل.' : 'That address/UID is already saved.');
+      return;
+    }
+    save([{ id: `${Date.now()}-${Math.random()}`, name: n, value: v }, ...entries].slice(0, 100));
+    setName(''); setValue(''); setError('');
+  };
+  const copy = (e: AddressEntry) => {
+    void navigator.clipboard?.writeText(e.value).catch(() => undefined);
+    setCopiedId(e.id);
+    setTimeout(() => setCopiedId((cur) => (cur === e.id ? '' : cur)), 1600);
+  };
+  return (
+    <div className="bn-addr" aria-label={ar ? 'دفتر العناوين' : 'Address book'}>
+      <div className="bn-addr-head">
+        <b>{ar ? 'دفتر العناوين' : 'Address book'}</b>
+        <span className="xs muted">{ar ? 'دوس على أي عنوان لنسخه' : 'Tap an entry to copy it'}</span>
+      </div>
+      {entries.length === 0 ? (
+        <p className="small muted">{ar
+          ? 'لا توجد عناوين محفوظة بعد. أضف اسمًا وعنوان محفظة أو UID.'
+          : 'No saved addresses yet. Add a name plus a wallet address or UID.'}</p>
+      ) : (
+        <div className="bn-addr-list">
+          {entries.map((e) => (
+            <div key={e.id} className="bn-addr-row">
+              <button type="button" className="bn-addr-copy"
+                aria-label={ar ? `نسخ ${e.name}` : `Copy ${e.name}`}
+                onClick={() => copy(e)}>
+                <span className="bn-addr-name">{e.name}</span>
+                <span className="bn-addr-value mono num" dir="ltr">
+                  {copiedId === e.id ? (ar ? 'تم النسخ ✓' : 'Copied ✓') : e.value}
+                </span>
+              </button>
+              <button type="button" className="bn-addr-del"
+                aria-label={ar ? `حذف ${e.name}` : `Delete ${e.name}`}
+                onClick={() => save(entries.filter((x) => x.id !== e.id))}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="bn-addr-form">
+        <input className="input" value={name} maxLength={40}
+          placeholder={ar ? 'الاسم' : 'Name'}
+          aria-label={ar ? 'اسم جهة الاتصال' : 'Contact name'}
+          onChange={(e) => setName(e.target.value)} />
+        <input className="input mono" dir="ltr" value={value} maxLength={42}
+          placeholder={ar ? 'عنوان 0x… أو UID' : '0x… address or UID'}
+          aria-label={ar ? 'عنوان المحفظة أو UID' : 'Wallet address or UID'}
+          onChange={(e) => setValue(e.target.value)} />
+        {error && <p className="small danger" role="alert">{error}</p>}
+        <button type="button" className="btn sm primary block" onClick={add}>
+          {ar ? 'إضافة إلى دفتر العناوين' : 'Add to address book'}</button>
+      </div>
     </div>
   );
 }

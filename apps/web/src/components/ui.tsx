@@ -35,7 +35,7 @@ export const TokenIcon = React.memo(function TokenIcon({ sym, size = 30 }: { sym
         <path d="M21.5 8.5a9.5 9.5 0 0 1 0 15" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" />
         <text x="16" y="21.5" fontSize="15" fontWeight="800" fill="#fff" textAnchor="middle">$</text>
       </svg>);
-    case 'tUSDT': return wrap(
+    case 'tUSDT': case 'USDT': return wrap(
       <svg width={size} height={size} viewBox="0 0 32 32">
         <circle cx="16" cy="16" r="16" fill="#26A17B" />
         <path d="M8.5 8.5h15v3.4h-5.4v3h3.6v2.9h-3.6V25h-3.4v-7.2H11v-2.9h3.7v-3H8.5z" fill="#fff" />
@@ -262,11 +262,13 @@ export function TokenPicker({ open, onClose, onPick, exclude }: {
     const extra = demo.launch.tokens
       .filter((x) => !ALL_TOKENS.some((y) => y.symbol === x.symbol))
       .map((x) => ({ symbol: x.symbol, name: x.name, decimals: 18, address: null, color: '#ff7ac0', glyph: '✦' }));
-    const all = [...ALL_TOKENS, ...extra];
+    // Swap/pools picker: wallet-only tokens (futures USDT — no pool)
+    // never appear here; demo launch tokens only in the simulator.
+    const all = [...ALL_TOKENS.filter((x) => !x.walletOnly), ...(deployed ? [] : extra)];
     const s = q.trim().toLowerCase();
     const filtered = all.filter((x) => x.symbol !== exclude && (!s || x.symbol.toLowerCase().includes(s) || x.name.toLowerCase().includes(s)));
     return filtered.sort((a, b) => Number(favorites.includes(b.symbol)) - Number(favorites.includes(a.symbol)));
-  }, [q, exclude, favorites, demo.launch.tokens]);
+  }, [q, exclude, favorites, demo.launch.tokens, deployed]);
   if (!open) return null;
   return (
     <div className="modal-back" onClick={onClose} role="dialog" aria-modal="true" aria-label={t('selectToken')}>

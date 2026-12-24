@@ -11,7 +11,7 @@ import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, tokenDisplayName, type T
 import { fmt, fmtUsdCompact, parseAmount, shortAddr } from '../utils/format';
 import { fetchRewards, registerReferralCodeOnChain, resolveUidOnChain } from '../chain/rewards';
 import { FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH } from '../chain/demo';
-import { estimateFaucetFeeWei, faucetStatus, fetchFaucetTokens, publicClient } from '../chain/client';
+import { estimateFaucetFeeWei, faucetStatus, publicClient } from '../chain/client';
 import { OwnedNfts } from '../components/Badges';
 import { demoValueTusdc, demoTotalStaked } from '../chain/demo';
 import { colors } from '../theme';
@@ -71,16 +71,6 @@ export default function Wallet() {
   const [faucetReadyAt, setFaucetReadyAt] = useState(0);
   const [faucetCooldownSec, setFaucetCooldownSec] = useState(86400);
   const faucetAddressRef = useRef<string | null>(null);
-  const [faucetList, setFaucetList] = useState<{ symbol: string; amount: string }[]>(FAUCET_AMOUNTS);
-  useEffect(() => {
-    if (app.demoMode) { setFaucetList(FAUCET_AMOUNTS); return; }
-    fetchFaucetTokens().then((list) => {
-      if (list && list.length) setFaucetList(list.map((x) => {
-        const tok = tokenByAddress(x.token);
-        return { symbol: tok?.symbol ?? x.token.slice(0, 8), amount: fmt(x.amount, tok?.decimals ?? 18, 6) };
-      }));
-    }).catch(() => undefined);
-  }, [app.demoMode]);
   const locked = app.chainId === 1;
   useEffect(() => {
     if (faucetAddressRef.current !== app.address) {
@@ -147,9 +137,10 @@ export default function Wallet() {
     }
     tx.confirm({
       title: t.faucetClaim,
-      rows: faucetList.map((f) => [f.symbol, `+${f.amount} ${f.symbol}`] as [string, string]),
+      // Wallet faucet gives exactly 0.01 SOUL only — nothing else.
+      rows: [['SOUL', '+0.01 SOUL'] as [string, string]],
       platformFeeSoul: null,
-      networkFee: feeText,
+      networkFee: feeText, total: '+0.01 SOUL',
       action: app.doFaucet,
       closeOnSuccess: true,
       // Show the next-claim countdown immediately when the sheet closes;
@@ -162,7 +153,7 @@ export default function Wallet() {
   // on-chain prices are derived from pool reserves against tUSDC (multi-hop),
   // unknown prices stay '—' instead of a fabricated number.
   const onchainPrices = ((): Map<string, number> => {
-    const prices = new Map<string, number>([['tUSDC', 1]]);
+    const prices = new Map<string, number>([['tUSDC', 1], ['USDT', 1]]);
     const norm = (v: bigint, sym: TokenSymbol) => Number(v) / 10 ** tokenBySymbol(sym).decimals;
     for (let hop = 0; hop < 4; hop++) {
       if (prices.has('ETH') && !prices.has('WETH')) prices.set('WETH', prices.get('ETH')!);
@@ -445,6 +436,9 @@ export default function Wallet() {
         <View onLayout={(e) => { offsets.current.portfolio = e.nativeEvent.layout.y; }}>
         <Card>
           <Title>{t.portfolio}</Title>
+          <Sub>{app.demoMode
+            ? (ar ? 'وضع المحاكاة: هذه أرصدة تجريبية محلية، ليست من الشبكة.' : 'Simulation mode: these are local demo balances, not from the network.')
+            : (ar ? 'الأرصدة مقروءة مباشرة من شبكة Robinhood Chain Testnet (السلسلة)، وليست أرصدة محاكاة.' : 'Balances are read directly from the Robinhood Chain Testnet (on-chain), not simulation balances.')}</Sub>
           <View>
             <View style={{
               flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 6,
@@ -540,7 +534,7 @@ export default function Wallet() {
         <Card>
           <Title>{t.faucet}</Title>
           <Sub>{t.faucetGives} ({t.perClaim}){app.demoMode ? ` · ${t.simulated}` : ''}:</Sub>
-          {faucetList.map((f) => (
+          {FAUCET_AMOUNTS.map((f) => (
             <Row key={f.symbol}><TokenBadge symbol={f.symbol} /><Text style={s.value}>+{f.amount} {f.symbol}</Text></Row>
           ))}
           <Sub>{t.faucetEvery24} · {t.faucetEstFee}: ~{FAUCET_EST_FEE_ETH} ETH{app.demoMode ? ` (${t.simulated})` : ''}</Sub>

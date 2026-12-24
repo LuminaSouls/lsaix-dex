@@ -30,6 +30,9 @@ export interface TxRequest {
   /** Close the modal automatically after a successful action instead of
    *  leaving the success state open (daily check-in / faucet claims). */
   closeOnSuccess?: boolean;
+  /** Faucet claims: show ONLY the claim row (e.g. +0.01 SOUL) —
+   *  no from/to, fee or total rows cluttering the frame. */
+  minimal?: boolean;
 }
 
 interface TxToast { id: number; title: string; state: 'pending' | 'success' | 'failed'; hash?: string; err?: string; local?: boolean }
@@ -99,14 +102,17 @@ export function useTxConfirm() {
           <p className="xs muted">{req.local ? t('futuresLocalBadge') : `Robinhood Chain Testnet · ${deployed ? t('liveBadge') : t('demoBadge')}`}</p>
         </div>
         <div className="tx-group">
+          {!req.minimal && (<>
           <div className="kv"><span className="k">{t('txFrom')}</span>
             <span className="v mono" dir="ltr" title={address ?? undefined}>{address ? shortAddr(address) : '—'}</span></div>
           {req.to && <div className="kv"><span className="k">{t('txTo')}</span><span className="v mono" dir="ltr" title={req.to}>{shortAddr(req.to)}</span></div>}
+          </>)}
           {req.rows.map(([label, value]) => (
             <div className="kv" key={label}><span className="k">{label}</span>
               <span className="v num">{value}</span></div>
           ))}
         </div>
+        {!req.minimal && (
         <div className="tx-fees">
           <div className="kv"><span className="k">{req.feeLabel ?? t('platformFeeSoul')}</span>
             <span className="v num" style={{ color: 'var(--gold)' }}>{req.feeText ?? req.platformFeeSoul ?? '0 SOUL'}</span></div>
@@ -118,6 +124,7 @@ export function useTxConfirm() {
               <span className="v num" style={{ color: 'var(--gold)' }}><b>{req.total}</b></span></div>
           )}
         </div>
+        )}
         </div>
         <div className="tx-actions">
           <button className="btn ghost" onClick={close}>{t('reject')}</button>

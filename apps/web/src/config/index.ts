@@ -173,6 +173,9 @@ export type TokenSymbol = string;
 export interface Token {
   symbol: TokenSymbol; name: string; decimals: number;
   address: Address | null; native?: boolean; color: string; glyph: string;
+  /** Wallet-only token (no DEX pool): shown in the wallet / send flow,
+   *  never in the swap/pools token picker. */
+  walletOnly?: boolean;
 }
 /** All built-in tokens are Robinhood Chain Testnet TEST tokens with no real value. */
 export const BUILTIN_TOKENS: Token[] = [
@@ -184,6 +187,10 @@ export const BUILTIN_TOKENS: Token[] = [
   { symbol: 'tDAI', name: 'Test Dai', decimals: 18, address: CONTRACTS.tdai, color: '#f5b84f', glyph: '◈' },
   { symbol: 'tWBTC', name: 'Test Wrapped BTC', decimals: 8, address: CONTRACTS.twbtc, color: '#ff9a3d', glyph: '₿' },
   { symbol: 'tLINK', name: 'Test Chainlink', decimals: 18, address: CONTRACTS.tlink, color: '#7a9bff', glyph: '⬡' },
+  // Futures USDT (fUSDT): the coin the futures faucet pays and futures
+  // withdrawals land in the wallet as. Wallet-only — it has no DEX pool,
+  // so the swap/pools picker excludes it (see TokenPicker).
+  { symbol: 'USDT', name: 'Futures USDT (test)', decimals: 6, address: CONTRACTS.fusdt, color: '#26A17B', glyph: '₮', walletOnly: true },
 ];
 /** Demo launch tokens (simulator only, listed after finalized presale). */
 export const DEMO_LAUNCH_TOKENS: Token[] = [
@@ -196,7 +203,7 @@ export const ALL_TOKENS: Token[] = [...BUILTIN_TOKENS, ...DEMO_LAUNCH_TOKENS];
 const TOKEN_NAMES_AR: Record<string, string> = {
   SOUL: 'روح لومينا (تجريبي)', ETH: 'إيثيريوم (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
   tUSDC: 'دولار تجريبي', tUSDT: 'تيثر تجريبي', tDAI: 'داي تجريبي',
-  tWBTC: 'بيتكوين مغلف تجريبي', tLINK: 'Chainlink تجريبي',
+  tWBTC: 'بيتكوين مغلف تجريبي', tLINK: 'Chainlink تجريبي', USDT: 'USDT العقود الآجلة (تجريبي)',
 };
 export const tokenDisplayName = (t: Token, lang: string): string =>
   lang === 'ar' ? (TOKEN_NAMES_AR[t.symbol] ?? t.name) : t.name;

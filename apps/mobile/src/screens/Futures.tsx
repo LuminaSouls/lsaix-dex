@@ -10,7 +10,7 @@ import { futuresDeployed, CONTRACTS } from '../config/contracts';
 import {
   FUTURES_FEE_RATE, FUTURES_MAX_LEVERAGE, FUTURES_POINTS_PER_THRESHOLD,
   FUTURES_VOLUME_PER_POINTS, claimFuturesFaucetOnChain,
-  closeFuturesPositionOnChain, fetchFuturesAccount, fetchFuturesMarkets,
+  closeFuturesPositionOnChain, depositFuturesOnChain, fetchFuturesAccount, fetchFuturesMarkets,
   fetchFuturesMaxLeverage, fetchFuturesPositions, futuresFaucetWaitMs, futuresTriggerState,
   liquidateFuturesOnChain, openFuturesPositionOnChain,
   transferFuturesBalanceOnChain, triggerCloseFuturesOnChain, withdrawFuturesOnChain,
@@ -141,11 +141,25 @@ function FuturesSim() {
     fn().catch((e) => setErr(localizeError(t, e instanceof Error ? e.message : String(e))));
   };
 
-  if (!address || loadedFor !== address) {
-    return (
-      <Screen>
-        <Title>{t.futuresTitle}</Title>
-        <TestnetBadge compact />
+  const chip = (label: string, active: boolean, onPress: () => void) => (
+    <Pressable key={label} onPress={onPress} accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => ({
+        minHeight: 44, maxWidth: '100%', flexShrink: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
+        borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
+        backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
+        opacity: pressed ? 0.8 : 1,
+      })}>
+      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
+    </Pressable>
+  );
+  function confirmRow(k: string, v: string) { return (
+    <Row key={k}>
+      <Text style={[s.label, { flex: 1 }]}>{k}</Text>
+      <Text style={[s.value, { maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' }]}>{v}</Text>
+    </Row>
+  ); }
+  const marketPanel = (
           <FuturesMarket symbol={symbol} contractPrice={mark} ar={app.lang === 'ar'} rtl={app.rtl}
             coins={FUTURES_COINS.map((c) => ({
               symbol: c.symbol, name: c.symbol === 'XAU' ? `${c.name} 🥇` : c.name,
@@ -273,29 +287,18 @@ function FuturesSim() {
               {side === 'long' ? t.long : t.short}</Text>
           </Pressable>
           </FuturesMarket>
+  );
+  if (!address || loadedFor !== address) {
+    return (
+      <Screen>
+        <Title>{t.futuresTitle}</Title>
+        <TestnetBadge compact />
+          {marketPanel}
         <Card><Sub>{t.walletRequired}</Sub><Sub>{t.futuresLocalNote}</Sub></Card>
       </Screen>
     );
   }
 
-  const chip = (label: string, active: boolean, onPress: () => void) => (
-    <Pressable key={label} onPress={onPress} accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      style={({ pressed }) => ({
-        minHeight: 44, maxWidth: '100%', flexShrink: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
-        borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
-        backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
-        opacity: pressed ? 0.8 : 1,
-      })}>
-      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
-    </Pressable>
-  );
-  function confirmRow(k: string, v: string) { return (
-    <Row key={k}>
-      <Text style={[s.label, { flex: 1 }]}>{k}</Text>
-      <Text style={[s.value, { maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' }]}>{v}</Text>
-    </Row>
-  ); }
   const closeMark = confirmClose ? markPrice(confirmClose.symbol, now) : 0;
   const closePnl = confirmClose ? pnlAt(confirmClose, closeMark) : 0;
   const closeFee = confirmClose ? feeFor(notionalOf(confirmClose)) : 0;
@@ -306,6 +309,7 @@ function FuturesSim() {
         keyboardShouldPersistTaps="handled">
         <Title>{t.futuresTitle}</Title>
         <TestnetBadge compact />
+        {marketPanel}
         <Card>
           <Sub>⚠️ {t.futuresLocalNote}</Sub>
           <Row>
@@ -483,6 +487,7 @@ function FuturesLive() {
   const [slText, setSlText] = useState('');
   const [tpText, setTpText] = useState('');
   const [withdrawText, setWithdrawText] = useState('');
+  const [depositText, setDepositText] = useState('');
   const [withdrawMode, setWithdrawMode] = useState<'uid' | 'wallet'>('uid');
   const [withdrawUid, setWithdrawUid] = useState('');
   const [withdrawUidAddr, setWithdrawUidAddr] = useState<string | null>(null);
@@ -562,11 +567,40 @@ function FuturesLive() {
     return app.account;
   };
 
-  if (!address) {
-    return (
-      <Screen>
-        <Title>{t.futuresTitle}</Title>
-        <TestnetBadge compact />
+  const chip = (label: string, active: boolean, onPress: () => void) => (
+    <Pressable key={label} onPress={onPress} accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => ({
+        minHeight: 44, maxWidth: '100%', flexShrink: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
+        borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
+        backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
+        opacity: pressed ? 0.8 : 1,
+      })}>
+      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
+    </Pressable>
+  );
+  function row(k: string, v: string) { return (
+    <Row key={k}>
+      <Text style={[s.label, { flex: 1 }]}>{k}</Text>
+      <Text style={[s.value, { maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' }]}>{v}</Text>
+    </Row>
+  ); }
+  const closeRows = (p: OnchainPosition): [string, string][] => {
+    const pMark = markOf(p.symbol);
+    const closeFee = p.entryPrice > 0
+      ? p.margin * p.leverage * (pMark / p.entryPrice) * FUTURES_FEE_RATE : 0;
+    return [
+      [t.coin, `${p.symbol}/USDT`],
+      [t.side, p.isLong ? t.long : t.short],
+      [t.margin, `${fmtUsd(p.margin)} USDT`],
+      [t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`],
+      [t.futuresLiveMark, `${fmtPrice(pMark)} USDT`],
+      [t.pnl, `${p.pnl >= 0 ? '+' : ''}${fmtUsd(p.pnl)} USDT`],
+      [t.futuresFee, `${fmtUsd(closeFee)} USDT`],
+    ];
+  };
+
+  const marketPanel = (
           <FuturesMarket symbol={symbol} contractPrice={mark} ar={app.lang === 'ar'} rtl={app.rtl}
             coins={(markets.length ? markets : FUTURES_COINS.map((c, id) => ({
               id, symbol: c.symbol, price: 0,
@@ -765,43 +799,18 @@ function FuturesLive() {
               {side === 'long' ? t.long : t.short}</Text>
           </Pressable>
           </FuturesMarket>
+  );
+  if (!address) {
+    return (
+      <Screen>
+        <Title>{t.futuresTitle}</Title>
+        <TestnetBadge compact />
+          {marketPanel}
         <Card><Sub>{t.walletRequired}</Sub><Sub>{t.futuresLiveNote}</Sub></Card>
       </Screen>
     );
   }
 
-  const chip = (label: string, active: boolean, onPress: () => void) => (
-    <Pressable key={label} onPress={onPress} accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      style={({ pressed }) => ({
-        minHeight: 44, maxWidth: '100%', flexShrink: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
-        borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
-        backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
-        opacity: pressed ? 0.8 : 1,
-      })}>
-      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
-    </Pressable>
-  );
-  function row(k: string, v: string) { return (
-    <Row key={k}>
-      <Text style={[s.label, { flex: 1 }]}>{k}</Text>
-      <Text style={[s.value, { maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' }]}>{v}</Text>
-    </Row>
-  ); }
-  const closeRows = (p: OnchainPosition): [string, string][] => {
-    const pMark = markOf(p.symbol);
-    const closeFee = p.entryPrice > 0
-      ? p.margin * p.leverage * (pMark / p.entryPrice) * FUTURES_FEE_RATE : 0;
-    return [
-      [t.coin, `${p.symbol}/USDT`],
-      [t.side, p.isLong ? t.long : t.short],
-      [t.margin, `${fmtUsd(p.margin)} USDT`],
-      [t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`],
-      [t.futuresLiveMark, `${fmtPrice(pMark)} USDT`],
-      [t.pnl, `${p.pnl >= 0 ? '+' : ''}${fmtUsd(p.pnl)} USDT`],
-      [t.futuresFee, `${fmtUsd(closeFee)} USDT`],
-    ];
-  };
 
   return (
     <Screen>
@@ -811,10 +820,14 @@ function FuturesLive() {
         <Title>{t.futuresTitle}</Title>
         <TestnetBadge compact />
         <MainnetBanner />
+        {marketPanel}
         <Card>
           <Sub>{t.futuresLiveNote}</Sub>
+          <Sub>{app.lang === 'ar'
+            ? 'الأرصدة المعروضة هنا مقروءة مباشرة من شبكة Robinhood Chain Testnet (السلسلة)، وليست أرصدة محاكاة.'
+            : 'Balances shown here are read directly from the Robinhood Chain Testnet (on-chain), not simulation balances.'}</Sub>
           {row(t.futuresLiveBalance, `${fmtUsd(balance)} USDT`)}
-          {row(t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} fUSDT`)}
+          {row(t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} USDT`)}
           <Title>{t.futuresFaucet}</Title>
           <Sub>{t.futuresLiveFaucetNote}</Sub>
           <GoldButton
@@ -833,6 +846,41 @@ function FuturesLive() {
               action: () => claimFuturesFaucetOnChain(account()),
               after: () => { setMsg('+1000 USDT ✓'); void load(); },
             })} />
+          <Title>{app.lang === 'ar' ? 'نقل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures'}</Title>
+          <Sub>{app.lang === 'ar'
+            ? 'انقل USDT من محفظتك إلى رصيد العقود الآجلة لتفتح به صفقات. يتم أولًا اعتماد (approve) لعقد العقود الآجلة ثم الإيداع (deposit) على السلسلة.'
+            : 'Move USDT from your wallet into your futures balance to open trades with it. This first approves the futures contract, then deposits on-chain.'}</Sub>
+          {row(t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} USDT`)}
+          {row(t.futuresLiveBalance, `${fmtUsd(balance)} USDT`)}
+          <Field value={depositText} onChangeText={setDepositText}
+            keyboardType="decimal-pad" placeholder={t.amount} />
+          <GoldButton
+            label={app.lang === 'ar' ? 'نقل إلى العقود الآجلة' : 'Transfer to Futures'}
+            disabled={locked || loadedFor !== address
+              || !(parseNum(depositText) > 0)
+              || parseNum(depositText) > (acct?.walletFusdt ?? 0)}
+            onPress={() => {
+              const amt = parseNum(depositText);
+              tx.confirm({
+                title: app.lang === 'ar' ? 'نقل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures',
+                to: CONTRACTS.futures,
+                rows: [
+                  [t.amount, `${fmtUsd(amt)} USDT`],
+                  [t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} USDT`],
+                  [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
+                  [app.lang === 'ar' ? 'بعد النقل (العقود الآجلة)' : 'After transfer (Futures)',
+                    `${fmtUsd(balance + amt)} USDT`],
+                ],
+                platformFeeSoul: null, networkFee: netFee,
+                total: `${fmtUsd(amt)} USDT`,
+                action: () => depositFuturesOnChain(account(), amt),
+                after: () => {
+                  setDepositText('');
+                  setMsg(app.lang === 'ar' ? 'تم النقل إلى العقود الآجلة ✓' : 'Transferred to Futures ✓');
+                  void load(); void app.refresh();
+                },
+              });
+            }} />
           <Title>{t.futuresWithdraw}</Title>
           <View style={{ flexDirection: 'row', backgroundColor: '#1e2329', borderRadius: 8, padding: 3 }}>
             {(['uid', 'wallet'] as const).map((m) => (
@@ -895,7 +943,7 @@ function FuturesLive() {
                       withdrawUidAddr ?? ''] as [string, string],
                     [app.lang === 'ar' ? 'الرسوم' : 'Fee',
                       app.lang === 'ar' ? 'مجاني — تحويل داخلي فوري' : 'Free — instant internal transfer'] as [string, string]]
-                  : [[t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} fUSDT`] as [string, string]]),
+                  : [[t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} USDT`] as [string, string]]),
                 [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
               ],
               platformFeeSoul: null, networkFee: netFee,
