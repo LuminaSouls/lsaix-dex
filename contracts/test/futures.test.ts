@@ -162,4 +162,18 @@ describe("LuminaFutures", () => {
     await fut.connect(alice).withdraw(bal);
     expect(await usdt.balanceOf(alice.address)).to.equal(bal);
   });
+
+  it("free internal transfer (withdraw by UID): no fee, isolated balances", async () => {
+    const { fut, alice, bob } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    await fut.connect(alice).transferBalance(bob.address, U(250));
+    expect(await fut.balance(alice.address)).to.equal(U(750));
+    expect(await fut.balance(bob.address)).to.equal(U(250));
+    await expect(fut.connect(bob).transferBalance(alice.address, U(251)))
+      .to.be.revertedWithCustomError(fut, "InsufficientBalance");
+    await expect(fut.connect(alice).transferBalance(alice.address, U(1)))
+      .to.be.revertedWithCustomError(fut, "ZeroAmount");
+    await expect(fut.connect(alice).transferBalance(bob.address, 0n))
+      .to.be.revertedWithCustomError(fut, "ZeroAmount");
+  });
 });

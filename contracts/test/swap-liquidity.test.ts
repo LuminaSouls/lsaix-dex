@@ -6,7 +6,7 @@ const SOUL = (n: string) => ethers.parseEther(n);
 const U6 = (n: string) => ethers.parseUnits(n, 6);
 const DEADLINE = () => Math.floor(Date.now() / 1000) + 10 * 365 * 86400;
 
-/** Mirrors the live Sepolia SOUL/tUSDT pool: 10 SOUL / 30,000 tUSDT. */
+/** Mirrors the Robinhood Chain testnet SOUL/tUSDT pool: 10 SOUL / 30,000 tUSDT. */
 async function livePoolFixture() {
   const [owner, alice] = await ethers.getSigners();
   const weth = await ethers.deployContract("WETH");

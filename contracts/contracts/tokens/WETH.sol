@@ -6,7 +6,7 @@ import {IWETH} from "../interfaces/IWETH.sol";
 
 /// @title WETH
 /// @notice Wrapped Ether for the LuminaSouls DEX: deposit ETH 1:1 for WETH,
-///         withdraw to unwrap. Deployed fresh on Sepolia for this MVP so the
+///         withdraw to unwrap. Deployed fresh on Robinhood Chain testnet for this MVP so the
 ///         whole stack is self-contained (a canonical WETH could be swapped
 ///         in later by pointing the router at it).
 contract WETH is ERC20, IWETH {

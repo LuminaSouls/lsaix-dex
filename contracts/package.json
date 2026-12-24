@@ -1,1 +1,24 @@
-{"description":"LuminaSouls DEX MVP smart contracts (Uniswap-v2-style AMM) for Ethereum Sepolia testnet","devDependencies":{"@nomicfoundation/hardhat-toolbox":"^5.0.0","@openzeppelin/contracts":"^5.1.0","@types/node":"^22.10.0","dotenv":"^16.4.5","hardhat":"^2.22.19","ts-node":"^10.9.2","typescript":"^5.6.3"},"name":"lsaix-dex-contracts","private":true,"scripts":{"clean":"hardhat clean","compile":"hardhat compile","deploy:local":"hardhat run scripts/deploy.ts --network hardhat","deploy:localhost":"hardhat run scripts/deploy.ts --network localhost","deploy:sepolia":"hardhat run scripts/deploy.ts --network sepolia","node":"hardhat node","test":"hardhat test"},"version":"0.1.0"}
+{
+  "description": "LuminaSouls DEX smart contracts (Uniswap-v2-style AMM + futures) for Robinhood Chain testnet",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "@openzeppelin/contracts": "^5.1.0",
+    "@types/node": "^22.10.0",
+    "dotenv": "^16.4.5",
+    "hardhat": "^2.22.19",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.6.3"
+  },
+  "name": "lsaix-dex-contracts",
+  "private": true,
+  "scripts": {
+    "clean": "hardhat clean",
+    "compile": "hardhat compile",
+    "deploy:local": "hardhat run scripts/deploy.ts --network hardhat",
+    "deploy:localhost": "hardhat run scripts/deploy.ts --network localhost",
+    "node": "hardhat node",
+    "test": "hardhat test",
+    "deploy:robinhood": "hardhat run scripts/deploy.ts --network robinhoodTestnet"
+  },
+  "version": "0.1.0"
+}

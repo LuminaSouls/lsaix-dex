@@ -3,20 +3,23 @@ import * as fs from "fs";
 import * as path from "path";
 
 /**
- * Deploy the LuminaSouls DEX (Sepolia testnet MVP): AMM + points/staking/
+ * Deploy the LuminaSouls DEX (Robinhood Chain testnet): AMM + points/staking/
  * check-in rewards + launchpad (token factory, presales, LP locker) +
  * moderation (warn/ban/flag), confiscation escrow (appeal flow) and
  * soulbound achievement badges (seeded with the "First Day" badge).
  *
  * Networks:
- *  - sepolia (chainId 11155111): the only live network allowed. RPC URL and
- *    deployer key come from SEPOLIA_RPC_URL / DEPLOYER_PRIVATE_KEY env vars.
+ *  - robinhoodTestnet (chainId 46630): the only live network allowed. RPC
+ *    URL and deployer key come from ROBINHOOD_RPC_URL / DEPLOYER_PRIVATE_KEY
+ *    env vars. Official RPC https://rpc.testnet.chain.robinhood.com,
+ *    explorer https://explorer.testnet.chain.robinhood.com, gas faucet
+ *    https://faucet.testnet.chain.robinhood.com.
  *  - hardhat / localhost (chainId 31337): local smoke test only.
  * Any other chainId is refused.
  *
- * Initial SOUL price: 1 Sepolia ETH (1:1). Reference prices: 1 ETH = 3,000
+ * Initial SOUL price: 1 testnet ETH (1:1). Reference prices: 1 ETH = 3,000
  * tUSDC, so 1 SOUL = 3,000 tUSDC/tUSDT/tDAI = 0.03 tWBTC (tWBTC ref
- * 100,000) = 150 tLINK (tLINK ref 20). Default seeds fit a 0.2 Sepolia ETH
+ * 100,000) = 150 tLINK (tLINK ref 20). Default seeds fit a 0.2 testnet ETH
  * deployer: only 0.1 ETH goes into pools (SOUL/WETH 0.08 SOUL + 0.08 ETH,
  * WETH/tUSDC 0.02 ETH + 60 tUSDC), the rest covers deployment gas. WETH
  * pool depth is therefore tiny and ETH trades will have very large price
@@ -26,13 +29,14 @@ import * as path from "path";
  * ~40.16 initial liquidity, remainder owner reserve.
  *
  * Project deployer/owner/feeTo (public address):
- * 0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6
+ * 0x42633262a611ca54ef0c1b984fe822cb9a3af38c
  *
  * All seed/faucet amounts are env-configurable (human units); see
  * .env.example.
  */
 
-const SEPOLIA_CHAIN_ID = 11155111n;
+const ROBINHOOD_CHAIN_ID = 46630n;
+const EXPECTED_DEPLOYER = "0x42633262a611ca54ef0c1b984fe822cb9a3af38c";
 const LOCAL_CHAIN_ID = 31337n;
 
 function envAmount(name: string, fallback: string): string {
@@ -44,20 +48,23 @@ async function main() {
   const [deployer] = await ethers.getSigners();
   if (!deployer) {
     throw new Error(
-      "No deployer account. For Sepolia set SEPOLIA_RPC_URL and DEPLOYER_PRIVATE_KEY in .env (see .env.example)."
+      "No deployer account. For Robinhood Chain testnet set ROBINHOOD_RPC_URL and DEPLOYER_PRIVATE_KEY in .env (see .env.example), or use the browser deploy page deploy-robinhood/."
     );
   }
   const { chainId } = await ethers.provider.getNetwork();
-  const isSepolia = chainId === SEPOLIA_CHAIN_ID;
+  const isRobinhood = chainId === ROBINHOOD_CHAIN_ID;
   const isLocal = chainId === LOCAL_CHAIN_ID && (network.name === "hardhat" || network.name === "localhost");
-  if (!isSepolia && !isLocal) {
+  if (!isRobinhood && !isLocal) {
     throw new Error(
       `Refusing to deploy: chainId ${chainId} on network "${network.name}". ` +
-        `Only Ethereum Sepolia (${SEPOLIA_CHAIN_ID}) or a local Hardhat network (${LOCAL_CHAIN_ID}) are allowed.`
+        `Only Robinhood Chain testnet (${ROBINHOOD_CHAIN_ID}) or a local Hardhat network (${LOCAL_CHAIN_ID}) are allowed.`
     );
   }
-  if (network.name === "sepolia" && !isSepolia) {
-    throw new Error(`Refusing to deploy: --network sepolia but RPC reports chainId ${chainId}, expected ${SEPOLIA_CHAIN_ID}.`);
+  if (network.name === "robinhoodTestnet" && !isRobinhood) {
+    throw new Error(`Refusing to deploy: --network robinhoodTestnet but RPC reports chainId ${chainId}, expected ${ROBINHOOD_CHAIN_ID}.`);
+  }
+  if (isRobinhood && deployer.address.toLowerCase() !== EXPECTED_DEPLOYER.toLowerCase()) {
+    throw new Error(`Refusing to deploy: deployer ${deployer.address} is not the project owner wallet ${EXPECTED_DEPLOYER}.`);
   }
   const deploymentBlock = await ethers.provider.getBlockNumber();
 
@@ -107,7 +114,7 @@ async function main() {
   if (balance < ethNeeded) {
     throw new Error(
       `Deployer balance ${ethers.formatEther(balance)} ETH is below the ${ethers.formatEther(ethNeeded)} ETH ` +
-        `needed just for seed liquidity (plus gas). Fund the deployer with Sepolia ETH or lower the ETH seeds.`
+        `needed just for seed liquidity (plus gas). Fund the deployer from https://faucet.testnet.chain.robinhood.com or lower the ETH seeds.`
     );
   }
 
@@ -201,6 +208,24 @@ async function main() {
   await escrow.waitForDeployment();
   const badges = await ethers.deployContract("LuminaBadges", [deployer.address, deployer.address]);
   await badges.waitForDeployment();
+  // FaucetV2: 0.01 SOUL only, every 24h (funded below with 100,000 SOUL).
+  const faucetV2 = await ethers.deployContract("FaucetV2", [deployer.address, faucetCooldown]);
+  await faucetV2.waitForDeployment();
+  // Futures: fUSDT (mint-on-profit) + LuminaFutures (20 markets, 150x,
+  // 1000 USDT/day faucet, volume points every 50,000 = 10 points).
+  const fusdt = await ethers.deployContract("MintableTestToken", [
+    "Futures USDT",
+    "fUSDT",
+    6,
+    0,
+    deployer.address,
+  ]);
+  await fusdt.waitForDeployment();
+  const futures = await ethers.deployContract("LuminaFutures", [
+    await fusdt.getAddress(),
+    deployer.address,
+  ]);
+  await futures.waitForDeployment();
 
   const addr = {
     weth: await weth.getAddress(),
@@ -222,6 +247,9 @@ async function main() {
     moderation: await moderation.getAddress(),
     escrow: await escrow.getAddress(),
     badges: await badges.getAddress(),
+    faucetV2: await faucetV2.getAddress(),
+    fusdt: await fusdt.getAddress(),
+    futures: await futures.getAddress(),
   };
   for (const [name, address] of Object.entries(addr)) {
     console.log(`${name.padEnd(12)} ${address}`);
@@ -290,6 +318,13 @@ async function main() {
   await (await faucet.setTokenAmount(addr.dai, faucetClaim.dai)).wait();
   await (await faucet.setTokenAmount(addr.wbtc, faucetClaim.wbtc)).wait();
   await (await faucet.setTokenAmount(addr.link, faucetClaim.link)).wait();
+  // FaucetV2 gives 0.01 SOUL only; futures mints fUSDT profits/faucet and
+  // forwards volume points to the points contract as an approved minter.
+  await (await faucetV2.setToken(addr.soul, ethers.parseEther("0.01"), false)).wait();
+  await (await fusdt.setMinter(addr.futures, true)).wait();
+  await (await futures.setPointsContract(addr.points)).wait();
+  await (await points.setMinter(addr.futures, true)).wait();
+  console.log("Wired: faucetV2=0.01 SOUL/24h, futures=fUSDT minter + points minter");
 
   // --- Create pairs --------------------------------------------------------------
   const pairDefs: Array<[string, string, string]> = [
@@ -378,6 +413,9 @@ async function main() {
       `${ethers.formatUnits(faucetFund.wbtc, 8)} tWBTC, ${ethers.formatEther(faucetFund.link)} tLINK`
   );
 
+  await (await soul.transfer(addr.faucetV2, ethers.parseEther(envAmount("FAUCET_V2_FUND_SOUL", "100000")))).wait();
+  console.log("Funded faucetV2 with 100,000 SOUL (0.01 SOUL per claim, 24h cooldown)");
+
   await (await soul.approve(addr.staking, stakingRewardsFund)).wait();
   await (await staking.fundRewards(stakingRewardsFund)).wait();
   console.log(`Funded staking rewards pool with ${ethers.formatEther(stakingRewardsFund)} SOUL`);
@@ -409,6 +447,9 @@ async function main() {
       Moderation: addr.moderation,
       ConfiscationEscrow: addr.escrow,
       LuminaBadges: addr.badges,
+      FaucetV2: addr.faucetV2,
+      FuturesUSDT: addr.fusdt,
+      LuminaFutures: addr.futures,
     },
     pairs,
     feeTo: deployer.address,
@@ -461,7 +502,7 @@ async function main() {
   };
   const outDir = path.join(__dirname, "..", "deployments");
   fs.mkdirSync(outDir, { recursive: true });
-  const outFile = path.join(outDir, isSepolia ? "sepolia.json" : "local.json");
+  const outFile = path.join(outDir, isRobinhood ? "robinhoodTestnet.json" : "local.json");
   fs.writeFileSync(outFile, JSON.stringify(deployment, null, 2) + "\n");
   console.log(`\nDeployment written to ${outFile}`);
   console.log(JSON.stringify(deployment, null, 2));

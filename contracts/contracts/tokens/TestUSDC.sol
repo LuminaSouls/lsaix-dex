@@ -8,7 +8,7 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 /// @notice 6-decimal test stablecoin stand-in for the LuminaSouls DEX MVP.
 ///         Fixed supply of 100,000,000 tUSDC minted to the deployer/owner;
 ///         distributed to testers via the Faucet. NOT real USDC and not
-///         backed by anything — Sepolia testnet only. Ownership should move
+///         backed by anything — Robinhood Chain testnet only. Ownership should move
 ///         to a multisig before any mainnet use.
 contract TestUSDC is ERC20, Ownable {
     uint256 public constant TOTAL_SUPPLY = 100_000_000 * 10 ** 6;
