@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScrollView } from 'react-native';
 import { useApp } from '../state/AppContext';
-import { DemoBanner, Screen, Sub, TestnetBadge, Title } from '../components/ui';
+import { Screen, Sub, TestnetBadge, Title } from '../components/ui';
 import { ReferralCard } from '../components/Referral';
 
 /** Standalone Invite-a-friend page: invite link + code, copy/share,
@@ -15,7 +15,7 @@ export default function Referral() {
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>🎁 {ar ? 'دعوة صديق' : 'Invite a friend'}</Title>
         <TestnetBadge compact />
-        <DemoBanner />
+        
         <Sub>
           {ar
             ? 'شارك رابط الدعوة أو رمزك مع أصدقائك: تحصل على نقاط ويحصلون على نقاط بعد اعتماد الإدارة، وتظهر جميع إحالاتك هنا.'

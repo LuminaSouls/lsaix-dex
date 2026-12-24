@@ -3,31 +3,31 @@ import { ActivityIndicator, Alert, Linking, ScrollView, Text, View } from 'react
 import { useRoute } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, localizeError, s } from '../components/ui';
+import { Card, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, localizeError, s } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtCompactNum, fmtCountdown, shortAddr } from '../utils/format';
 import {
   DISCORD_POINTS, POINTS_PER_THRESHOLD, SOCIAL_POINTS, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
-  pointsForCycleDay, utcDay,
-} from '../chain/demo';
-import { fetchRewards, type RewardsData } from '../chain/rewards';
+  fetchRewards, pointsForCycleDay, utcDay, type RewardsData,
+} from '../chain/rewards';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  demoLeaderboard, rankEntries, isEligible, tierForRank, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
+  rankEntries, isEligible, tierForRank, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
   type LeaderboardConfig,
 } from '../chain/leaderboard';
 import { rewardsDeployed, OFFICIAL_LINKS } from '../config/contracts';
 import { BadgesGallery } from '../components/Badges';
 import { ReferralCard } from '../components/Referral';
 import { useGridLayout } from '../components/useGridLayout';
-import { futuresVolumeProgress, type FuturesVolumeProgress } from '../futures/engine';
-import { loadFuturesState } from '../futures/store';
+import {
+  fetchFuturesAccount, futuresVolumeProgress, type FuturesVolumeProgress,
+} from '../futures/onchain';
 
 
 export default function Rewards() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
-  const netFee = app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth;
+  const netFee = t.gasPaidInEth;
   // Website check-in grid: 6 columns on phone, 10 on wider screens, gap 8.
   const checkinGrid = useGridLayout({ gap: 8, colsForWidth: (w) => (w >= 560 ? 10 : 6) });
   // Drawer deep-link: { section: 'checkin'|'promo'|'leaderboard', nonce }
@@ -55,26 +55,26 @@ export default function Rewards() {
   }, []);
   const [justCheckedDay, setJustCheckedDay] = useState<number | null>(null);
   const [chain, setChain] = useState<RewardsData | null>(null);
-  // Futures volume points are per wallet (local testnet simulation):
-  // clear on wallet switch, then load only this wallet's progress.
+  // Futures volume points come from the LuminaFutures contract
+  // (cumulativeVolume / volumePoints), per wallet, on-chain.
   const [futVol, setFutVol] = useState<FuturesVolumeProgress | null>(null);
   useEffect(() => {
     setFutVol(null);
     if (!app.address) return undefined;
     let live = true;
-    void loadFuturesState(app.address).then((st) => {
-      if (live) setFutVol(futuresVolumeProgress(st));
+    void fetchFuturesAccount(app.address).then((acct) => {
+      if (live) setFutVol(futuresVolumeProgress(acct.cumulativeVolume, acct.volumePoints));
     }).catch(() => undefined);
     return () => { live = false; };
-  }, [app.address]);
+  }, [app.address, app.activity.length]);
   const [loadingChain, setLoadingChain] = useState(false);
   const [, setTick] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(iv); }, []);
   const locked = app.chainId === 1;
-  const guestLive = !app.demoMode && (!app.unlocked || !app.address);
-  const ethConfirmedZero = !app.demoMode && !guestLive && !app.loading
+  const guestLive = !app.unlocked || !app.address;
+  const ethConfirmedZero = !guestLive && !app.loading
     && (app.balances.ETH ?? 0n) === 0n;
-  const onChain = !app.demoMode && rewardsDeployed;
+  const onChain = rewardsDeployed;
   const load = useCallback(async () => {
     if (!onChain || !app.address) return;
     setLoadingChain(true);
@@ -85,31 +85,28 @@ export default function Rewards() {
   useEffect(() => { setJustCheckedDay(null); }, [app.address]);
   useEffect(() => { void load(); }, [load, app.activity.length]);
 
-  const demo = app.demo;
-  const points = app.demoMode ? BigInt(demo?.rewards.points ?? 0) : (chain?.points ?? 0n);
-  const volumeRaw = app.demoMode ? BigInt(demo?.rewards.volumeTusdc ?? '0') : (chain?.volume ?? 0n);
-  const thresholdRaw = app.demoMode ? BigInt(VOLUME_THRESHOLD_TUSDC) * 10n ** 6n : (chain?.threshold || BigInt(VOLUME_THRESHOLD_TUSDC) * 10n ** 6n);
-  const perThreshold = app.demoMode ? POINTS_PER_THRESHOLD : Number(chain?.perThreshold ?? POINTS_PER_THRESHOLD);
+  const points = chain?.points ?? 0n;
+  const volumeRaw = chain?.volume ?? 0n;
+  const thresholdRaw = chain?.threshold || BigInt(VOLUME_THRESHOLD_TUSDC) * 10n ** 6n;
+  const perThreshold = Number(chain?.perThreshold ?? POINTS_PER_THRESHOLD);
   const intoThreshold = thresholdRaw > 0n ? volumeRaw % thresholdRaw : 0n;
   const progress = thresholdRaw > 0n ? Number(intoThreshold * 10000n / thresholdRaw) / 100 : 0;
-  const socialState = app.demoMode ? (demo?.rewards.social.state ?? 0) : (chain?.socialState ?? 0);
-  const socialPts = app.demoMode ? SOCIAL_POINTS : Number(chain?.socialPoints ?? SOCIAL_POINTS);
-  const discordState = app.demoMode ? (demo?.rewards.discord?.state ?? 0) : (chain?.discordState ?? 0);
-  const discordPts = app.demoMode ? DISCORD_POINTS : Number(chain?.discordPoints ?? DISCORD_POINTS);
+  const socialState = chain?.socialState ?? 0;
+  const socialPts = Number(chain?.socialPoints ?? SOCIAL_POINTS);
+  const discordState = chain?.discordState ?? 0;
+  const discordPts = Number(chain?.discordPoints ?? DISCORD_POINTS);
 
   // Check-in state
   const today = utcDay();
-  const demoCheckin = demo?.rewards.checkin;
-  const streak = app.demoMode ? (demoCheckin?.streak ?? 0) : Number(chain?.streak ?? 0n);
-  const lastDay = app.demoMode ? (demoCheckin?.lastDay ?? -1) : Number(chain?.lastCheckInDay ?? 0n);
-  const checkedToday = justCheckedDay === today
-    || (app.demoMode ? lastDay === today : !(chain?.canCheckIn ?? true));
-  const totalCheckins = app.demoMode ? (demoCheckin?.total ?? 0) : Number(chain?.totalCheckIns ?? 0n);
-  const schedule = demo?.rewards.schedule ?? [10, 50, 100] as [number, number, number];
+  const streak = Number(chain?.streak ?? 0n);
+  const lastDay = Number(chain?.lastCheckInDay ?? 0n);
+  const checkedToday = justCheckedDay === today || !(chain?.canCheckIn ?? true);
+  const totalCheckins = Number(chain?.totalCheckIns ?? 0n);
+  const schedule = [10, 50, 100] as [number, number, number];
   const effectiveStreak = checkedToday || lastDay === today - 1 ? streak : 0;
   const cycleDay = cycleDayOfStreak(effectiveStreak);
   const nextCycleDay = cycleDayOfStreak(effectiveStreak + 1);
-  const nextReward = app.demoMode ? pointsForCycleDay(nextCycleDay, schedule) : Number(chain?.nextReward ?? pointsForCycleDay(nextCycleDay));
+  const nextReward = Number(chain?.nextReward ?? pointsForCycleDay(nextCycleDay, schedule));
   const msToMidnight = (today + 1) * 86400000 - Date.now();
 
   const codeErrorText = (msg: string): string =>
@@ -118,9 +115,7 @@ export default function Rewards() {
     : msg.includes('CODE_ALREADY') ? t.codeAlready
     : msg.includes('CODE_INACTIVE') ? t.codeInactive
     : msg.includes('CODE_INVALID') ? t.codeInvalid : msg;
-  const lbEntries = app.demoMode
-    ? demoLeaderboard(app.address, Number(points), totalCheckins)
-    : (chain?.leaderboard ?? []).map((x) => ({
+  const lbEntries = (chain?.leaderboard ?? []).map((x) => ({
         address: x.user, points: Number(x.points),
         checkIns: app.address && x.user.toLowerCase() === app.address.toLowerCase() ? totalCheckins : 1,
         banned: app.modRecord?.status === 2 && !!app.address
@@ -153,10 +148,10 @@ export default function Rewards() {
       <ScrollView ref={(r) => { scrollRef.current = r as typeof scrollRef.current; }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>✦ {t.rewards}</Title>
         <TestnetBadge compact />
-        <DemoBanner /><MainnetBanner /><ErrorText text={err} />
+        <MainnetBanner /><ErrorText text={err} />
         {loadingChain && <ActivityIndicator color={colors.gold} />}
         <Card>
-          <Row><Text style={s.label}>{t.myPoints}{app.demoMode ? ` (${t.simulated})` : ''}</Text>
+          <Row><Text style={s.label}>{t.myPoints}</Text>
             <Text style={{ color: colors.gold, fontSize: 30, fontWeight: '900' }}>{points.toLocaleString('en-US')} {t.pts}</Text></Row>
           <Row><Text style={s.label}>{t.tradeVolume}</Text><Text style={s.value}>{fmtCompact(volumeRaw, 6)} tUSDC</Text></Row>
           <Text style={s.label}>{t.volumeProgress}: {fmtCompact(intoThreshold, 6)} / {fmtCompact(thresholdRaw, 6)} tUSDC → +{perThreshold} {t.pts}</Text>
@@ -208,11 +203,11 @@ export default function Rewards() {
           </View>
           <Row><Text style={s.label}>{t.totalCheckins}</Text><Text style={s.value}>{totalCheckins}</Text></Row>
           <Row><Text style={s.label}>{t.nextReward}</Text><Text style={s.value}>+{nextReward} {t.pts} ({t.day} {nextCycleDay})</Text></Row>
-          <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth}</Sub>
+          <Sub>⛽ {t.faucetEstFee}: {t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || guestLive || ethConfirmedZero || checkedToday}
             label={locked ? t.mainnetLocked : guestLive ? t.createWallet : ethConfirmedZero ? t.getGasEth : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
             onPress={() => tx.confirm({ title: t.checkinTitle, rows: [[t.nextReward, `+${nextReward} ${t.pts}`]], platformFeeSoul: null, networkFee: netFee, action: app.doCheckIn, closeOnSuccess: true, after: () => { setJustCheckedDay(today); void load(); } })} />
-          <Sub>{app.demoMode ? t.checkinSimNote : t.checkinGasNote}</Sub>
+          <Sub>{t.checkinGasNote}</Sub>
         </Card>
         </View>
 
@@ -224,7 +219,6 @@ export default function Rewards() {
           <Title>{t.socialTitle}</Title>
           <Sub>{t.socialDesc} (+{socialPts} {t.pts})</Sub>
           <Row><Text style={s.label}>{t.pending}</Text><Text style={s.value}>{claimLabel}</Text></Row>
-          {app.demoMode && demo?.rewards.social.handle ? <Sub>@{demo.rewards.social.handle.replace(/^@/, '')}</Sub> : null}
           <GhostButton label={t.openX} onPress={() => void Linking.openURL(OFFICIAL_LINKS.x)} />
           <Field value={handle} onChangeText={setHandle} placeholder={t.xHandle} autoCapitalize="none" autoCorrect={false} />
           <GoldButton busy={busy} disabled={locked || !handle.trim() || socialState === 1 || socialState === 2}
@@ -238,7 +232,6 @@ export default function Rewards() {
           <Title>{t.discordTitle}</Title>
           <Sub>{t.discordDesc} (+{discordPts} {t.pts})</Sub>
           <Row><Text style={s.label}>{t.pending}</Text><Text style={s.value}>{discordClaimLabel}</Text></Row>
-          {app.demoMode && demo?.rewards.discord?.handle ? <Sub>{demo.rewards.discord.handle}</Sub> : null}
           <GhostButton label={t.openDiscord} onPress={() => void Linking.openURL(OFFICIAL_LINKS.discord)} />
           <Field value={discordId} onChangeText={setDiscordId} placeholder={t.discordId} autoCapitalize="none" autoCorrect={false} />
           <GoldButton busy={busy} disabled={locked || !discordId.trim() || discordState === 1 || discordState === 2}
@@ -272,7 +265,7 @@ export default function Rewards() {
         <Card>
           <Title>🏆 {t.lbTitle}</Title>
           <Sub>{t.lbTiersNote}</Sub>
-          <Sub>{app.demoMode ? t.leaderboardDemoNote : t.leaderboardNote}</Sub>
+          <Sub>{t.leaderboardNote}</Sub>
           <Row><Text style={s.label}>{t.lbSnapshot}</Text>
             <Text style={s.value}>{lbCfg.snapshotDate
               ? `${lbCfg.snapshotDate} (${t.timeLeft}: ${fmtCountdown(new Date(lbCfg.snapshotDate).getTime() - Date.now())})`
@@ -296,7 +289,7 @@ export default function Rewards() {
                 style={[s.value, { flex: 1, minWidth: 0, writingDirection: 'ltr' },
                   app.address && x.address.toLowerCase() === app.address.toLowerCase()
                     ? { color: colors.gold } : undefined]}>
-                {x.rank}. {shortAddr(x.address)}{x.demo ? ` · ${t.demo}` : ''} {tierLabel(x.tier)}
+                {x.rank}. {shortAddr(x.address)} {tierLabel(x.tier)}
               </Text>
               <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
                 style={{ color: colors.gold, fontWeight: '800', flexShrink: 0, writingDirection: 'ltr' }}>
@@ -311,13 +304,7 @@ export default function Rewards() {
 
         <Card>
           <Title>{t.pointsHistory}</Title>
-          {app.demoMode ? (
-            (demo?.rewards.pointsLog ?? []).length === 0 ? <Sub>{t.noPointsYet}</Sub>
-            : demo!.rewards.pointsLog.slice(0, 30).map((e) => (
-              <Row key={e.id}><Text style={s.value}>+{e.amount} {t.pts} · {e.reason}</Text>
-                <Text style={s.label}>{new Date(e.at).toLocaleString()}</Text></Row>
-            ))
-          ) : (chain?.history ?? []).length === 0 ? <Sub>{t.noPointsYet}</Sub>
+          {(chain?.history ?? []).length === 0 ? <Sub>{t.noPointsYet}</Sub>
             : chain!.history.slice(0, 30).map((e, i) => (
               <Row key={`${e.hash}-${i}`}><Text style={s.value}>+{e.amount.toString()} {t.pts}</Text>
                 <Text style={s.label}>#{e.blockNumber.toString()}</Text></Row>

@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, ScrollView, Text } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
-import { Card, DemoBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
+import { Card, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { colors } from '../theme';
 
 export default function More() {
@@ -20,7 +20,7 @@ export default function More() {
       <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
         <Title>✦ {t.more}</Title>
         <TestnetBadge compact />
-        <DemoBanner />
+        
         <Card>
           {item('🎁', app.t.inviteFriend, t.inviteFriendSub, () => nav.navigate('Referral'))}
           {item('♛', t.aboutUs, t.ecosystem, () => nav.navigate('About'))}
@@ -30,7 +30,7 @@ export default function More() {
           {item('⛨', t.securityAudit, t.security, () => nav.navigate('Info', { section: 'security', nonce: Date.now() }))}
           {item('✉', t.helpSupport, t.officialLinks, () => nav.navigate('Info', { section: 'help', nonce: Date.now() }))}
           {item('⚙', t.settings, t.settingsNetworkLangSecurity, () => nav.navigate('Settings'))}
-          {(app.adminUnlocked || app.isOwner) && item('🛡', t.adminTitle, app.demoMode ? t.adminDemoNote : t.uniqueUsers, () => nav.navigate('Admin'))}
+          {(app.adminUnlocked || app.isOwner) && item('🛡', t.adminTitle, t.uniqueUsers, () => nav.navigate('Admin'))}
         </Card>
         <Sub>{t.disclaimer}</Sub>
       </ScrollView>

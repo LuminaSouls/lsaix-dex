@@ -2,11 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, Title, TokenIcon, TokenPicker, s, localizeError } from '../components/ui';
-import { PriceChart, simulatedSeries } from '../components/PriceChart';
-import { findPool } from '../chain/demo';
+import { PriceChart } from '../components/PriceChart';
 import { tokenBySymbol, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtCompact, parseAmount } from '../utils/format';
-import { demoQuote } from '../chain/demo';
 import { onChainQuote, ensureAllowance, fetchSyncPrices } from '../chain/client';
 import { CONTRACTS } from '../config/contracts';
 import { colors } from '../theme';
@@ -35,58 +33,49 @@ export default function Swap() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const amountIn = parseAmount(amount, tokenBySymbol(from).decimals);
   const balance = app.balances[from] ?? 0n;
-  const demoQ = useMemo(() => {
-    if (!app.demoMode || !app.demo || amountIn === 0n) return null;
-    if ((from === 'ETH' && to === 'WETH') || (from === 'WETH' && to === 'ETH')) return { amountOut: amountIn, grossOut: amountIn, priceImpactPct: 0, midPrice: 1, route: [from, to], feeAmount: 0n, feeSoul: 0n };
-    return demoQuote(app.demo, from === 'ETH' ? 'WETH' : from, to === 'ETH' ? 'WETH' : to, amountIn);
-  }, [app.demoMode, app.demo, from, to, amountIn]);
-  // ETH in demo trades against WETH pools 1:1 for quoting purposes.
   useEffect(() => {
-    setApproved(app.demoMode || from === 'ETH');
+    setApproved(from === 'ETH');
     setChainOut(0n); setChainFeeSoul(0n); setChainImpact(0); setChainReserveIn(0n); setChainRecommendedMax(0n); setChainHardMax(0n); setChainRoute([]); setErr(null);
-    if (app.demoMode || amountIn === 0n) { setQuoting(false); return; }
+    if (amountIn === 0n) { setQuoting(false); return; }
     setQuoting(true);
     let live = true;
     onChainQuote(from, to, amountIn).then((q) => { if (live) { setChainOut(q.amountOut); setChainRoute(q.route); setChainFeeSoul(q.feeSoul); setChainImpact(q.priceImpactPct); setChainReserveIn(q.reserveIn); setChainRecommendedMax(q.recommendedMaxIn); setChainHardMax(q.hardMaxIn); setErr(null); setQuoting(false); } }).catch((e) => { if (live) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); setQuoting(false); } });
     return () => { live = false; };
-  }, [app.demoMode, from, to, amountIn]);
-  const amountOut = app.demoMode ? (demoQ?.amountOut ?? 0n) : chainOut;
+  }, [from, to, amountIn]);
+  const amountOut = chainOut;
   const minOut = amountOut * BigInt(Math.round((100 - slippage) * 100)) / 10000n;
-  const impact = app.demoMode ? demoQ?.priceImpactPct : chainImpact;
-  const reserveIn = app.demoMode ? 0n : chainReserveIn;
-  const recommendedMax = app.demoMode ? 0n : chainRecommendedMax;
-  const hardMax = app.demoMode ? 0n : chainHardMax;
+  const impact = chainImpact;
+  const reserveIn = chainReserveIn;
+  const recommendedMax = chainRecommendedMax;
+  const hardMax = chainHardMax;
   const tooLargeForLiquidity = hardMax > 0n && amountIn > hardMax;
   const highImpact = (impact ?? 0) > 5;
   const price = amountIn > 0n && amountOut > 0n
     ? (Number(amountOut) / 10 ** tokenBySymbol(to).decimals) / (Number(amountIn) / 10 ** tokenBySymbol(from).decimals) : 0;
-  const route = app.demoMode ? (demoQ?.route ?? [from, to]) : (chainRoute.length ? chainRoute : [from, to]);
-  const feeSoul = app.demoMode ? (demoQ?.feeSoul ?? 0n) : chainFeeSoul;
+  const route = chainRoute.length ? chainRoute : [from, to];
+  const feeSoul = chainFeeSoul;
   const soulBal = app.balances.SOUL ?? 0n;
   const needSoulFee = from !== 'SOUL' && to !== 'SOUL' && feeSoul > soulBal && amountIn > 0n;
+  // Mid price from the live pool reserves (ETH trades via WETH pools 1:1).
   const midPrice = useMemo(() => {
-    if (app.demoMode && app.demo) {
-      const pool = findPool(app.demo, from === 'ETH' ? 'WETH' : from, to === 'ETH' ? 'WETH' : to);
-      if (pool) {
-        const fwd = pool.a === (from === 'ETH' ? 'WETH' : from);
-        const rIn = Number(BigInt(fwd ? pool.reserveA : pool.reserveB)) / 10 ** tokenBySymbol(from).decimals;
-        const rOut = Number(BigInt(fwd ? pool.reserveB : pool.reserveA)) / 10 ** tokenBySymbol(to).decimals;
-        return rIn > 0 ? rOut / rIn : 0;
-      }
-      return demoQ?.midPrice ?? 0;
-    }
-    return 0;
-  }, [app.demoMode, app.demo, from, to, demoQ]);
+    const f = from === 'ETH' ? 'WETH' : from;
+    const tt = to === 'ETH' ? 'WETH' : to;
+    const pool = app.poolsOnChain.find((x) => (x.a === f && x.b === tt) || (x.a === tt && x.b === f));
+    if (!pool) return 0;
+    const fwd = pool.a === f;
+    const rIn = Number(fwd ? pool.reserveA : pool.reserveB) / 10 ** tokenBySymbol(from).decimals;
+    const rOut = Number(fwd ? pool.reserveB : pool.reserveA) / 10 ** tokenBySymbol(to).decimals;
+    return rIn > 0 ? rOut / rIn : 0;
+  }, [app.poolsOnChain, from, to]);
   useEffect(() => {
-    if (app.demoMode) { setSyncSeries([]); return; }
     const pool = app.poolsOnChain.find((x) => (x.a === from && x.b === to) || (x.a === to && x.b === from));
     if (!pool) { setSyncSeries([]); return; }
     let live = true;
     fetchSyncPrices(pool.pair, pool.a === from, tokenBySymbol(from).decimals, tokenBySymbol(to).decimals)
       .then((series) => { if (live) setSyncSeries(series); }).catch(() => undefined);
     return () => { live = false; };
-  }, [app.demoMode, app.poolsOnChain, from, to]);
-  const chartSeries = app.demoMode ? simulatedSeries(`${from}/${to}`, midPrice) : syncSeries;
+  }, [app.poolsOnChain, from, to]);
+  const chartSeries = syncSeries;
   const locked = app.chainId === 1;
   const insufficient = amountIn > balance;
   const canSwap = !locked && !quoting && amountIn > 0n && amountOut > 0n && !insufficient && approved && !needSoulFee && !tooLargeForLiquidity;
@@ -102,7 +91,7 @@ export default function Swap() {
         ...(recommendedMax > 0n ? [[t.recommendedMax, `${fmt(recommendedMax, tokenBySymbol(from).decimals)} ${from}`] as [string, string]] : []),
       ],
       platformFeeSoul: `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeSoul, 18, 6)} SOUL`,
-      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
+      networkFee: t.gasPaidInEth,
       total: `${fmt(amountIn, tokenBySymbol(from).decimals)} ${from}${from !== 'SOUL' && to !== 'SOUL' ? ` + ${fmt(feeSoul, 18, 6)} SOUL` : ''}`,
       action: async () => { await app.doSwap(from, to, amountIn, minOut, route, parseInt(deadlineMin, 10) || 20); },
       after: () => setAmount(''),
@@ -198,7 +187,7 @@ export default function Swap() {
                 <TokenPicker value={to} exclude={from} onChange={setTo} />
               </Row>
             ))}
-            {amountIn > 0n && amountOut === 0n && !app.demoMode && <Sub>{t.noRoute}</Sub>}
+            {amountIn > 0n && amountOut === 0n && <Sub>{t.noRoute}</Sub>}
             {amountIn > 0n && amountOut > 0n && (tooLargeForLiquidity || highImpact || (impact ?? 0) > 1) && (
               <View style={{ gap: 6 }}>
                 <Text style={{ color: tooLargeForLiquidity || highImpact ? colors.danger : colors.muted, fontWeight: '800', lineHeight: 20 }}>
@@ -230,7 +219,7 @@ export default function Swap() {
                 {detailRow(t.platformFeeSoul, `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeSoul, 18, 6)} SOUL`)}
                 {detailRow(t.slippage, `${slippage}%`)}
                 {detailRow(t.route, route.join(' → '))}
-                {detailRow(t.faucetEstFee, app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth)}
+                {detailRow(t.faucetEstFee, t.gasPaidInEth)}
                 {(from === 'SOUL' || to === 'SOUL') && <Sub>{t.soulRefPrice}. {t.soulPriceNote}</Sub>}
                 {impact !== undefined && impact > 5 && <Text style={{ color: colors.danger, fontWeight: '800' }}>{t.highImpact} ({impact.toFixed(2)}%)</Text>}
               </View>
@@ -242,7 +231,7 @@ export default function Swap() {
                 tx.confirm({ title: `${t.approve} ${from}`,
                   rows: [[t.amount, `${fmt(amountIn, tokenBySymbol(from).decimals)} ${from}`]],
                   platformFeeSoul: null,
-                  networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
+                  networkFee: t.gasPaidInEth,
                   action: async () => { await ensureAllowance(app.account!, addr, CONTRACTS.router, amountIn); },
                   after: () => setApproved(true) });
               }} />
@@ -259,11 +248,10 @@ export default function Swap() {
               label={locked ? t.mainnetLocked : quoting ? t.loading : tooLargeForLiquidity ? t.liquidityTooLow : insufficient ? t.insufficient : amountIn === 0n ? t.enterAmount : t.reviewSwap}
               onPress={executeSwap}
             />
-            {app.demoMode && <Sub>{t.demo}</Sub>}
           </View>
           <PriceChart title={`${from} → ${to}`} series={chartSeries}
             currentLabel={midPrice ? `1 ${from} ≈ ${midPrice.toPrecision(6)} ${to}` : `1 ${from} → ${to}`}
-            source={app.demoMode ? 'demo' : 'onchain'} />
+            source="onchain" />
           <GhostButton label={t.refresh} onPress={() => void app.refresh()} />
         </View>
       </ScrollView>

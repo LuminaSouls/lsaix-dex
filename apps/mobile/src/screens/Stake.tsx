@@ -2,11 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { Card, ConfirmPair, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
+import { Card, ConfirmPair, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCompact, fmtCountdown, fmtDate, parseAmount } from '../utils/format';
-import { STAKE_TIERS, DEMO_REWARDS_POOL_SOUL, demoPendingPoints, demoPendingRewards, demoTotalStaked } from '../chain/demo';
-import { fetchStaking, type StakeData } from '../chain/rewards';
+import { STAKE_TIERS, fetchStaking, type StakeData } from '../chain/rewards';
 import { stakingDeployed, CONTRACTS } from '../config/contracts';
 import { ensureAllowance } from '../chain/client';
 
@@ -17,7 +16,7 @@ interface PosView {
 export default function Stake() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
-  const netFee = app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth;
+  const netFee = t.gasPaidInEth;
   const [tier, setTier] = useState(1);
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
@@ -28,7 +27,7 @@ export default function Stake() {
   const [, setTick] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTick((x) => x + 1), 30000); return () => clearInterval(iv); }, []);
   const locked = app.chainId === 1;
-  const onChain = !app.demoMode && stakingDeployed;
+  const onChain = stakingDeployed;
   const load = useCallback(async () => {
     if (!onChain || !app.address) return;
     setLoadingChain(true);
@@ -43,18 +42,10 @@ export default function Stake() {
 
   const tiers = onChain && chain
     ? chain.tiers.map((x) => ({ tier: x.tier, days: Math.round(x.durationSec / 86400), aprBps: x.aprBps, multiplierBps: x.multiplierBps }))
-    : STAKE_TIERS.map((x) => ({ ...x, aprBps: app.demo?.rewards.tierAprBps[x.tier] ?? x.aprBps }));
-  const positions: PosView[] = app.demoMode && app.demo
-    ? app.demo.rewards.positions.map((p) => ({
-        id: p.id, amount: BigInt(p.amount), tier: p.tier, aprBps: p.aprBps,
-        unlockTime: p.unlockTime, startTime: p.startTime, active: p.active,
-        pendingRewards: demoPendingRewards(p), pendingPoints: BigInt(demoPendingPoints(p)),
-      }))
-    : (chain?.positions ?? []);
-  const totalStaked = app.demoMode && app.demo ? demoTotalStaked(app.demo) : (chain?.totalStaked ?? 0n);
-  const rewardsPool = app.demoMode
-    ? BigInt(DEMO_REWARDS_POOL_SOUL) * 10n ** 18n
-    : (chain?.rewardsPool ?? 0n);
+    : STAKE_TIERS.map((x) => ({ ...x }));
+  const positions: PosView[] = chain?.positions ?? [];
+  const totalStaked = chain?.totalStaked ?? 0n;
+  const rewardsPool = chain?.rewardsPool ?? 0n;
   const amountWei = parseAmount(amount, 18);
   const soulBal = app.balances.SOUL ?? 0n;
   const tierLabel = (x: { days: number }) => (x.days === 0 ? t.tierFlexible : `${x.days} ${t.tierDays}`);
@@ -70,7 +61,7 @@ export default function Stake() {
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 24 }}>
         <Row><Title>♛ {t.stakeTitle}</Title><TestnetBadge compact /></Row>
-        <DemoBanner /><MainnetBanner /><ErrorText text={err} />
+        <MainnetBanner /><ErrorText text={err} />
         <Sub>{t.stakeNote}</Sub>
         {/* Summary hero — PancakeSwap Pools style */}
         <View style={{ backgroundColor: colors.card2, borderColor: colors.gold, borderWidth: 1, borderRadius: 20, padding: 16, gap: 12 }}>
@@ -87,7 +78,7 @@ export default function Stake() {
             {[
               [t.pendingRewards, `${fmtCompact(myPending, 18)} SOUL`],
               [t.pendingPoints, `${myPendingPts.toString()} ${t.pts}`],
-              [t.totalStaked, `${fmtCompact(totalStaked, 18)} SOUL${app.demoMode ? ` (${t.simulated})` : ''}`],
+              [t.totalStaked, `${fmtCompact(totalStaked, 18)} SOUL`],
               [t.rewardsPool, `${fmtCompact(rewardsPool, 18)} SOUL`],
             ].map(([k, v]) => (
               <View key={k} style={{ flexGrow: 1, flexBasis: '47%', minWidth: 0, backgroundColor: colors.surface, borderColor: colors.borderSoft, borderWidth: 1, borderRadius: 14, padding: 10, gap: 2 }}>
@@ -138,11 +129,11 @@ export default function Stake() {
                   await ensureAllowance(app.account, CONTRACTS.soul, CONTRACTS.staking, amountWei);
                 }, after: () => setApproved(true) })} />
           )}
-          <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth}</Sub>
+          <Sub>⛽ {t.faucetEstFee}: {t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || amountWei === 0n || amountWei > soulBal}
             label={locked ? t.mainnetLocked : amountWei > soulBal ? t.insufficient : `${t.doStake} · ${tierLabel(selTier)}`}
             onPress={() => tx.confirm({ title: t.doStake, rows: [[t.stakeAmount, `${fmt(amountWei, 18)} SOUL`], [t.tierFlexible, tierLabel(selTier)], [t.apr, `${(selTier.aprBps / 100).toFixed(0)}%`]], platformFeeSoul: null, networkFee: netFee, total: `${fmt(amountWei, 18)} SOUL`, action: async () => { await app.doStake(amountWei, tier); }, after: () => { setAmount(''); setApproved(false); void load(); } })} />
-          {app.demoMode && <Sub>{t.demoTimeNote} {t.stakingPointsFormula}</Sub>}
+          <Sub>{t.stakingPointsFormula}</Sub>
         </Card>
         <Title>{t.myPositions}</Title>
         {loadingChain && <ActivityIndicator color={colors.gold} />}

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, Switch, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import {
-  Card, DemoBanner, ErrorText, Field, GhostButton, GoldButton, MainnetBanner,
+  Card, ErrorText, Field, GhostButton, GoldButton, MainnetBanner,
   Row, Screen, Sub, TestnetBadge, Title, localizeError, s, LanguagePicker } from '../components/ui';
 import { copySensitive } from '../utils/security';
 import { CHAINS } from '../config/chains';
@@ -11,7 +11,8 @@ import { colors } from '../theme';
 import { ProfileEditor } from '../components/ProfileEditor';
 import { accountFromSecret } from '../wallet/storage';
 import {
-  hasWalletPassword, setWalletPassword, verifyWalletPassword, walletPasswordError,
+  changeWalletPassword, hasWalletPassword, setWalletPassword,
+  verifyWalletPassword, walletPasswordError,
 } from '../wallet/password';
 import { uidForAddress } from '../wallet/uid';
 
@@ -28,6 +29,9 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const [walletPassword, setWalletPasswordInput] = useState('');
   const [walletPassword2, setWalletPassword2] = useState('');
+  const [changeOld, setChangeOld] = useState('');
+  const [changeNew, setChangeNew] = useState('');
+  const [changeNew2, setChangeNew2] = useState('');
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
@@ -55,8 +59,27 @@ export default function Settings() {
     <Screen>
       <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28 }}>
         <Title>✦ {t.settings}</Title>
-        <TestnetBadge compact /><DemoBanner /><MainnetBanner /><ErrorText text={err} />
+        <TestnetBadge compact /><MainnetBanner /><ErrorText text={err} />
         <ProfileEditor />
+
+        {/* ---- KYC placeholder: locked, coming soon. No identity
+             documents are requested or collected until this opens. ---- */}
+        <Card>
+          <Row>
+            <Title>🔒 {app.lang === 'ar' ? 'التحقق من الهوية (KYC)' : 'Identity Verification (KYC)'}</Title>
+            <Text style={{ color: colors.warn, fontWeight: '900' }}>
+              🔒 {app.lang === 'ar' ? 'قريبًا' : 'Coming soon'}
+            </Text>
+          </Row>
+          <Sub>{app.lang === 'ar'
+            ? 'التحقق من الهوية غير متاح بعد. عندما يفتح ستتمكن من تأكيد هويتك من هنا؛ حاليًا لا نطلب أي مستندات هوية ولا نجمعها.'
+            : 'Identity verification is not available yet. When it opens you will be able to verify your identity here; for now we do not request or collect any identity documents.'}</Sub>
+          <GoldButton
+            label={app.lang === 'ar'
+              ? '🔒 ابدأ التحقق من الهوية — قريبًا'
+              : '🔒 Start identity verification — coming soon'}
+            disabled onPress={() => undefined} />
+        </Card>
 
         {/* ---- Local wallet (no Google sign-in) ---- */}
         <Card>
@@ -72,26 +95,14 @@ export default function Settings() {
               )}
             </Row>
             <Text selectable style={{ color: colors.text, fontSize: 12 }}>{app.address}</Text>
-            <GhostButton label={t.copyAddress} disabled={!app.address}
-              onPress={() => run(async () => { await copySensitive(app.address ?? ''); })} />
             {!!app.address && !!uidForAddress(app.address) && (<>
               <Text style={[s.value, { flex: 1 }]}>{t.walletUidLabel}</Text>
               <Text selectable style={{ color: colors.gold, fontSize: 13, fontWeight: '800' }}>
                 {uidForAddress(app.address)}</Text>
               <Sub>{t.walletUidNote}</Sub>
-              <GhostButton label={`UID · ${t.copyAddress}`}
-                onPress={() => run(async () => {
-                  await copySensitive(uidForAddress(app.address)!);
-                })} />
             </>)}
           </View>
           <Sub>{t.walletLocalNote}</Sub>
-          <GhostButton label={t.signOut} disabled={busy} onPress={() => {
-            Alert.alert(t.signOut, t.exitWalletWarn, [
-              { text: t.cancel, style: 'cancel' },
-              { text: t.confirm, onPress: () => run(app.signOut) },
-            ]);
-          }} />
         </Card>
 
         {/* ---- Owner / admin wallet + recover another wallet ---- */}
@@ -170,6 +181,42 @@ export default function Settings() {
             <Field value={walletPassword} onChangeText={setWalletPasswordInput}
               secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
               placeholder={t.walletPasswordLabel} />
+            <Title>{app.lang === 'ar'
+              ? 'تغيير كلمة سر المحفظة أو الرقم السري'
+              : 'Change wallet password or PIN'}</Title>
+            <Sub>{app.lang === 'ar'
+              ? 'اكتب الرقم السري القديم، ثم الجديد مرتين. إن نسيت القديم فلا حل عندنا: لا نحفظ كلمة سرك أبدًا ولا نستطيع إعادة تعيينها — عبارة الاسترداد هي طريقك للعودة.'
+              : 'Enter the old password/PIN, then the new one twice. If you forgot the old one there is no fix on our side: we never store your password and cannot reset it — the recovery phrase is your way back.'}</Sub>
+            <Field value={changeOld} onChangeText={setChangeOld}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+              placeholder={app.lang === 'ar' ? 'الرقم السري القديم' : 'Old password or PIN'} />
+            <Field value={changeNew} onChangeText={setChangeNew}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+              placeholder={app.lang === 'ar' ? 'الرقم السري الجديد' : 'New password or PIN'} />
+            <Field value={changeNew2} onChangeText={setChangeNew2}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+              placeholder={app.lang === 'ar'
+                ? 'أعد إدخال الرقم السري الجديد'
+                : 'Re-enter the new password or PIN'} />
+            {!!changeNew && walletPasswordError(changeNew) && (
+              <ErrorText text={walletPasswordError(changeNew) === 'WALLET_PASSWORD_TOO_WEAK'
+                ? t.walletPasswordWeak : t.walletPasswordShort} />)}
+            {!!changeNew2 && changeNew !== changeNew2 && (
+              <ErrorText text={t.walletPasswordMismatch} />)}
+            <GoldButton
+              label={app.lang === 'ar' ? 'تغيير الرقم السري' : 'Change password'}
+              busy={busy}
+              disabled={!changeOld || !!walletPasswordError(changeNew)
+                || changeNew !== changeNew2 || !app.address}
+              onPress={() => run(async () => {
+                if (!(await biometricGate(t.walletPasswordTitle))) {
+                  throw new Error('WALLET_PASSWORD_WRONG');
+                }
+                await changeWalletPassword(app.address!, changeOld, changeNew);
+                setChangeOld(''); setChangeNew(''); setChangeNew2('');
+                setBackupMsg(app.lang === 'ar'
+                  ? 'تم تغيير الرقم السري ✓' : 'Password changed ✓');
+              })} />
           </>)}
           {!!backupMsg && <Sub>{backupMsg}</Sub>}
           <GoldButton label={t.cloudBackupUpload} busy={busy}
@@ -220,6 +267,17 @@ export default function Settings() {
                 ]);
               }} />
           </>)}
+          {driveSearched && !driveFoundAddress && (
+            <GhostButton
+              label={app.lang === 'ar' ? 'جرّب حساب Google آخر' : 'Try another Google account'}
+              disabled={busy}
+              onPress={() => run(async () => {
+                const found = await app.cloudBackupFind();
+                setDriveFoundAddress(found);
+                setDriveSearched(true);
+                setBackupMsg(found ? null : t.cloudBackupNone);
+              })} />
+          )}
           {driveSearched && (
             <GhostButton label={t.back} disabled={busy}
               onPress={() => {
@@ -347,12 +405,6 @@ export default function Settings() {
             ])} />
         </Card>
 
-        {app.demoMode && (
-          <Card>
-            <Title>{t.demo}</Title>
-            <GhostButton label={t.resetDemo} onPress={() => run(app.resetSimulation)} />
-          </Card>
-        )}
         <Card>
           <Title>{t.about}</Title>
           <Sub>LuminaSouls DEX · LS AI X / LuminaSouls · v1.0.0</Sub>

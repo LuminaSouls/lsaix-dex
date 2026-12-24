@@ -361,6 +361,17 @@ export default function Onboarding() {
                   await app.cloudBackupRestore(backupPassword);
                 }))} />
             </>)}
+            {driveSearched && !driveFoundAddress && (
+              <GoldButton
+                label={app.lang === 'ar' ? 'جرّب حساب Google آخر' : 'Try another Google account'}
+                busy={busy}
+                onPress={() => run(async () => {
+                  const found = await app.cloudBackupFind();
+                  setDriveFoundAddress(found);
+                  setDriveSearched(true);
+                  setErr(found ? null : t.cloudBackupNone);
+                })} />
+            )}
             {driveSearched && (
               <GhostButton label={t.back} disabled={busy}
                 onPress={() => {
