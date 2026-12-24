@@ -91,11 +91,6 @@ export function Field(props: React.ComponentProps<typeof TextInput>) {
       ? { textAlign: 'left', writingDirection: 'ltr' }
       : { textAlign: rtl ? 'right' : 'left' }, props.style]} />;
 }
-export function DemoBanner() {
-  const { t, demoMode } = useApp();
-  if (!demoMode) return null;
-  return <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>✦ {t.demo}</Text>;
-}
 export function MainnetBanner() {
   const { t, chainId } = useApp();
   if (chainId !== 1) return null;
@@ -222,9 +217,14 @@ export function NavIcon({ name, color, size = 23 }: { name: NavIconName; color: 
         <Path d="M12 3.4l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.7l-5.2 2.7 1-5.8L3.6 9.5l5.8-.8z" {...p} />
       )}
       {name === 'futures' && <>
-        <Path d="M4 19h16" {...p} />
-        <Path d="M6 15.5 10 9l3.5 3L18 5.5" {...p} />
-        <Path d="M14.5 5.5H18V9" {...p} />
+        {/* Binance-style futures mark: clean rising trend line with node
+            dots and an arrowhead — no candlesticks. Shared by the bottom
+            nav and the drawer, same size/color as the other icons. */}
+        <Path d="M4 18.5 9.2 12l3.6 3L19 6.2" {...p} />
+        <Path d="M14.8 6.2H19v4.2" {...p} />
+        <Circle cx="4" cy="18.5" r="1.35" fill={color} />
+        <Circle cx="9.2" cy="12" r="1.35" fill={color} />
+        <Circle cx="12.8" cy="15" r="1.35" fill={color} />
       </>}
       {name === 'home' && <>
         <Path d="M4 11l8-7 8 7" {...p} />
@@ -447,9 +447,6 @@ export const s = StyleSheet.create({
   ghostTextCompact: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
   disabled: { opacity: 0.72 },
   input: { maxWidth: '100%', minWidth: 0, backgroundColor: colors.bg2, borderColor: 'rgba(155,107,255,0.45)', borderWidth: 1, borderRadius: 16, color: colors.text, paddingVertical: 14, paddingHorizontal: 16, fontSize: 15, minHeight: 52 },
-  demo: { backgroundColor: '#3a2a08', borderColor: colors.goldDark, borderWidth: 1, borderRadius: 12, padding: 10, gap: 2 },
-  demoTitle: { color: colors.gold, fontWeight: '800' },
-  demoText: { color: colors.warn, fontSize: 12, lineHeight: 17 },
   locked: { backgroundColor: '#3d1030', borderColor: colors.danger, borderWidth: 1, borderRadius: 12, padding: 10 },
   lockedText: { color: '#ffb3c8', fontSize: 13, lineHeight: 19 },
   error: { color: colors.danger, fontSize: 13, lineHeight: 18 },
@@ -595,7 +592,7 @@ export function BannedScreen() {
                 <Row><Text style={s.label}>{t.txFrom}</Text><Text style={s.value}>{app.address ?? '—'}</Text></Row>
                 <Row><Text style={s.label}>{t.caseId}</Text><Text style={s.value}>#{c.id}</Text></Row>
                 <Row><Text style={s.label}>{t.faucetEstFee}</Text>
-                  <Text style={s.value}>{app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth}</Text></Row>
+                  <Text style={s.value}>{t.gasPaidInEth}</Text></Row>
                 <ConfirmPair rejectLabel={t.reject} onReject={() => setConfirming(false)}
                   confirmLabel={t.confirm} busy={busy} onConfirm={() => {
                     setBusy(true); setMsg(null);
@@ -613,18 +610,6 @@ export function BannedScreen() {
           <GhostButton label={t.appealX} onPress={() => void Linking.openURL(OFFICIAL_LINKS.x)} />
           <GhostButton label={t.appealDiscord} onPress={() => void Linking.openURL(OFFICIAL_LINKS.discord)} />
           <GhostButton label={t.website} onPress={() => void Linking.openURL(OFFICIAL_LINKS.website)} />
-          {app.demoMode && app.address && (<>
-            <GhostButton label={t.demoUnbanSelf}
-              onPress={() => setConfirming(true)} />
-            {confirming && !c && (
-              <GoldButton label={t.confirm} busy={busy} onPress={() => {
-                setBusy(true);
-                app.doModAction('unban', app.address!, 'demo self-test')
-                  .catch((e) => setMsg(localizeError(t, e instanceof Error ? e.message : String(e))))
-                  .finally(() => { setBusy(false); setConfirming(false); });
-              }} />
-            )}
-          </>)}
         </Card>
       </ScrollView>
     </Screen>

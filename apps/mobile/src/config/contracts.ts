@@ -47,7 +47,7 @@ export const faucetIsV2 = CONTRACTS.faucetV2 !== ZERO;
 /**
  * Project owner / deployer wallet (public address only — never a key or seed).
  * Configurable via EXPO_PUBLIC_OWNER_ADDRESS; the Admin screen unlocks only when
- * the active wallet equals this address (demo mode uses a labeled simulation).
+ * the active wallet equals this address.
  */
 export const OWNER_ADDRESS: Address = envAddr(
   process.env.EXPO_PUBLIC_OWNER_ADDRESS || '0x42633262a611ca54ef0c1b984fe822cb9a3af38c',

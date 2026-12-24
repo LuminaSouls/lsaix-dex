@@ -40,7 +40,7 @@ export const tokenBySymbol = (s: TokenSymbol): Token =>
 export const tokenByAddress = (a?: string | null): Token | undefined =>
   a ? allTokens().find((t) => t.address && t.address.toLowerCase() === a.toLowerCase()) : undefined;
 
-/** Demo / expected on-chain pools. ETH trades against WETH pools 1:1. */
+/** Expected on-chain pools. ETH trades against WETH pools 1:1. */
 export const POOL_PAIRS: [TokenSymbol, TokenSymbol][] = [
   ['SOUL', 'WETH'], ['SOUL', 'tUSDC'], ['SOUL', 'tUSDT'], ['tUSDC', 'tUSDT'],
   ['WETH', 'tUSDC'], ['SOUL', 'tWBTC'], ['SOUL', 'tLINK'], ['tUSDC', 'tDAI'],
@@ -48,7 +48,7 @@ export const POOL_PAIRS: [TokenSymbol, TokenSymbol][] = [
 
 /** Launch reference prices (testnet): 1 SOUL = 1 ETH = 3,000 tUSDC
  *  (ETH ref 3,000), 1 SOUL = 0.03 tWBTC, 1 SOUL = 150 tLINK. Prices move
- *  with trades. Platform trading fees are charged in SOUL (see demo.ts). */
+ *  with trades. Platform trading fees are charged in SOUL. */
 export const SOUL_REF = { eth: 1, tusdc: 3000, twbtc: 0.03, tlink: 150 } as const;
 
 /** Faucet claim amounts (defaults; on-chain read via getFaucetTokens when deployed). */

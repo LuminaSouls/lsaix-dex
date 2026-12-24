@@ -40,7 +40,7 @@ export function useTxConfirm() {
   const toastId = useRef(0);
 
   const confirm = (r: TxRequest) => {
-    if (!app.demoMode && (!app.unlocked || !app.address)) {
+    if (!app.unlocked || !app.address) {
       Alert.alert(t.createWallet, t.walletRequired);
       return;
     }
@@ -63,7 +63,7 @@ export function useTxConfirm() {
       const h = await r.action();
       if (typeof h === 'string' && h.startsWith('0x')) {
         patch(id, { hash: h });
-        if (!app.demoMode && (await waitTx(h as `0x${string}`)) !== 'success') {
+        if ((await waitTx(h as `0x${string}`)) !== 'success') {
           throw new Error('TX_REVERTED');
         }
       }
@@ -97,7 +97,7 @@ export function useTxConfirm() {
           <View style={{ alignItems: 'center', gap: 4 }}>
             <Text style={{ color: colors.gold, fontSize: 26 }}>♛</Text>
             <Title>{req?.title ?? ''}</Title>
-            <Sub>Robinhood Chain Testnet · {app.demoMode ? t.simulated : 'Robinhood Chain Testnet'}</Sub>
+            <Sub>Robinhood Chain Testnet</Sub>
           </View>
           <View style={{ backgroundColor: colors.surface, borderRadius: 16, paddingVertical: 4, paddingHorizontal: 14 }}>
             {row(t.txFrom, shortAddr(app.address))}
@@ -134,7 +134,7 @@ export function useTxConfirm() {
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.text, fontWeight: '800' }}>{x.title}</Text>
               <Text style={{ color: colors.muted, fontSize: 12 }}>
-                {x.state === 'pending' ? t.txPending : x.state === 'success' ? (app.demoMode ? t.simulated : t.txSuccess) : (x.err ?? t.txFailed)}
+                {x.state === 'pending' ? t.txPending : x.state === 'success' ? t.txSuccess : (x.err ?? t.txFailed)}
                 {x.hash ? ` · ${t.viewOnExplorerLink}` : ''}
               </Text>
             </View>

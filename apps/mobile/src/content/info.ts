@@ -47,7 +47,7 @@ const ar: InfoSectionContent[] = [
         'للمشاركة في بيع مسبق: ساهم بـETH ضمن الحدين الأدنى والأقصى قبل انتهاء المدة. إن نجح البيع طالب بعملاتك بعد الإنهاء والإدراج في المنصة؛ وإن فشل استرد ETH.',
         'تحقق دائمًا من تفاصيل البيع قبل المساهمة — العملات الجديدة عالية المخاطر حتى على شبكة الاختبار.',
       ] },
-      { h: '٨) العقود الآجلة (قسم تجريبي محلي)', lines: [
+      { h: '٨) العقود الآجلة (على شبكة الاختبار)', lines: [
         'قسم «العقود الآجلة» في الشريط السفلي وقائمة ☰: 20 سوقًا منها الذهب XAU وبيتكوين BTC وإيثريوم ETH، بهامش USDT تجريبي ورافعة حتى 20× ووقف خسارة وجني ربح وسعر تصفية وربح/خسارة PnL.',
         'صنبور العقود الآجلة يعطي 1000 USDT تجريبي كل 24 ساعة لكل محفظة مع عدّاد للمطالبة التالية.',
         'نقاط حجم العقود الآجلة: كل 50,000 USDT من حجم التداول التراكمي (قيمة فتح المركز + قيمة إغلاقه) تمنح 10 نقاط مرة واحدة عند عبور كل عتبة دون ازدواج، ويظهر تقدمك نحو النقاط التالية في شاشة العقود الآجلة وشاشة النقاط.',
@@ -95,7 +95,7 @@ const ar: InfoSectionContent[] = [
         'الأصول المصادرة تذهب إلى عقد احتجاز بانتظار الاستئناف، لا إلى محفظة المشروع مباشرة.',
         'قدّم دليلك أنك لم تغش: إن ثبت أن الحظر خطأ تُعاد إليك كل الأصول بالكامل. لا تُحوَّل للمشروع إلا بعد رفض الاستئناف أو انتهاء مهلته وفترة السماح.',
       ] },
-      { h: 'الشبكة والوضع التجريبي', lines: [
+      { h: 'الشبكة ووضع الاختبار', lines: [
         'التداول على Robinhood Chain Testnet فقط؛ الشبكة الرئيسية مقفلة للقراءة فقط ولا يمكن نقل قيمة عليها من هذا التطبيق.',
         'يُبنى مشروع LuminaSouls ومنصته ليُطلقا على الشبكة الرئيسية لشبكة Robinhood Chain: النسخة الحالية على شبكة الاختبار للتجربة والتحقق، وعند الإطلاق الرسمي سيتم النشر والتداول على الشبكة الرئيسية.',
         'العقود منشورة على شبكة اختبار Robinhood Chain وعناوينها مضبوطة في التطبيق؛ المعاملات معاملات اختبار على سلسلة الكتل، وكل الأصول تجريبية بلا قيمة حقيقية.',
@@ -224,7 +224,7 @@ const en: InfoSectionContent[] = [
         'Confiscated assets go to an escrow contract pending appeal, NOT straight to the project wallet.',
         'Submit evidence you did not cheat: if the ban was wrong, everything is returned in full. Assets move to the project only after a rejected appeal or an expired appeal window plus grace period.',
       ] },
-      { h: 'Network & demo mode', lines: [
+      { h: 'Network & test mode', lines: [
         'Trading is Robinhood Chain Testnet only; mainnet is locked read-only and no value can move on it from this app.',
         'The LuminaSouls project and its platform are being built to launch on the Robinhood Chain mainnet: the current version runs on the testnet for testing and verification, and at the official launch, deployment and trading will take place on mainnet.',
         'Contracts are deployed on Robinhood Chain Testnet and their addresses are configured in the app; transactions are testnet transactions on-chain, and all assets are test assets with no real value.',
