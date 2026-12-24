@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Clipboard from 'expo-clipboard';
 import Svg, { Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import { Field, GhostButton, Row, Sub, s } from './ui';
 import { colors } from '../theme';
@@ -23,9 +21,9 @@ const LINE = '#1e2329'; const MUTED = '#848e9c'; const TEXT = '#eaecef';
  *   candlestick chart DIRECTLY under the header, always visible for
  *   every coin (live up/down candles, interval tabs, MA(7)/MA(25)/
  *   MA(99), price axis, time axis, volume, last-price tag)
- *   split under the chart: saved address book | order form
- *   positions (passed in) under the split
- * There is NO live order book. Candles are live public market
+ *   order form full-width under the chart
+ *   positions (passed in) under the form
+ * There is NO address book and NO live order book. Candles are live public market
  * reference data; execution stays at the LuminaFutures contract
  * price, labeled in the header.
  */
@@ -166,13 +164,8 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
         </Text>
       </View>
 
-      {/* split under the chart: saved address book | order form */}
-      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', width: '100%' }}>
-        <View style={{ flex: 40, minWidth: 0 }}>
-          <AddressBook ar={ar} rtl={rtl} />
-        </View>
-        <View style={{ flex: 60, minWidth: 0, gap: 10 }}>{children}</View>
-      </View>
+      {/* order form full-width under the chart */}
+      <View style={{ width: '100%', minWidth: 0, gap: 10 }}>{children}</View>
 
       {/* positions */}
       {positions}
@@ -242,112 +235,6 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
           <GhostButton label={ar ? 'إغلاق' : 'Close'} onPress={() => setPickerOpen(false)} />
         </View>
       </Modal>
-    </View>
-  );
-}
-
-interface AddressEntry { name: string; value: string }
-const ADDRESS_BOOK_KEY = 'lsaix.addressBook.v1';
-const isValidEntryValue = (v: string): boolean =>
-  /^0x[0-9a-fA-F]{40}$/.test(v) || /^\d{10}$/.test(v);
-
-/**
- * Saved address book (replaces the old live order book): name +
- * wallet address or 10-digit UID, stored ONLY on this device
- * (AsyncStorage). Add / copy / delete; no market data at all.
- */
-function AddressBook({ ar, rtl }: { ar: boolean; rtl: boolean }) {
-  const [entries, setEntries] = useState<AddressEntry[]>([]);
-  const [name, setName] = useState('');
-  const [value, setValue] = useState('');
-  const [err, setErr] = useState<string | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    AsyncStorage.getItem(ADDRESS_BOOK_KEY).then((raw) => {
-      if (!live || !raw) return;
-      try {
-        const list = (JSON.parse(raw) as AddressEntry[]).filter((e) =>
-          e && typeof e.name === 'string' && typeof e.value === 'string'
-          && isValidEntryValue(e.value.trim())).slice(0, 100);
-        setEntries(list);
-      } catch { /* corrupted local copy: start empty */ }
-    }).catch(() => undefined);
-    return () => { live = false; };
-  }, []);
-  const persist = (next: AddressEntry[]) => {
-    setEntries(next);
-    void AsyncStorage.setItem(ADDRESS_BOOK_KEY, JSON.stringify(next));
-  };
-  const add = () => {
-    const n = name.trim().slice(0, 40);
-    const v = value.trim();
-    if (!n || !isValidEntryValue(v)) {
-      setErr(ar
-        ? 'اكتب اسمًا وعنوان محفظة صحيحًا أو UID من 10 أرقام.'
-        : 'Enter a name and a valid wallet address or 10-digit UID.');
-      return;
-    }
-    if (entries.some((e) => e.value.toLowerCase() === v.toLowerCase())) {
-      setErr(ar ? 'هذا العنوان/الـUID محفوظ بالفعل.' : 'That address/UID is already saved.');
-      return;
-    }
-    setErr(null); setName(''); setValue('');
-    persist([...entries, { name: n, value: v }]);
-  };
-  const smallBtn = (label: string, onPress: () => void, danger = false) => (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
-      style={({ pressed }) => ({
-        minHeight: 44, justifyContent: 'center', paddingHorizontal: 10,
-        borderRadius: 8, borderWidth: 1, borderColor: LINE, backgroundColor: '#1e2329',
-        opacity: pressed ? 0.82 : 1,
-      })}>
-      <Text style={{ color: danger ? RED : TEXT, fontSize: 12, fontWeight: '800' }}>{label}</Text>
-    </Pressable>
-  );
-  return (
-    <View style={{ gap: 8, minWidth: 0 }}
-      accessibilityLabel={ar ? 'دفتر العناوين' : 'Address book'}>
-      <Text style={{ color: TEXT, fontWeight: '900', fontSize: 14, textAlign: rtl ? 'right' : 'left' }}>
-        {ar ? 'دفتر العناوين' : 'Address book'}
-      </Text>
-      <Text style={{ color: MUTED, fontSize: 11, textAlign: rtl ? 'right' : 'left' }}>
-        {ar ? 'محفوظ على هذا الجهاز فقط.' : 'Saved on this device only.'}
-      </Text>
-      <Field value={name} onChangeText={setName} maxLength={40}
-        placeholder={ar ? 'الاسم' : 'Name'} />
-      <Field value={value} onChangeText={setValue} autoCapitalize="none" autoCorrect={false}
-        placeholder={ar ? 'العنوان أو UID' : 'Address or UID'} />
-      {!!err && <Text style={{ color: RED, fontSize: 12 }}>{err}</Text>}
-      {smallBtn(ar ? 'إضافة' : 'Add', add)}
-      {entries.length === 0 && (
-        <Text style={{ color: MUTED, fontSize: 12 }}>
-          {ar ? 'لا عناوين محفوظة بعد.' : 'No saved addresses yet.'}
-        </Text>
-      )}
-      {entries.map((e) => (
-        <View key={e.value.toLowerCase()} style={{
-          gap: 4, borderWidth: 1, borderColor: LINE, borderRadius: 10, padding: 8, minWidth: 0,
-        }}>
-          <Text style={{ color: TEXT, fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
-            {e.name}
-          </Text>
-          <Text selectable style={{
-            color: MUTED, fontSize: 11, writingDirection: 'ltr',
-          }} numberOfLines={1}>
-            {/^\d{10}$/.test(e.value) ? `UID ${e.value}` : e.value}
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-            {smallBtn(copied === e.value
-              ? (ar ? 'تم النسخ ✓' : 'Copied ✓')
-              : (ar ? 'نسخ' : 'Copy'), () => {
-              void Clipboard.setStringAsync(e.value).then(() => setCopied(e.value));
-            })}
-            {smallBtn(ar ? 'حذف' : 'Delete',
-              () => persist(entries.filter((x) => x.value !== e.value)), true)}
-          </View>
-        </View>
-      ))}
     </View>
   );
 }

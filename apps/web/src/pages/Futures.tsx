@@ -54,6 +54,7 @@ export function FuturesPage() {
   const [account, setAccount] = useState<FuturesAccount | null>(null);
   const [withdrawInput, setWithdrawInput] = useState('');
   const [depositInput, setDepositInput] = useState('');
+  const [transferOpen, setTransferOpen] = useState(false);
   const [withdrawMode, setWithdrawMode] = useState<'uid' | 'wallet'>('uid');
   const [withdrawUid, setWithdrawUid] = useState('');
   const [withdrawUidAddr, setWithdrawUidAddr] = useState<string | null>(null);
@@ -509,8 +510,36 @@ export function FuturesPage() {
           )}
           <div className="bn-avail">
             <span>{ar ? 'متاح' : 'Available'}</span>
-            <b className="num" dir="ltr">{address ? fmtUsdt(available) : '—'}</b>
+            <span className="bn-avail-value">
+              <b className="num" dir="ltr">{address ? fmtUsdt(available) : '— USDT'}</b>
+              <button type="button" className="bn-transfer-plus" aria-expanded={transferOpen}
+                aria-label={ar ? 'تحويل USDT من المحفظة إلى العقود الآجلة' : 'Transfer USDT from wallet to Futures'}
+                title={ar ? 'تحويل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures'}
+                onClick={() => (address ? setTransferOpen((v) => !v) : go('settings'))}>+</button>
+            </span>
           </div>
+          {transferOpen && address && (
+            <div className="bn-transfer-panel">
+              <b>{ar ? 'تحويل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures'}</b>
+              <div className="kv"><span className="k">{ar ? 'USDT في محفظتي' : 'USDT in my wallet'}</span>
+                <span className="v num">{walletUsdt !== null ? fmtUsdt(walletUsdt) : '…'}</span></div>
+              <div className="kv"><span className="k">{t('futuresBalance')}</span>
+                <span className="v num">{fmtUsdt(balance)}</span></div>
+              <label className="field"><span>{ar ? 'مبلغ التحويل (USDT)' : 'Transfer amount (USDT)'}</span>
+                <span className="row">
+                  <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
+                    value={depositInput} onChange={(e) => setDepositInput(e.target.value)} />
+                  <button type="button" className="btn sm" disabled={walletUsdt === null}
+                    onClick={() => setDepositInput(String(Math.floor((walletUsdt ?? 0) * 100) / 100))}>
+                    {t('max')}</button>
+                </span></label>
+              <button type="button" className="btn primary big block"
+                disabled={!(Number(depositInput) > 0) || walletUsdt === null
+                  || Number(depositInput) > (walletUsdt ?? 0)}
+                onClick={deposit}>
+                {ar ? 'تحويل USDT إلى العقود الآجلة' : 'Transfer USDT to Futures'}</button>
+            </div>
+          )}
           <label className="field" style={{ marginTop: 8 }}><span>{t('marginLabel')} (USDT)</span>
             <span className="row">
               <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"

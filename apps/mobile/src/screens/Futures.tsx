@@ -88,6 +88,7 @@ function FuturesLive() {
   }, [address]);
   const [withdrawText, setWithdrawText] = useState('');
   const [depositText, setDepositText] = useState('');
+  const [transferOpen, setTransferOpen] = useState(false);
   const [withdrawMode, setWithdrawMode] = useState<'uid' | 'wallet'>('uid');
   const [withdrawUid, setWithdrawUid] = useState('');
   const [withdrawUidAddr, setWithdrawUidAddr] = useState<string | null>(null);
@@ -176,6 +177,29 @@ function FuturesLive() {
   const account = () => {
     if (!app.account) throw new Error('WALLET_REQUIRED');
     return app.account;
+  };
+
+  const confirmDeposit = () => {
+    const amt = parseNum(depositText);
+    tx.confirm({
+      title: app.lang === 'ar' ? 'نقل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures',
+      to: CONTRACTS.futures,
+      rows: [
+        [t.amount, `${fmtUsd(amt)} USDT`],
+        [t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} USDT`],
+        [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
+        [app.lang === 'ar' ? 'بعد النقل (العقود الآجلة)' : 'After transfer (Futures)',
+          `${fmtUsd(balance + amt)} USDT`],
+      ],
+      platformFeeSoul: null, networkFee: netFee,
+      total: `${fmtUsd(amt)} USDT`,
+      action: () => depositFuturesOnChain(account(), amt),
+      after: () => {
+        setDepositText('');
+        setMsg(app.lang === 'ar' ? 'تم النقل إلى العقود الآجلة ✓' : 'Transferred to Futures ✓');
+        void load(); void app.refresh();
+      },
+    });
   };
 
   const chip = (label: string, active: boolean, onPress: () => void) => (
@@ -440,11 +464,61 @@ function FuturesLive() {
             </View>
           </View>
           <Row>
-            <Text style={[s.label, { color: '#848e9c' }]}>
+            <Text style={[s.label, { color: '#848e9c', flex: 1 }]}>
               {app.lang === 'ar' ? 'متاح' : 'Available'}</Text>
-            <Text style={[s.value, { color: '#eaecef', writingDirection: 'ltr' }]}>
-              {fmtUsd(available)} USDT</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <Text style={[s.value, { color: '#eaecef', writingDirection: 'ltr' }]}>
+                {fmtUsd(available)} USDT</Text>
+              <Pressable onPress={() => setTransferOpen((v) => !v)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: transferOpen }}
+                accessibilityLabel={app.lang === 'ar'
+                  ? 'تحويل USDT من المحفظة إلى العقود الآجلة'
+                  : 'Transfer USDT from wallet to Futures'}
+                style={({ pressed }) => ({
+                  width: 44, height: 44, borderRadius: 999, borderWidth: 1,
+                  borderColor: '#f0b90b',
+                  backgroundColor: transferOpen ? '#f0b90b' : 'rgba(240,185,11,0.14)',
+                  alignItems: 'center', justifyContent: 'center',
+                  opacity: pressed ? 0.82 : 1,
+                })}>
+                <Text style={{
+                  color: transferOpen ? '#0b0e11' : '#f0b90b',
+                  fontSize: 24, fontWeight: '900', lineHeight: 28,
+                }}>+</Text>
+              </Pressable>
+            </View>
           </Row>
+          {transferOpen && (
+            <View style={{
+              gap: 10, padding: 12, borderWidth: 1, borderColor: '#2b3139',
+              borderRadius: 12, backgroundColor: '#12161c', width: '100%', minWidth: 0,
+            }}>
+              <Text style={{ color: '#eaecef', fontWeight: '900', fontSize: 15 }}>
+                {app.lang === 'ar' ? 'تحويل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures'}
+              </Text>
+              {row(t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} USDT`)}
+              {row(t.futuresLiveBalance, `${fmtUsd(balance)} USDT`)}
+              <Field value={depositText} onChangeText={setDepositText}
+                keyboardType="decimal-pad" placeholder={t.amount} />
+              <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 8 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <GhostButton label={t.max}
+                    onPress={() => setDepositText(String(
+                      Math.floor((acct?.walletFusdt ?? 0) * 100) / 100))} />
+                </View>
+                <View style={{ flex: 2, minWidth: 0 }}>
+                  <GoldButton
+                    label={app.lang === 'ar' ? 'تحويل USDT' : 'Transfer USDT'}
+                    disabled={!address || locked || loadedFor !== address
+                      || !(parseNum(depositText) > 0)
+                      || parseNum(depositText) > (acct?.walletFusdt ?? 0)}
+                    onPress={confirmDeposit} />
+                </View>
+              </View>
+              {!address && <Sub>{t.walletRequired}</Sub>}
+            </View>
+          )}
           <Field value={marginText} onChangeText={setMarginText}
             keyboardType="decimal-pad" placeholder={t.margin} />
           {reserved > 0 && (
@@ -613,28 +687,7 @@ function FuturesLive() {
             disabled={locked || loadedFor !== address
               || !(parseNum(depositText) > 0)
               || parseNum(depositText) > (acct?.walletFusdt ?? 0)}
-            onPress={() => {
-              const amt = parseNum(depositText);
-              tx.confirm({
-                title: app.lang === 'ar' ? 'نقل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures',
-                to: CONTRACTS.futures,
-                rows: [
-                  [t.amount, `${fmtUsd(amt)} USDT`],
-                  [t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} USDT`],
-                  [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
-                  [app.lang === 'ar' ? 'بعد النقل (العقود الآجلة)' : 'After transfer (Futures)',
-                    `${fmtUsd(balance + amt)} USDT`],
-                ],
-                platformFeeSoul: null, networkFee: netFee,
-                total: `${fmtUsd(amt)} USDT`,
-                action: () => depositFuturesOnChain(account(), amt),
-                after: () => {
-                  setDepositText('');
-                  setMsg(app.lang === 'ar' ? 'تم النقل إلى العقود الآجلة ✓' : 'Transferred to Futures ✓');
-                  void load(); void app.refresh();
-                },
-              });
-            }} />
+            onPress={confirmDeposit} />
           <Title>{t.futuresWithdraw}</Title>
           <View style={{ flexDirection: 'row', backgroundColor: '#1e2329', borderRadius: 8, padding: 3 }}>
             {(['uid', 'wallet'] as const).map((m) => (
