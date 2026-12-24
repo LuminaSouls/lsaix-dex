@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { FUTURES_COINS } from '../lib/futures';
 import {
   CANDLE_INTERVALS, fetchChanges24h, fetchMarketSnapshot,
@@ -115,7 +115,7 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, chi
           ))}
         </div>
         {snap
-          ? <CandleChart snap={snap} decimals={coin.decimals} />
+          ? <CandleChart key={`${symbol}-${interval}`} snap={snap} decimals={coin.decimals} ar={ar} />
           : <p className="small muted">{ar
             ? 'جارٍ تحميل الشموع الحية… إن تعذّر الاتصال بالسوق يبقى سعر العقد ظاهرًا أعلى.'
             : 'Loading live candles… if the market feed is unreachable the contract price stays shown above.'}</p>}
@@ -184,9 +184,24 @@ const ma = (closes: number[], period: number): (number | null)[] =>
   closes.map((_, i) => (i + 1 < period ? null
     : closes.slice(i + 1 - period, i + 1).reduce((a, b) => a + b, 0) / period));
 
-function CandleChart({ snap, decimals }: { snap: MarketSnapshot; decimals: number }) {
+const MIN_VISIBLE = 12; const MAX_VISIBLE = 120;
+const clampVisible = (n: number) =>
+  Math.min(MAX_VISIBLE, Math.max(MIN_VISIBLE, Math.round(n)));
+
+/**
+ * Pinch (two fingers) / mouse-wheel zooms the CANDLES only: fewer
+ * visible candles = zoomed in, more = zoomed out. touch-action:none
+ * on the chart keeps the browser from zooming/scrolling the whole
+ * page while pinching on the chart.
+ */
+function CandleChart({ snap, decimals, ar }: {
+  snap: MarketSnapshot; decimals: number; ar: boolean;
+}) {
   const all = snap.candles;
-  const shown = all.slice(-60);
+  const [visible, setVisible] = useState(60);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ dist: number; visible: number } | null>(null);
+  const shown = all.slice(-clampVisible(visible));
   const offset = all.length - shown.length;
   const closes = all.map((c) => c.c);
   const mas = [
@@ -224,7 +239,33 @@ function CandleChart({ snap, decimals }: { snap: MarketSnapshot; decimals: numbe
         })}
       </div>
       <svg className="futures-chart bn-svg" viewBox={`0 0 ${W} ${H}`} role="img"
-        aria-label={`Candlestick chart, last ${fmt(snap.lastPrice, decimals)} USDT`}>
+        style={{ touchAction: 'none' }}
+        aria-label={`Candlestick chart, last ${fmt(snap.lastPrice, decimals)} USDT`}
+        onWheel={(e) => setVisible((v) => clampVisible(v * (e.deltaY > 0 ? 1.15 : 0.87)))}
+        onPointerDown={(e: ReactPointerEvent<SVGSVGElement>) => {
+          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (pointers.current.size === 2) {
+            const [a, b] = [...pointers.current.values()];
+            pinch.current = { dist: Math.hypot(a!.x - b!.x, a!.y - b!.y), visible };
+          }
+        }}
+        onPointerMove={(e: ReactPointerEvent<SVGSVGElement>) => {
+          if (!pointers.current.has(e.pointerId)) return;
+          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (pointers.current.size === 2 && pinch.current && pinch.current.dist > 0) {
+            const [a, b] = [...pointers.current.values()];
+            const dist = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+            if (dist > 0) setVisible(clampVisible(pinch.current.visible * pinch.current.dist / dist));
+          }
+        }}
+        onPointerUp={(e: ReactPointerEvent<SVGSVGElement>) => {
+          pointers.current.delete(e.pointerId);
+          if (pointers.current.size < 2) pinch.current = null;
+        }}
+        onPointerCancel={(e: ReactPointerEvent<SVGSVGElement>) => {
+          pointers.current.delete(e.pointerId);
+          if (pointers.current.size < 2) pinch.current = null;
+        }}>
         {[0, 0.25, 0.5, 0.75, 1].map((f) => {
           const p = hi - span * f;
           return (
@@ -276,6 +317,9 @@ function CandleChart({ snap, decimals }: { snap: MarketSnapshot; decimals: numbe
           );
         })}
       </svg>
+      <p className="xs muted" style={{ margin: '2px 0 0' }}>{ar
+        ? 'قرّب صوابعك أو بعّدهم على الشموع للتكبير والتصغير.'
+        : 'Pinch on the candles to zoom in and out.'}</p>
     </>
   );
 }

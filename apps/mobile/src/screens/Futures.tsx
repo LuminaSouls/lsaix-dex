@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, PanResponder, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import {
   Card, ConfirmPair, ErrorText, Field, GhostButton, GoldButton, MainnetBanner,
@@ -202,18 +202,6 @@ function FuturesLive() {
     });
   };
 
-  const chip = (label: string, active: boolean, onPress: () => void) => (
-    <Pressable key={label} onPress={onPress} accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      style={({ pressed }) => ({
-        minHeight: 44, maxWidth: '100%', flexShrink: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
-        borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
-        backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
-        opacity: pressed ? 0.8 : 1,
-      })}>
-      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
-    </Pressable>
-  );
   function row(k: string, v: string) { return (
     <Row key={k}>
       <Text style={[s.label, { flex: 1 }]}>{k}</Text>
@@ -544,22 +532,12 @@ function FuturesLive() {
               ? `العقد المنشور حاليًا حدّه ${contractMaxLev}x؛ رافعة 150x تفتح تلقائيًا بعد إعادة نشر العقد المحدّث.`
               : `The deployed contract currently caps leverage at ${contractMaxLev}x; 150x unlocks automatically after the updated contract is redeployed.`}</Sub>
           )}
-          <View style={{
-            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
-          }}>
-            {[1, 5, 10, 20, 50, 75, 100, 125, 150].filter((l) => l <= contractMaxLev).map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
-          </View>
+          <LeverageSlider value={leverage} max={contractMaxLev} onChange={setLeverage}
+            label={t.leverage} />
           <Field value={slText} onChangeText={setSlText}
             keyboardType="decimal-pad" placeholder={t.stopLoss} />
           <Field value={tpText} onChangeText={setTpText}
             keyboardType="decimal-pad" placeholder={t.takeProfit} />
-          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8 }}>
-            {[1, 2, 5, 10].map((pct) => chip(`SL/TP ±${pct}%`, false, () => {
-              const d = side === 'long' ? 1 : -1;
-              setSlText(String(+(entryPrice * (1 - d * pct / 100)).toFixed(4)));
-              setTpText(String(+(entryPrice * (1 + d * pct / 100)).toFixed(4)));
-            }))}
-          </View>
           <Sub>{app.lang === 'ar'
             ? `هامش معزول · ${isLimit ? 'طلب حدي' : 'طلب سوق'} · وقف خسارة وجني أرباح عند الفتح`
             : `Isolated margin · ${isLimit ? 'Limit order' : 'Market order'} · Stop loss / take profit at open`}</Sub>
@@ -788,5 +766,50 @@ function FuturesLive() {
 
       </ScrollView>
     </Screen>
+  );
+}
+
+/**
+ * Leverage slider (drag the bar; the value shows above it). Replaces
+ * the old 1x..150x chip row — the slider is the only leverage control.
+ * Physical LTR track: left = 1x, right = max, like the web range.
+ */
+function LeverageSlider({ value, max, onChange, label }: {
+  value: number; max: number; onChange: (v: number) => void; label: string;
+}) {
+  const widthRef = useRef(0);
+  const apply = (locationX: number) => {
+    const w = widthRef.current;
+    if (w <= 0 || max <= 1) return;
+    const ratio = Math.min(1, Math.max(0, locationX / w));
+    onChange(Math.min(max, Math.max(1, Math.round(1 + ratio * (max - 1)))));
+  };
+  const pan = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderGrant: (e) => apply(e.nativeEvent.locationX),
+    onPanResponderMove: (e) => apply(e.nativeEvent.locationX),
+    onPanResponderTerminationRequest: () => false,
+  })).current;
+  const ratio = max > 1 ? (value - 1) / (max - 1) : 0;
+  return (
+    <View accessibilityRole="adjustable" accessibilityLabel={label}
+      accessibilityValue={{ min: 1, max, now: value }}
+      onLayout={(e) => { widthRef.current = e.nativeEvent.layout.width; }}
+      style={{ height: 44, justifyContent: 'center', width: '100%' }}
+      {...pan.panHandlers}>
+      <View style={{
+        height: 6, borderRadius: 3, backgroundColor: '#2b3139', width: '100%',
+      }} />
+      <View style={{
+        position: 'absolute', left: 0, height: 6, borderRadius: 3,
+        backgroundColor: '#f0b90b', width: `${ratio * 100}%`,
+      }} />
+      <View style={{
+        position: 'absolute', width: 26, height: 26, borderRadius: 13,
+        backgroundColor: '#f0b90b', borderWidth: 2, borderColor: '#0b0e11',
+        left: `${ratio * 100}%`, marginLeft: -13,
+      }} />
+    </View>
   );
 }

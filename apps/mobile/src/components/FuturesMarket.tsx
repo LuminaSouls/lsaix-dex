@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Modal, PanResponder, Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import { Field, GhostButton, Row, Sub, s } from './ui';
 import { colors } from '../theme';
@@ -150,7 +150,7 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
             </Pressable>
           ))}
         </ScrollView>
-        {snap ? <CandleChart snap={snap} /> : (
+        {snap ? <CandleChart key={`${symbol}-${interval}`} snap={snap} ar={ar} /> : (
           <Text style={{ color: MUTED, fontSize: 13 }}>
             {ar
               ? 'جارٍ تحميل الشموع الحية… إن تعذّر الاتصال بالسوق يبقى سعر العقد ظاهرًا أعلى.'
@@ -243,9 +243,44 @@ const ma = (closes: number[], period: number): (number | null)[] =>
   closes.map((_, i) => (i + 1 < period ? null
     : closes.slice(i + 1 - period, i + 1).reduce((a, b) => a + b, 0) / period));
 
-function CandleChart({ snap }: { snap: MarketSnapshot }) {
+const MIN_VISIBLE = 12; const MAX_VISIBLE = 120;
+const clampVisible = (n: number) =>
+  Math.min(MAX_VISIBLE, Math.max(MIN_VISIBLE, Math.round(n)));
+
+/**
+ * Two-finger pinch zooms the CANDLES only (fewer visible = zoomed
+ * in). The responder only claims two-touch moves and refuses
+ * termination, so the page neither scrolls nor zooms while pinching
+ * on the chart; one-finger scrolling elsewhere is untouched.
+ */
+function CandleChart({ snap, ar }: { snap: MarketSnapshot; ar: boolean }) {
   const all = snap.candles;
-  const shown = all.slice(-60);
+  const [visible, setVisible] = useState(60);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const pinch = useRef<{ dist: number; visible: number } | null>(null);
+  const touchDist = (touches: readonly { pageX: number; pageY: number }[]) =>
+    Math.hypot(touches[0]!.pageX - touches[1]!.pageX,
+      touches[0]!.pageY - touches[1]!.pageY);
+  const pan = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (e) => e.nativeEvent.touches.length >= 2,
+    onPanResponderGrant: (e) => {
+      if (e.nativeEvent.touches.length >= 2) {
+        pinch.current = { dist: touchDist(e.nativeEvent.touches), visible: visibleRef.current };
+      }
+    },
+    onPanResponderMove: (e) => {
+      const touches = e.nativeEvent.touches;
+      if (touches.length >= 2 && pinch.current && pinch.current.dist > 0) {
+        const dist = touchDist(touches);
+        if (dist > 0) setVisible(clampVisible(pinch.current.visible * pinch.current.dist / dist));
+      }
+    },
+    onPanResponderRelease: () => { pinch.current = null; },
+    onPanResponderTerminate: () => { pinch.current = null; },
+    onPanResponderTerminationRequest: () => false,
+  })).current;
+  const shown = all.slice(-clampVisible(visible));
   const offset = all.length - shown.length;
   const closes = all.map((c) => c.c);
   const mas = [
@@ -271,7 +306,7 @@ function CandleChart({ snap }: { snap: MarketSnapshot }) {
       String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
   return (
-    <View style={{ width: '100%', maxWidth: '100%', gap: 4 }}>
+    <View style={{ width: '100%', maxWidth: '100%', gap: 4 }} {...pan.panHandlers}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         {mas.map((m) => {
           const v = m.values[m.values.length - 1];
@@ -335,6 +370,9 @@ function CandleChart({ snap }: { snap: MarketSnapshot }) {
           );
         })}
       </Svg>
+      <Text style={{ color: MUTED, fontSize: 11 }}>{ar
+        ? 'قرّب صوابعك أو بعّدهم على الشموع للتكبير والتصغير.'
+        : 'Pinch on the candles to zoom in and out.'}</Text>
     </View>
   );
 }

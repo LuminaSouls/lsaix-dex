@@ -497,12 +497,6 @@ export function FuturesPage() {
               aria-label={t('leverage')} style={{ width: '100%', minHeight: 44 }}
               onChange={(e) => setLeverage(Number(e.target.value))} />
           </label>
-          <div className="row wrap">
-            {[1, 5, 10, 20, 50, 75, 100, 125, 150].filter((v) => v <= maxLeverage).map((v) => (
-              <button key={v} type="button" className={`chip${leverage === v ? ' active' : ''}`}
-                onClick={() => setLeverage(v)}>{v}x</button>
-            ))}
-          </div>
           {maxLeverage < FUTURES_MAX_LEVERAGE && (
             <p className="small muted">{ar
               ? `العقد المنشور حاليًا حدّه ${maxLeverage}x؛ رافعة 150x تفتح تلقائيًا بعد إعادة نشر العقد المحدّث.`
@@ -579,17 +573,7 @@ export function FuturesPage() {
               <input className="input" dir="ltr" inputMode="decimal" placeholder="—"
                 value={tpInput} onChange={(e) => setTpInput(e.target.value)} /></label>
           </div>
-          <div className="row wrap" style={{ gap: 6 }} role="group"
-            aria-label={ar ? 'وقف الخسارة وجني الأرباح بالنسبة' : 'Stop loss / take profit by percent'}>
-            {[1, 2, 5, 10].map((pct) => (
-              <button key={pct} type="button" className="chip"
-                onClick={() => {
-                  const d = direction === 'long' ? 1 : -1;
-                  setSlInput(String(+(entryPrice * (1 - d * pct / 100)).toFixed(coin.decimals)));
-                  setTpInput(String(+(entryPrice * (1 + d * pct / 100)).toFixed(coin.decimals)));
-                }}>
-                SL/TP ±{pct}%</button>
-            ))}
+          <div className="row wrap" style={{ gap: 6 }}>
             <span className="small muted">{ar
               ? `هامش معزول · ${isLimit ? 'طلب حدي' : 'طلب سوق'} · TP/SL عند الفتح`
               : `Isolated margin · ${isLimit ? 'Limit order' : 'Market order'} · TP/SL at open`}</span>
