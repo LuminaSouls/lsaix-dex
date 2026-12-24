@@ -1,63 +1,52 @@
 import { useCallback, useEffect, useState } from 'react';
-import { OFFICIAL_LINKS } from '../config';
+import { CHECKIN_SCHEDULE, OFFICIAL_LINKS, POINTS_PER_THRESHOLD, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak, pointsForCycleDay, utcDay } from '../config';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { DemoBadge, Empty, Progress, Stat, TestnetBadge, TokenIcon } from '../components/ui';
-import {
-  POINTS_PER_THRESHOLD, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
-  demoCancelPresale, demoCheckIn, demoClaimPresale, demoContribute, demoCreatePresale,
-  demoCreateToken, demoFinalizePresale, demoRedeemCode, demoRecordInvalidCode,
-  demoRefundPresale, demoSubmitDiscord, demoSubmitSocial,
-  pointsForCycleDay, presaleStatus, utcDay, type DemoPresale, type PresaleStatus,
-} from '../lib/demo';
+import { Empty, Progress, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import {
   isPlausibleDiscordId, isPlausibleHandle, isPlausiblePromoCode, normalizePromoCode, safeHttpsUrl,
   sanitizeSymbol, sanitizeText,
 } from '../lib/security';
 import {
-  demoLeaderboard, rankEntries, isEligible, tierForRank, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
+  rankEntries, isEligible, tierForRank, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
   type LeaderboardConfig,
 } from '../lib/leaderboard';
 import { readLeaderboard, tryRedeemCodeOnchain } from '../lib/onchain';
-import { fmtCompact, fmtDate, fmtNum, fmtRaw, parseAmount, shortAddr, timeAgo } from '../lib/format';
+import { fmtCompact, fmtDate, fmtNum, fmtRaw, parseAmount, shortAddr } from '../lib/format';
 import {
-  checkInOnchain, claimPresaleOnchain, contributeOnchain, createPresaleOnchain, createTokenOnchain,
-  finalizePresaleOnchain, readCheckin, readPoints, redeemCodeOnchain,
+  cancelPresaleOnchain, checkInOnchain, claimPresaleOnchain, contributeOnchain, createPresaleOnchain, createTokenOnchain,
+  finalizePresaleOnchain, readCheckin, readCreationFee, readPoints, readPresales,
   refundPresaleOnchain, submitDiscordOnchain, submitSocialOnchain, waitForTx,
+  type PresaleStatus, type PresaleView,
 } from '../lib/onchain';
 import type { Address } from 'viem';
 import { BadgesGallery } from '../components/Badges';
 import {
-  FUTURES_VOLUME_POINTS_THRESHOLD_USDT, futuresVolumeProgress, loadFuturesState,
+  FUTURES_VOLUME_POINTS_THRESHOLD_USDT, futuresVolumeProgress,
 } from '../lib/futures';
+import { fetchFuturesAccount } from '../lib/futuresOnchain';
 import { ReferralCard } from '../components/Referral';
 
 const statusKey = (s: PresaleStatus) =>
   s === 'live' ? 'statusLive' : s === 'upcoming' ? 'statusUpcoming' : s === 'finalized' ? 'statusFinalized'
     : s === 'cancelled' ? 'statusCancelled' : s === 'ended-ok' ? 'statusEnded' : 'statusFailed';
 
-function PresaleCard({ p }: { p: DemoPresale }) {
-  const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, lang, refreshOnchain } = useApp();
+function PresaleCard({ p, onDone }: { p: PresaleView; onDone: () => void }) {
+  const { t, address, connect, toast, errText, addTx, lang, refreshOnchain } = useApp();
   const [amt, setAmt] = useState('0.1');
   const [busy, setBusy] = useState(false);
-  const st = presaleStatus(p);
-  const pct = BigInt(p.hardCap) > 0n ? Number(BigInt(p.raised) * 10000n / BigInt(p.hardCap)) / 100 : 0;
+  const st = p.status;
+  const pct = p.hardCap > 0n ? Number(p.raised * 10000n / p.hardCap) / 100 : 0;
   const tx = useTxConfirm();
-  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 ETH';
+  const netFee = t('gasPaidInEth');
   const run = (title: string, rows: [string, string][], fn: () => Promise<void> | void) => {
     tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
   };
   const contribute = () => run(`${t('contribute')}: ${p.symbol}`, [[t('contributeEth'), `${amt} ETH`]], async () => {
     const v = parseAmount(amt, 'ETH');
-    if (deployed) {
-      if (!address) { await connect(); return; }
-      const h = await contributeOnchain(p.id, v); addTx(`${t('contribute')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); void refreshOnchain();
-    } else {
-      setDemo(demoContribute(demo, p.id, v));
-      addTx(`${t('contribute')}: ${amt} ETH → ${p.symbol} (${t('demoBadge')})`);
-      toast(t('success'), 'ok');
-    }
+    if (!address) { await connect(); return; }
+    const h = await contributeOnchain(p.id, v); addTx(`${t('contribute')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); void refreshOnchain(); onDone();
   });
   return (
     <div className="card">
@@ -67,23 +56,22 @@ function PresaleCard({ p }: { p: DemoPresale }) {
           : <TokenIcon sym={p.symbol} size={40} />}
         <span className="grow"><b>{p.name}</b> <span className="muted">({p.symbol})</span><br />
           <span className="xs muted">{p.description}</span></span>
-        <span className={`badge ${st === 'live' ? 'live' : st === 'finalized' ? 'testnet' : st === 'ended-fail' || st === 'cancelled' ? 'locked' : 'demo'}`}>
+        <span className={`badge ${st === 'live' ? 'live' : st === 'finalized' ? 'testnet' : st === 'ended-fail' || st === 'cancelled' ? 'locked' : 'warn'}`}>
           {t(statusKey(st))}
         </span>
       </div>
       <div style={{ height: 10 }} />
       <Progress pct={pct} />
       <div className="kv"><span className="k">{t('raised')}</span>
-        <span className="v num">{fmtRaw(p.raised, 'ETH', 3)} / {fmtRaw(p.hardCap, 'ETH', 1)} ETH ({pct.toFixed(1)}%)</span></div>
-      <div className="kv"><span className="k">{t('softCap')}</span><span className="v num">{fmtRaw(p.softCap, 'ETH', 1)} ETH</span></div>
-      <div className="kv"><span className="k">{t('tokensPerEth')}</span><span className="v num">{fmtRaw(p.tokensPerEth, 'SOUL', 0)} {p.symbol}</span></div>
-      <div className="kv"><span className="k">{t('participants')}</span>
-        <span className="v num">{p.participantsBase + (BigInt(p.myContribution) > 0n ? 1 : 0)}</span></div>
+        <span className="v num">{fmtRaw(p.raised.toString(), 'ETH', 3)} / {fmtRaw(p.hardCap.toString(), 'ETH', 1)} ETH ({pct.toFixed(1)}%)</span></div>
+      <div className="kv"><span className="k">{t('softCap')}</span><span className="v num">{fmtRaw(p.softCap.toString(), 'ETH', 1)} ETH</span></div>
+      <div className="kv"><span className="k">{t('tokensPerEth')}</span><span className="v num">{fmtRaw(p.tokensPerEth.toString(), 'SOUL', 0)} {p.symbol}</span></div>
+      <div className="kv"><span className="k">{t('txTo')}</span><span className="v mono">{shortAddr(p.token)}</span></div>
       <div className="kv"><span className="k">{st === 'upcoming' ? t('startsAt') : t('endsAt')}</span>
         <span className="v">{fmtDate(st === 'upcoming' ? p.startTime : p.endTime, lang)}</span></div>
-      {BigInt(p.myContribution) > 0n && (
+      {p.myContribution > 0n && (
         <div className="kv"><span className="k">{t('myContribution')}</span>
-          <span className="v num">{fmtRaw(p.myContribution, 'ETH', 4)} ETH</span></div>
+          <span className="v num">{fmtRaw(p.myContribution.toString(), 'ETH', 4)} ETH</span></div>
       )}
       <div style={{ height: 10 }} />
       {st === 'live' && (
@@ -95,26 +83,23 @@ function PresaleCard({ p }: { p: DemoPresale }) {
       )}
       <div className="row wrap">
         {st === 'ended-ok' && (
-          <button className="btn violet" disabled={busy} onClick={() => run(`${t('finalize')}: ${p.symbol}`, [[t('raised'), `${fmtRaw(p.raised, 'ETH', 4)} ETH`]], async () => {
-            if (deployed) { const h = await finalizePresaleOnchain(p.id); addTx(`${t('finalize')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); }
-            else { setDemo(demoFinalizePresale(demo, p.id)); addTx(`${t('finalize')}: ${p.symbol} (${t('demoBadge')})`); toast(t('success'), 'ok'); }
+          <button className="btn violet" disabled={busy} onClick={() => run(`${t('finalize')}: ${p.symbol}`, [[t('raised'), `${fmtRaw(p.raised.toString(), 'ETH', 4)} ETH`]], async () => {
+            const h = await finalizePresaleOnchain(p.id); addTx(`${t('finalize')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); onDone();
           })}>{t('finalize')}</button>
         )}
-        {st === 'finalized' && BigInt(p.myContribution) > 0n && !p.claimed && (
-          <button className="btn primary" disabled={busy} onClick={() => run(`${t('claim')}: ${p.symbol}`, [[t('myContribution'), `${fmtRaw(p.myContribution, 'ETH', 4)} ETH`]], async () => {
-            if (deployed) { const h = await claimPresaleOnchain(p.id); addTx(`${t('claim')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); void refreshOnchain(); }
-            else { const r = demoClaimPresale(demo, p.id); setDemo(r.state); toast(`${t('success')}: ${fmtRaw(r.tokens, 'SOUL', 2)} ${p.symbol}`, 'ok'); }
+        {st === 'finalized' && p.myContribution > 0n && (
+          <button className="btn primary" disabled={busy} onClick={() => run(`${t('claim')}: ${p.symbol}`, [[t('myContribution'), `${fmtRaw(p.myContribution.toString(), 'ETH', 4)} ETH`]], async () => {
+            const h = await claimPresaleOnchain(p.id); addTx(`${t('claim')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); void refreshOnchain(); onDone();
           })}>{t('claim')}</button>
         )}
-        {(st === 'ended-fail' || st === 'cancelled') && BigInt(p.myContribution) > 0n && !p.refunded && (
-          <button className="btn danger" disabled={busy} onClick={() => run(`${t('refund')}: ${p.symbol}`, [[t('refund'), `${fmtRaw(p.myContribution, 'ETH', 4)} ETH`]], async () => {
-            if (deployed) { const h = await refundPresaleOnchain(p.id); addTx(`${t('refund')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); void refreshOnchain(); }
-            else { const r = demoRefundPresale(demo, p.id); setDemo(r.state); toast(`${t('success')}: ${fmtRaw(r.amount, 'ETH', 4)} ETH`, 'ok'); }
+        {(st === 'ended-fail' || st === 'cancelled') && p.myContribution > 0n && (
+          <button className="btn danger" disabled={busy} onClick={() => run(`${t('refund')}: ${p.symbol}`, [[t('refund'), `${fmtRaw(p.myContribution.toString(), 'ETH', 4)} ETH`]], async () => {
+            const h = await refundPresaleOnchain(p.id); addTx(`${t('refund')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); void refreshOnchain(); onDone();
           })}>{t('refund')}</button>
         )}
-        {p.mine && st !== 'finalized' && st !== 'cancelled' && !deployed && (
-          <button className="btn sm danger" disabled={busy} onClick={() => run(`${t('cancelPresale')}: ${p.symbol}`, [[t('raised'), `${fmtRaw(p.raised, 'ETH', 4)} ETH`]], () => {
-            setDemo(demoCancelPresale(demo, p.id)); toast(t('success'), 'ok');
+        {p.mine && st !== 'finalized' && st !== 'cancelled' && (
+          <button className="btn sm danger" disabled={busy} onClick={() => run(`${t('cancelPresale')}: ${p.symbol}`, [[t('raised'), `${fmtRaw(p.raised.toString(), 'ETH', 4)} ETH`]], async () => {
+            const h = await cancelPresaleOnchain(p.id); addTx(`${t('cancelPresale')}: ${p.symbol}`, h); toast(t('txSent'), 'ok'); onDone();
           })}>{t('cancelPresale')}</button>
         )}
       </div>
@@ -124,7 +109,7 @@ function PresaleCard({ p }: { p: DemoPresale }) {
 }
 
 export function LaunchPage() {
-  const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, refreshOnchain } = useApp();
+  const { t, address, connect, toast, errText, addTx, refreshOnchain } = useApp();
   const [tab, setTab] = useState<'presales' | 'token' | 'presale'>('presales');
   const [filter, setFilter] = useState<'all' | PresaleStatus>('all');
   const [busy, setBusy] = useState(false);
@@ -135,14 +120,22 @@ export function LaunchPage() {
     symbol: '', perEth: '100000', listing: '80000', soft: '5', hard: '20',
     min: '0.01', max: '2', start: inDays(0), end: inDays(7), liq: '70', lock: '180', desc: '',
   });
-  const presales = demo.launch.presales.filter((p) => filter === 'all' || presaleStatus(p) === filter);
+  const [allPresales, setAllPresales] = useState<PresaleView[] | null>(null);
+  const [creationFee, setCreationFee] = useState<bigint | null>(null);
+  const loadPresales = useCallback(() => {
+    readPresales(address).then(setAllPresales).catch(() => setAllPresales([]));
+  }, [address]);
+  useEffect(() => { loadPresales(); }, [loadPresales]);
+  useEffect(() => { readCreationFee().then(setCreationFee).catch(() => undefined); }, []);
+  const presales = (allPresales ?? []).filter((p) => filter === 'all' || p.status === filter);
+  const launchTokens = [...new Map((allPresales ?? []).map((p) => [p.token.toLowerCase(), p])).values()];
   const tx = useTxConfirm();
-  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 ETH';
+  const netFee = t('gasPaidInEth');
   const run = (title: string, rows: [string, string][], fn: () => Promise<void> | void) => {
     tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
   };
-  const createToken = () => run(`${t('createToken')}: ${tok.symbol}`, [[t('createToken'), tok.name], [t('creationFee'), `${fmtRaw(demo.launch.creationFeeEth, 'ETH', 3)} ETH`]], async () => {
+  const createToken = () => run(`${t('createToken')}: ${tok.symbol}`, [[t('createToken'), tok.name], [t('creationFee'), `${creationFee !== null ? fmtRaw(creationFee.toString(), 'ETH', 3) : '…'} ETH`]], async () => {
     const supply = parseAmount(tok.supply, 'SOUL');
     const name = sanitizeText(tok.name, 64);
     const symbol = sanitizeSymbol(tok.symbol).toUpperCase();
@@ -152,16 +145,9 @@ export function LaunchPage() {
     const logo = safeHttpsUrl(tok.logo);
     const metadataURI = `data:application/json;base64,${btoa(unescape(encodeURIComponent(
       JSON.stringify({ name, symbol, logoUrl: logo, description: desc }))))}`;
-    if (deployed) {
-      if (!address) { await connect(); return; }
-      const h = await createTokenOnchain(name, symbol, supply, metadataURI);
-      addTx(`${t('createToken')}: ${tok.symbol}`, h); toast(t('txSent'), 'ok');
-    } else {
-      setDemo(demoCreateToken(demo, name, symbol, supply, desc, logo));
-      addTx(`${t('createToken')}: ${tok.symbol.toUpperCase()} (${t('demoBadge')})`);
-      toast(t('success'), 'ok'); setTab('presale');
-      setPre((s) => ({ ...s, symbol: tok.symbol.trim().toUpperCase() }));
-    }
+    if (!address) { await connect(); return; }
+    const h = await createTokenOnchain(name, symbol, supply, metadataURI);
+    addTx(`${t('createToken')}: ${tok.symbol}`, h); toast(t('txSent'), 'ok');
   });
   const createPresale = () => run(t('createPresale'), [[t('softCap'), `${pre.soft} ETH`], [t('hardCap'), `${pre.hard} ETH`]], async () => {
     const liqPct = Number(pre.liq); const lockDays = Number(pre.lock);
@@ -172,35 +158,22 @@ export function LaunchPage() {
       || parseAmount(pre.min, 'ETH') > parseAmount(pre.max, 'ETH')
       || parseAmount(pre.hard, 'ETH') <= 0n) throw new Error('INVALID_PRESALE');
     pre.desc = sanitizeText(pre.desc, 280);
-    if (deployed) {
-      if (!address) { await connect(); return; }
-      const tokenAddr = pre.symbol.trim();
-      if (!/^0x[0-9a-fA-F]{40}$/.test(tokenAddr)) throw new Error('NO_TOKEN');
-      const perEth = parseAmount(pre.perEth, 'SOUL'), listing = parseAmount(pre.listing, 'SOUL');
-      const hard = parseAmount(pre.hard, 'ETH');
-      const liqBps = Math.round(Number(pre.liq) * 100);
-      const escrow = (hard * perEth) / 10n ** 18n + ((hard * BigInt(liqBps) / 10000n) * listing) / 10n ** 18n;
-      const h = await createPresaleOnchain([
-        tokenAddr as Address, perEth, listing, parseAmount(pre.soft, 'ETH'), hard,
-        parseAmount(pre.min, 'ETH'), parseAmount(pre.max, 'ETH'),
-        BigInt(Math.floor(new Date(pre.start).getTime() / 1000)),
-        BigInt(Math.floor(new Date(pre.end).getTime() / 1000)),
-        BigInt(liqBps), BigInt((Number(pre.lock) || 0) * 86400), pre.desc,
-      ], tokenAddr as Address, escrow);
-      addTx(`${t('createPresale')}: ${shortAddr(tokenAddr)}`, h);
-      toast(t('txSent'), 'ok'); setTab('presales');
-      return;
-    }
-    setDemo(demoCreatePresale(demo, {
-      symbol: pre.symbol || demo.launch.tokens[0]?.symbol || '',
-      tokensPerEth: parseAmount(pre.perEth, 'SOUL'), listingTokensPerEth: parseAmount(pre.listing, 'SOUL'),
-      softCap: parseAmount(pre.soft, 'ETH'), hardCap: parseAmount(pre.hard, 'ETH'),
-      minContribution: parseAmount(pre.min, 'ETH'), maxContribution: parseAmount(pre.max, 'ETH'),
-      startTime: new Date(pre.start).getTime(), endTime: new Date(pre.end).getTime(),
-      liquidityBps: Math.round(Number(pre.liq) * 100), lockDays: Number(pre.lock) || 0, description: pre.desc,
-    }));
-    addTx(`${t('createPresale')}: ${pre.symbol} (${t('demoBadge')})`);
-    toast(t('success'), 'ok'); setTab('presales');
+    if (!address) { await connect(); return; }
+    const tokenAddr = pre.symbol.trim();
+    if (!/^0x[0-9a-fA-F]{40}$/.test(tokenAddr)) throw new Error('NO_TOKEN');
+    const perEth = parseAmount(pre.perEth, 'SOUL'), listing = parseAmount(pre.listing, 'SOUL');
+    const hard = parseAmount(pre.hard, 'ETH');
+    const liqBps = Math.round(Number(pre.liq) * 100);
+    const escrow = (hard * perEth) / 10n ** 18n + ((hard * BigInt(liqBps) / 10000n) * listing) / 10n ** 18n;
+    const h = await createPresaleOnchain([
+      tokenAddr as Address, perEth, listing, parseAmount(pre.soft, 'ETH'), hard,
+      parseAmount(pre.min, 'ETH'), parseAmount(pre.max, 'ETH'),
+      BigInt(Math.floor(new Date(pre.start).getTime() / 1000)),
+      BigInt(Math.floor(new Date(pre.end).getTime() / 1000)),
+      BigInt(liqBps), BigInt((Number(pre.lock) || 0) * 86400), pre.desc,
+    ], tokenAddr as Address, escrow);
+    addTx(`${t('createPresale')}: ${shortAddr(tokenAddr)}`, h);
+    toast(t('txSent'), 'ok'); setTab('presales'); loadPresales();
   });
   const field = (label: string, value: string, onChange: (v: string) => void, type = 'text') => (
     <label className="field"><span>{label}</span>
@@ -210,8 +183,8 @@ export function LaunchPage() {
   return (
     <>
       <div className="page-head">
-        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('launch')}</h1><TestnetBadge /><DemoBadge /></div>
-        <p>{t('creationFee')}: <span className="num">{fmtRaw(demo.launch.creationFeeEth, 'ETH', 3)} ETH</span> · {t('demoDataNote')}</p>
+        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('launch')}</h1><TestnetBadge /></div>
+        <p>{t('creationFee')}: <span className="num">{creationFee !== null ? fmtRaw(creationFee.toString(), 'ETH', 3) : '…'} ETH</span></p>
       </div>
       <div className="row wrap" style={{ marginBottom: 16 }}>
         {(['presales', 'token', 'presale'] as const).map((x) => (
@@ -229,19 +202,20 @@ export function LaunchPage() {
               </button>
             ))}
           </div>
-          {presales.length === 0 ? <Empty text={t('empty')} /> : (
-            <div className="grid cols-2">{presales.map((p) => <PresaleCard key={p.id} p={p} />)}</div>
+          {presales.length === 0 ? <Empty text={allPresales === null ? t('loading') : t('empty')} /> : (
+            <div className="grid cols-2">{presales.map((p) => <PresaleCard key={p.id} p={p} onDone={loadPresales} />)}</div>
           )}
           <div style={{ height: 16 }} />
           <div className="card">
             <h2>{t('browseTokens')}</h2>
             <div className="list">
-              {demo.launch.tokens.map((x) => (
-                <div key={x.symbol} className="list-item">
+              {launchTokens.length === 0 ? <Empty text={allPresales === null ? t('loading') : t('empty')} />
+                : launchTokens.map((x) => (
+                <div key={x.token} className="list-item">
                   <TokenIcon sym={x.symbol} />
                   <span className="grow"><b>{x.name}</b> <span className="muted">({x.symbol})</span><br />
-                    <span className="xs muted">{x.description}</span></span>
-                  <span className="num small">{fmtRaw(x.totalSupply, 'SOUL', 0)}</span>
+                    <span className="xs muted mono">{shortAddr(x.token)}</span></span>
+                  <span className="num small">{t(statusKey(x.status))}</span>
                 </div>
               ))}
             </div>
@@ -258,24 +232,16 @@ export function LaunchPage() {
             {field(t('logoUrl'), tok.logo, (v) => setTok({ ...tok, logo: v }))}
           </div>
           {field(t('description'), tok.desc, (v) => setTok({ ...tok, desc: v }))}
-          <p className="small muted">{t('creationFee')}: <span className="num">{fmtRaw(demo.launch.creationFeeEth, 'ETH', 3)} ETH</span></p>
+          <p className="small muted">{t('creationFee')}: <span className="num">{creationFee !== null ? fmtRaw(creationFee.toString(), 'ETH', 3) : '…'} ETH</span></p>
           <button className="btn primary big block" disabled={busy} onClick={createToken}>{t('createToken')}</button>
         </div>
       )}
       {tab === 'presale' && (
         <div className="card glow" style={{ maxWidth: 760, marginInline: 'auto' }}>
           <h2>{t('createPresale')}</h2>
-          {deployed ? (
-            <label className="field"><span>{t('tokenSymbol')} (0x…)</span>
-              <input className="input mono" dir="ltr" placeholder="0x…" value={pre.symbol}
-                onChange={(e) => setPre({ ...pre, symbol: e.target.value.trim() })} /></label>
-          ) : (
-            <label className="field"><span>{t('tokenSymbol')}</span>
-              <select className="input" value={pre.symbol} onChange={(e) => setPre({ ...pre, symbol: e.target.value })}>
-                <option value="">—</option>
-                {demo.launch.tokens.map((x) => <option key={x.symbol} value={x.symbol}>{x.symbol} — {x.name}</option>)}
-              </select></label>
-          )}
+          <label className="field"><span>{t('tokenSymbol')} (0x…)</span>
+            <input className="input mono" dir="ltr" placeholder="0x…" value={pre.symbol}
+              onChange={(e) => setPre({ ...pre, symbol: e.target.value.trim() })} /></label>
           <div className="grid cols-2">
             {field(t('tokensPerEth'), pre.perEth, (v) => setPre({ ...pre, perEth: v }))}
             {field(t('listingRate'), pre.listing, (v) => setPre({ ...pre, listing: v }))}
@@ -290,7 +256,6 @@ export function LaunchPage() {
           </div>
           {field(t('description'), pre.desc, (v) => setPre({ ...pre, desc: v }))}
           <button className="btn primary big block" disabled={busy} onClick={createPresale}>{t('createPresale')}</button>
-          <p className="xs muted" style={{ marginTop: 8 }}>{t('demoDataNote')}</p>
         </div>
       )}
       <span hidden>{String(refreshOnchain)}</span>
@@ -301,7 +266,7 @@ export function LaunchPage() {
 
 export function RewardsPage() {
   const app = useApp();
-  const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, lang, onchainPoints, onchainBalances, refreshOnchain, go } = app;
+  const { t, address, connect, toast, errText, addTx, lang, onchainPoints, onchainBalances, refreshOnchain, go } = app;
   const tx = useTxConfirm();
   const [handle, setHandle] = useState('');
   const [discordId, setDiscordId] = useState('');
@@ -311,43 +276,44 @@ export function RewardsPage() {
   const [justCheckedDay, setJustCheckedDay] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const [chainVolume, setChainVolume] = useState<bigint | null>(null);
-  const r = demo.rewards;
-  const points = deployed ? Number(onchainPoints ?? 0n) : r.points;
-  const volume = deployed
-    ? (chainVolume !== null ? Number(chainVolume) / 1e6 : 0)
-    : Number(BigInt(r.volumeTusdc)) / 1e6;
-  // Futures volume points are local to this wallet/device and are
-  // shown separately — never added to the on-chain points above.
-  const futuresVol = futuresVolumeProgress(loadFuturesState(address));
+  const points = Number(onchainPoints ?? 0n);
+  const volume = chainVolume !== null ? Number(chainVolume) / 1e6 : 0;
+  // Futures volume points come from the LuminaFutures contract and
+  // are shown separately from the DEX points above.
+  const [futuresAcct, setFuturesAcct] = useState<{ cumulativeVolume: number; volumePoints: number } | null>(null);
+  useEffect(() => {
+    if (!address) { setFuturesAcct(null); return; }
+    fetchFuturesAccount(address).then(setFuturesAcct).catch(() => undefined);
+  }, [address]);
+  const futuresVol = futuresVolumeProgress(
+    futuresAcct?.cumulativeVolume ?? 0, futuresAcct?.volumePoints ?? 0);
   const progress = ((volume % VOLUME_THRESHOLD_TUSDC) / VOLUME_THRESHOLD_TUSDC) * 100;
-  const streak = deployed
-    ? (chainStreak ? Number(chainStreak.streak) : 0) : r.checkin.streak;
+  const streak = chainStreak ? Number(chainStreak.streak) : 0;
   const today = utcDay(now);
   const checkedToday = justCheckedDay === today
-    || (deployed ? (chainStreak ? !chainStreak.can : false)
-      : r.checkin.lastDay === today);
+    || (chainStreak ? !chainStreak.can : false);
   const cycleDay = cycleDayOfStreak(streak);
   const nextCheckinMs = Math.max(0, (today + 1) * 86400000 - now);
   const nextCheckinText = `${String(Math.floor(nextCheckinMs / 3600000)).padStart(2, '0')}:${String(Math.floor(nextCheckinMs / 60000) % 60).padStart(2, '0')}:${String(Math.floor(nextCheckinMs / 1000) % 60).padStart(2, '0')}`;
   const refreshCheckin = useCallback(async () => {
-    if (!deployed || !address) return;
+    if (!address) return;
     const v = await readCheckin(address).catch(() => null);
     if (v) setChainStreak({ streak: v.streak, can: v.canCheckInToday });
-  }, [deployed, address]);
+  }, [address]);
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
   useEffect(() => { setJustCheckedDay(null); }, [address]);
   useEffect(() => {
-    if (deployed && address) {
+    if (address) {
       void refreshCheckin();
       readPoints(address).then((v) => setChainVolume(v.volume)).catch(() => undefined);
     }
-  }, [deployed, address, refreshCheckin]);
-  const netFee = deployed ? t('gasPaidInEth') : '~0.0003 ETH';
-  const balancesLoaded = !deployed || onchainBalances !== null;
-  const ethConfirmedZero = deployed && !!address && balancesLoaded
+  }, [address, refreshCheckin]);
+  const netFee = t('gasPaidInEth');
+  const balancesLoaded = onchainBalances !== null;
+  const ethConfirmedZero = !!address && balancesLoaded
     && (onchainBalances?.ETH ?? 0n) === 0n;
   const run = (title: string, rows: [string, string][], fn: () => Promise<void> | void) => {
     tx.confirm({ title, rows, platformFeeSoul: null, networkFee: netFee,
@@ -361,17 +327,15 @@ export function RewardsPage() {
   const [lbSearch, setLbSearch] = useState(''); const [lbShown, setLbShown] = useState(50);
   const [chainLb, setChainLb] = useState<{ address: string; points: number }[]>([]);
   useEffect(() => {
-    if (deployed) readLeaderboard(address).then(setChainLb).catch(() => undefined);
-  }, [deployed, address]);
-  const leaderboard = rankEntries(deployed
-    ? chainLb.map((x) => ({ ...x, checkIns: 1 }))
-    : demoLeaderboard(address, points, r.checkin.total));
+    readLeaderboard(address).then(setChainLb).catch(() => undefined);
+  }, [address]);
+  const leaderboard = rankEntries(chainLb.map((x) => ({ ...x, checkIns: 1 })));
   const myLb = address
     ? (leaderboard.find((x) => x.address.toLowerCase() === address.toLowerCase())
       ?? (() => {
         const rank = leaderboard.filter((x) => x.points > points
           || (x.points === points && x.address.toLowerCase() < address.toLowerCase())).length + 1;
-        return { address, points, checkIns: r.checkin.total, rank, tier: tierForRank(rank) };
+        return { address, points, checkIns: 1, rank, tier: tierForRank(rank) };
       })())
     : undefined;
   const nextTierAt = myLb ? (myLb.rank > 500 ? 500 : myLb.rank > 250 ? 250 : myLb.rank > 100 ? 100 : 0) : 0;
@@ -385,7 +349,7 @@ export function RewardsPage() {
   return (
     <>
       <div className="page-head">
-        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('rewards')}</h1><TestnetBadge /><DemoBadge /></div>
+        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('rewards')}</h1><TestnetBadge /></div>
         <p>{t('every10k')} · {t('socialClaim')} · {t('discordClaim')}</p>
       </div>
       <div className="grid cols-3 stats" style={{ marginBottom: 16 }}>
@@ -400,31 +364,26 @@ export function RewardsPage() {
           <div className="checkin-grid">
             {Array.from({ length: 30 }, (_, i) => i + 1).map((d) => (
               <div key={d} className={`checkin-day${d <= cycleDay && streak > 0 ? ' done' : ''}${d === 7 || d === 15 || d === 30 ? ' milestone' : ''}`}>
-                <span>{d}</span><b className="num">+{pointsForCycleDay(d, r.schedule)}</b>
+                <span>{d}</span><b className="num">+{pointsForCycleDay(d, CHECKIN_SCHEDULE)}</b>
               </div>
             ))}
           </div>
           <div style={{ height: 12 }} />
-          {deployed && !address ? (
+          {!address ? (
             <button className="btn primary big block" onClick={() => go('settings')}>
               {t('connectWallet')}
             </button>
           ) : (
             <button className="btn primary big block" disabled={busy || checkedToday || !balancesLoaded || ethConfirmedZero} onClick={() => tx.confirm({
-            title: t('dailyCheckin'), rows: [[t('points'), `+${pointsForCycleDay(cycleDayOfStreak(streak + 1), r.schedule)}`]],
-            platformFeeSoul: null, networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+            title: t('dailyCheckin'), rows: [[t('points'), `+${pointsForCycleDay(cycleDayOfStreak(streak + 1), CHECKIN_SCHEDULE)}`]],
+            platformFeeSoul: null, networkFee: t('gasPaidInEth'),
             closeOnSuccess: true,
             after: () => { setJustCheckedDay(utcDay()); void refreshCheckin(); },
             action: async () => {
-            if (deployed) {
-              if (!address) { await connect(); throw new Error('NO_WALLET'); }
-              const h = await checkInOnchain();
-              await waitForTx(h);
-              addTx(t('dailyCheckin'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
-            }
-            const res = demoCheckIn(demo); setDemo(res.state);
-            addTx(`${t('dailyCheckin')}: +${res.points} (${t('demoBadge')})`);
-            toast(`+${res.points} ${t('points')} · ${t('currentStreak')}: ${res.streak}`, 'ok');
+            if (!address) { await connect(); throw new Error('NO_WALLET'); }
+            const h = await checkInOnchain();
+            await waitForTx(h);
+            addTx(t('dailyCheckin'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
           } })}>{checkedToday
             ? <>✓ {t('checkedInToday')} · {t('nextCheckinIn')} <span className="num" dir="ltr">{nextCheckinText}</span></>
             : !balancesLoaded ? t('loading')
@@ -452,27 +411,19 @@ export function RewardsPage() {
               <span className="v num">{address ? `${fmtNum(futuresVol.cumulativeVolumeUsdt, 0)} USDT` : '—'}</span></div>
             <div className="kv"><span className="k">{t('futuresVolumePointsEarned')}</span>
               <span className="v num">{address ? `+${fmtNum(futuresVol.volumePoints, 0)} ${t('points')}` : '—'}</span></div>
-            <p className="xs muted">{t('futuresVolumeLocalNote')}</p>
           </div>
           <div className="card">
             <h3>{t('socialClaim')}</h3>
             <p className="small muted">{t('followFirst')}{' '}
               <a href={OFFICIAL_LINKS.x} target="_blank" rel="noreferrer">@LuminaSoulsNFT</a></p>
-            {!deployed && r.social.state === 1 && <div className="notice info">{t('claimPending')}: {r.social.handle}</div>}
-            {!deployed && r.social.state === 2 && <div className="notice ok">✓ {t('claimApproved')}</div>}
-            {!deployed && r.social.state === 3 && <div className="notice danger">{t('claimRejected')}</div>}
             <div className="row wrap">
               <input className="input grow" dir="ltr" placeholder="@handle" value={handle}
                 onChange={(e) => setHandle(e.target.value)} aria-label={t('xHandle')} />
               <button className="btn violet" disabled={busy || !handle.trim()} onClick={() => run(t('socialClaim'), [[t('xHandle'), handle.trim()]], async () => {
                 if (!isPlausibleHandle(handle)) throw new Error('INVALID_HANDLE');
                 const clean = handle.trim().replace(/^@/, '');
-                if (deployed) {
-                  if (!address) { await connect(); return; }
-                  const h = await submitSocialOnchain(clean); addTx(t('submitClaim'), h); toast(t('txSent'), 'ok');
-                } else {
-                  setDemo(demoSubmitSocial(demo, clean)); toast(t('claimPending'), 'ok');
-                }
+                if (!address) { await connect(); return; }
+                const h = await submitSocialOnchain(clean); addTx(t('submitClaim'), h); toast(t('txSent'), 'ok');
               })}>{t('submitClaim')}</button>
             </div>
           </div>
@@ -480,21 +431,14 @@ export function RewardsPage() {
             <h3>{t('discordClaim')}</h3>
             <p className="small muted">{t('discordJoinFirst')}{' '}
               <a href={OFFICIAL_LINKS.discord} target="_blank" rel="noreferrer">{t('joinDiscord')} ↗</a></p>
-            {!deployed && r.discord?.state === 1 && <div className="notice info">{t('claimPending')}: {r.discord.handle}</div>}
-            {!deployed && r.discord?.state === 2 && <div className="notice ok">✓ {t('discordClaimApproved')}</div>}
-            {!deployed && r.discord?.state === 3 && <div className="notice danger">{t('claimRejected')}</div>}
             <div className="row wrap">
               <input className="input grow" dir="ltr" placeholder="username / ID" value={discordId}
                 onChange={(e) => setDiscordId(e.target.value)} aria-label={t('discordId')} />
               <button className="btn violet" disabled={busy || !discordId.trim()} onClick={() => run(t('discordClaim'), [[t('discordId'), discordId.trim()]], async () => {
                 if (!isPlausibleDiscordId(discordId)) throw new Error('INVALID_HANDLE');
                 const clean = discordId.trim().replace(/^@/, '');
-                if (deployed) {
-                  if (!address) { await connect(); return; }
-                  const h = await submitDiscordOnchain(clean); addTx(t('submitDiscordClaim'), h); toast(t('txSent'), 'ok');
-                } else {
-                  setDemo(demoSubmitDiscord(demo, clean)); toast(t('claimPending'), 'ok');
-                }
+                if (!address) { await connect(); return; }
+                const h = await submitDiscordOnchain(clean); addTx(t('submitDiscordClaim'), h); toast(t('txSent'), 'ok');
               })}>{t('submitDiscordClaim')}</button>
             </div>
           </div>
@@ -506,23 +450,12 @@ export function RewardsPage() {
               <button className="btn primary" disabled={busy || !code.trim()} onClick={() => run(t('promoCode'), [[t('promoCode'), code.trim()]], async () => {
                 if (!isPlausiblePromoCode(code)) throw new Error('CODE_INVALID_ATTEMPT');
                 const clean = normalizePromoCode(code);
-                if (deployed) {
-                  if (!address) { await connect(); return; }
-                  const { hash, ok } = await tryRedeemCodeOnchain(clean);
-                  addTx(`${t('promoCode')}: ${clean}`, hash);
-                  void refreshOnchain(); void app.refreshModeration();
-                  if (!ok) throw new Error('CODE_INVALID_ATTEMPT');
-                  toast(t('txSent'), 'ok'); setCode('');
-                } else {
-                  try {
-                    const res = demoRedeemCode(demo, clean); setDemo(res.state);
-                    addTx(`${t('promoCode')}: +${res.points} (${t('demoBadge')})`);
-                    toast(`+${res.points} ${t('points')}`, 'ok'); setCode('');
-                  } catch {
-                    setDemo(demoRecordInvalidCode(demo));
-                    throw new Error('CODE_INVALID_ATTEMPT');
-                  }
-                }
+                if (!address) { await connect(); return; }
+                const { hash, ok } = await tryRedeemCodeOnchain(clean);
+                addTx(`${t('promoCode')}: ${clean}`, hash);
+                void refreshOnchain(); void app.refreshModeration();
+                if (!ok) throw new Error('CODE_INVALID_ATTEMPT');
+                toast(t('txSent'), 'ok'); setCode('');
               })}>{t('redeem')}</button>
             </div>
           </div>
@@ -534,8 +467,8 @@ export function RewardsPage() {
       <BadgesGallery stats={{
         points: BigInt(Math.max(0, Math.floor(points))),
         streak,
-        totalCheckIns: deployed ? (streak > 0 || checkedToday ? 1 : 0) : r.checkin.total,
-        volumeRaw: deployed ? (chainVolume ?? 0n) : BigInt(r.volumeTusdc || '0'),
+        totalCheckIns: streak > 0 || checkedToday ? 1 : 0,
+        volumeRaw: chainVolume ?? 0n,
       }} />
       <div style={{ height: 16 }} />
       <div className="grid cols-2">
@@ -559,7 +492,7 @@ export function RewardsPage() {
             <input className="input grow mono" dir="ltr" maxLength={42} placeholder={t('lbSearch')}
               value={lbSearch} onChange={(e) => setLbSearch(e.target.value)} />
             <button className="btn sm" onClick={() => {
-              if (deployed) void readLeaderboard(address).then(setChainLb).catch(() => undefined);
+              void readLeaderboard(address).then(setChainLb).catch(() => undefined);
               void refreshOnchain();
             }}>{t('retry')}</button>
           </div>
@@ -571,7 +504,7 @@ export function RewardsPage() {
                   style={address && row.address.toLowerCase() === address.toLowerCase()
                     ? { color: 'var(--gold)', fontWeight: 800 } : undefined}>
                   <td className="num">{row.rank}</td>
-                  <td className="mono">{shortAddr(row.address)}{row.demo ? ` · ${t('demoBadge')}` : ''}</td>
+                  <td className="mono">{shortAddr(row.address)}</td>
                   <td className="num" title={fmtNum(row.points, 0)}>{row.points >= 100000 ? fmtCompact(row.points) : fmtNum(row.points, 0)}</td>
                   <td>{tierBadge(row.tier)}</td>
                 </tr>
@@ -580,20 +513,10 @@ export function RewardsPage() {
           {lbShown < Math.min(150, leaderboard.length) && (
             <button className="btn sm" onClick={() => setLbShown(Math.min(150, lbShown + 50))}>{t('lbShowMore')}</button>
           )}
-          {!deployed && <p className="xs muted">{t('demoDataNote')}</p>}
         </div>
         <div className="card">
           <h2>{t('pointsHistory')}</h2>
-          {deployed || r.pointsLog.length === 0 ? <Empty text={t('noHistory')} /> : (
-            <div className="list">
-              {r.pointsLog.slice(0, 12).map((e) => (
-                <div key={e.id} className="list-item">
-                  <span className="grow small">{e.reason}<br /><span className="xs muted">{timeAgo(e.at, lang)}</span></span>
-                  <b className="num success">+{e.amount}</b>
-                </div>
-              ))}
-            </div>
-          )}
+          <Empty text={t('noHistory')} />
         </div>
       </div>
       {tx.element}

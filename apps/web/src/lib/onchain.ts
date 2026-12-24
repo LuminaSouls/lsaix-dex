@@ -1,4 +1,4 @@
-/** On-chain paths (used only when VITE_* contract addresses are configured).
+/** On-chain paths for the deployed Robinhood Chain Testnet contracts.
  *  Reads via viem public client; writes via the local wallet after
  *  requireTradingWallet() asserts Robinhood Chain (mainnet hard-locked). */
 import { keccak256, toBytes, type Address, type Hash } from 'viem';
@@ -12,7 +12,6 @@ import {
   launchpadModerationAbi, escrowAbi,
 } from '../abi';
 import { sanitizeText } from './security';
-import type { DemoEscrowCase, DemoModRecord, EscrowStatus, ModStatus } from './demo';
 import { publicClient, getWalletClient, requireTradingWallet } from './wallet';
 
 const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 1200);
@@ -154,7 +153,7 @@ export interface OnchainPoolView {
 }
 /** All configured pools with the user's LP balance. Per-pool resilience:
  *  one failing pair read must not hide every other position (the live UI
- *  previously rendered demo pools with lpMine=0, so real LP never showed). */
+ *  a failing pool must not blank the whole list). */
 export async function readPools(user: Address | null): Promise<OnchainPoolView[]> {
   // Configured pairs PLUS every pool actually created on the factory whose
   // tokens are known (e.g. a user-created SOUL/tDAI). Without discovery the
@@ -254,6 +253,61 @@ export const readPresaleCount = () => read<bigint>(CONTRACTS.launchpad, launchpa
 export const readPresale = (id: bigint) =>
   read<readonly unknown[]>(CONTRACTS.launchpad, launchpadAbi as never, 'getPresale', [id]);
 export const readCreationFee = () => read<bigint>(CONTRACTS.tokenFactory, tokenFactoryAbi as never, 'creationFee');
+export type PresaleStatus = 'live' | 'upcoming' | 'ended-ok' | 'ended-fail' | 'finalized' | 'cancelled';
+export interface PresaleView {
+  id: number; token: Address; creator: Address; symbol: string; name: string;
+  description: string; logoUrl: string;
+  tokensPerEth: bigint; softCap: bigint; hardCap: bigint; raised: bigint;
+  startTime: number; endTime: number; finalized: boolean; cancelled: boolean;
+  myContribution: bigint; mine: boolean; status: PresaleStatus;
+}
+export const presaleStatusOf = (
+  p: { startTime: number; endTime: number; raised: bigint; softCap: bigint; finalized: boolean; cancelled: boolean },
+  now = Date.now(),
+): PresaleStatus => {
+  if (p.cancelled) return 'cancelled';
+  if (p.finalized) return 'finalized';
+  if (now < p.startTime) return 'upcoming';
+  if (now <= p.endTime) return 'live';
+  return p.raised >= p.softCap ? 'ended-ok' : 'ended-fail';
+};
+/** All presales from the Launchpad contract (newest last), with the
+ *  caller's contribution. Token symbol/name come from the token
+ *  contract; description/logo from the presale metadata when present. */
+export async function readPresales(user: Address | null): Promise<PresaleView[]> {
+  const count = Number(await readPresaleCount().catch(() => 0n));
+  const n = Math.min(Number.isFinite(count) ? count : 0, 200);
+  const rows = await Promise.all(Array.from({ length: n }, async (_, id): Promise<PresaleView | null> => {
+    try {
+      const r = await readPresale(BigInt(id));
+      const token = r[0] as Address; const creator = r[1] as Address;
+      const [symbol, myContribution] = await Promise.all([
+        read<string>(token, erc20Abi as never, 'symbol').catch(() => ''),
+        user
+          ? read<bigint>(CONTRACTS.launchpad, launchpadAbi as never, 'contributionOf', [BigInt(id), user]).catch(() => 0n)
+          : Promise.resolve(0n),
+      ]);
+      const meta = typeof r[15] === 'string' ? r[15] : '';
+      const base = {
+        startTime: Number(r[8] as bigint) * 1000, endTime: Number(r[9] as bigint) * 1000,
+        raised: r[12] as bigint, softCap: r[4] as bigint,
+        finalized: r[13] === true, cancelled: r[14] === true,
+      };
+      return {
+        id, token, creator,
+        symbol: sanitizeText(symbol, 16) || token.slice(0, 8),
+        name: sanitizeText(symbol, 16) || token.slice(0, 8),
+        description: meta.startsWith('data:') || meta.startsWith('http') ? '' : sanitizeText(meta, 280),
+        logoUrl: '',
+        tokensPerEth: r[2] as bigint, hardCap: r[5] as bigint,
+        myContribution,
+        mine: !!user && creator.toLowerCase() === user.toLowerCase(),
+        ...base, status: presaleStatusOf(base),
+      };
+    } catch { return null; }
+  }));
+  return rows.filter((x): x is PresaleView => x !== null);
+}
 
 /* ---------------- Writes (all Robinhood Chain-locked via requireTradingWallet) ---------------- */
 export async function approveToken(sym: TokenSymbol, spender: Address, amount: bigint): Promise<Hash> {
@@ -428,10 +482,22 @@ export const refundPresaleOnchain = (id: number) =>
   write(CONTRACTS.launchpad, launchpadAbi as never, 'refund', [BigInt(id)]);
 export const finalizePresaleOnchain = (id: number) =>
   write(CONTRACTS.launchpad, launchpadAbi as never, 'finalize', [BigInt(id)]);
+export const cancelPresaleOnchain = (id: number) =>
+  write(CONTRACTS.launchpad, launchpadAbi as never, 'cancelPresale', [BigInt(id)]);
 
 /* ---------------- Moderation + حساب الاحتجاز (Robinhood Chain-locked writes) ---------------- */
-export type ModRecord = DemoModRecord;
-export type EscrowCase = Omit<DemoEscrowCase, 'soul' | 'eth'> & { soul: bigint; eth: bigint };
+export type ModStatus = 0 | 1 | 2;
+export interface ModRecord {
+  address: string; status: ModStatus; warningCount: number;
+  lastReason: string; updatedAt: number; actor: string; flagged: boolean;
+}
+export type EscrowStatus = 0 | 1 | 2 | 3 | 4;
+export interface EscrowCase {
+  id: number; user: string; reason: string; createdAt: number;
+  points: number; soul: bigint; eth: bigint; status: EscrowStatus;
+  appealDeadline: number; graceEndsAt: number;
+  appealText?: string; evidenceURI?: string; contact?: string;
+}
 export async function readModRecord(user: Address): Promise<ModRecord | null> {
   if (CONTRACTS.moderation === ZERO) return null;
   const r = await read<readonly [number, bigint, string, bigint, Address]>(

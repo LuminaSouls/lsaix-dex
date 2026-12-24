@@ -1,7 +1,7 @@
 import { CONTRACTS, EXPLORER_URL, OFFICIAL_LINKS, SUPPORT_EMAIL, ZERO, contractLabel, explorerAddressUrl, type ContractKey } from '../config';
 import { infoSections, REPO_URL } from '../content/info';
 import { useApp } from '../state/AppContext';
-import { DemoBadge, TestnetBadge } from '../components/ui';
+import { TestnetBadge } from '../components/ui';
 import { OfficialLinksList } from '../components/OfficialLinks';
 import { shortAddr } from '../lib/format';
 
@@ -10,7 +10,7 @@ import { shortAddr } from '../lib/format';
  *  Drawer deep-links via #/info?section=howto (Shell scrolls to #sec-howto). */
 export function InfoPage() {
   const { t, lang, section } = useApp();
-  const deployedContracts = (Object.keys(CONTRACTS) as ContractKey[])
+  const contracts = (Object.keys(CONTRACTS) as ContractKey[])
     .filter((k) => CONTRACTS[k] !== ZERO);
   const linkList = (rows: [string, string][]) => (
     <div className="list">
@@ -25,7 +25,7 @@ export function InfoPage() {
   return (
     <>
       <div className="page-head">
-        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('info')}</h1><TestnetBadge /><DemoBadge /></div>
+        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('info')}</h1><TestnetBadge /></div>
       </div>
       <div className="grid" style={{ gap: 16 }}>
         {infoSections(lang).map((sec) => (
@@ -53,11 +53,9 @@ export function InfoPage() {
                   </div>
                 </div>
                 <h3 className="gold" style={{ marginTop: 16 }}>{t('contractsOnExplorer')}</h3>
-                {deployedContracts.length === 0 ? (
-                  <p className="muted">{t('contractsAfterDeploy')}</p>
-                ) : (
+                {(
                   <div className="list">
-                    {deployedContracts.map((k) => (
+                    {contracts.map((k) => (
                       <div key={k} className="list-item">
                         <span className="grow small"><b>{contractLabel(k, lang)}</b></span>
                         <a className="mono small" target="_blank" rel="noopener noreferrer"

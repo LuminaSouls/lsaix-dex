@@ -1,5 +1,5 @@
 import { useApp } from '../state/AppContext';
-import { DemoBadge, TestnetBadge } from '../components/ui';
+import { TestnetBadge } from '../components/ui';
 import { ReferralCard } from '../components/Referral';
 
 /** Standalone Invite-a-friend page (#/referral): invite link + code,
@@ -13,7 +13,7 @@ export function ReferralPage() {
       <div className="page-head">
         <div className="row wrap">
           <h1 style={{ margin: 0 }}>🎁 {ar ? 'دعوة صديق' : 'Invite a friend'}</h1>
-          <TestnetBadge /><DemoBadge />
+          <TestnetBadge />
         </div>
         <p>
           {ar

@@ -1,21 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { DemoBadge, Empty, Progress, Stat, TestnetBadge } from '../components/ui';
+import { Empty, Progress, Stat, TestnetBadge } from '../components/ui';
 import { fmtNum } from '../lib/format';
 import {
   FUTURES_COINS, FUTURES_FAUCET_USDT, FUTURES_MAX_LEVERAGE,
   FUTURES_VOLUME_POINTS_PER_THRESHOLD, FUTURES_VOLUME_POINTS_THRESHOLD_USDT,
-  canClaimFaucet, closePosition, coinOf, faucetReadyAt, feeOf,
-  futuresVolumeProgress, liquidationPrice, loadFuturesState,
-  loadPrices, notionalOf, pnlOf, qtyOf, recordFuturesVolume,
-  saveFuturesState, savePrices, slTpError,
-  tickPrices, triggeredExit, type Direction, type FuturesPosition, type FuturesState,
-  type PriceMap,
+  canClaimFaucet, coinOf, faucetReadyAt, feeOf,
+  futuresVolumeProgress, liquidationPrice,
+  notionalOf, qtyOf, slTpError,
+  type Direction, type PriceMap,
 } from '../lib/futures';
-import { CONTRACTS, futuresDeployed } from '../config';
+import { CONTRACTS } from '../config';
 import { FuturesMarket } from '../components/FuturesMarket';
 import { isNumericUid, uidForAddress } from '../lib/uid';
+import {
+  limitReached, loadLimitOrders, saveLimitOrders, type LimitOrder,
+} from '../lib/limitOrders';
 import { ensureAllowance, resolveUidOnchain } from '../lib/onchain';
 import {
   claimFuturesFaucetOnchain, closeFuturesPositionOnchain, depositFuturesOnchain,
@@ -34,26 +35,21 @@ const countdown = (ms: number): string => {
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
 };
 
-/**
- * Futures section — LuminaFutures contract on Robinhood Chain testnet
- * (futuresDeployed): 20 markets incl. XAU/BTC/ETH with reference
- * prices read from the contract (polled, no random walk), balance /
- * faucet (1,000 USDT per 24h) / positions / volume points all
- * on-chain, and open/close/faucet/withdraw as real transactions
- * through the confirmation form. The contract fixes SL/TP at open
- * and closes in full, so the live UI has no SL/TP edit, add-margin
- * or partial close; crossed SL/TP and liquidatable positions get
- * triggerClose / liquidate buttons. If the contract address is not
- * configured, the old labeled local simulation (lib/futures.ts)
- * runs instead.
- */
-const LIVE = futuresDeployed;
+/** Futures section — LuminaFutures contract on Robinhood Chain
+ *  Testnet: 20 markets incl. XAU/BTC/ETH with reference prices read
+ *  from the contract (polled), balance / faucet (1,000 USDT per 24h)
+ *  / positions / volume points all on-chain, and open/close/faucet/
+ *  withdraw as real testnet transactions through the confirmation
+ *  form. The contract fixes SL/TP at open and closes in full, so
+ *  there is no SL/TP edit, add-margin or partial close; crossed
+ *  SL/TP and liquidatable positions get triggerClose / liquidate
+ *  buttons. Limit orders are saved on this device per wallet and
+ *  execute (with confirmation) once the price reaches the limit. */
 export function FuturesPage() {
   const app = useApp();
   const { t, lang, address, toast, errText, addTx, go } = app;
   const ar = lang === 'ar';
   const tx = useTxConfirm();
-  const [simPrices, setSimPrices] = useState<PriceMap>(() => loadPrices());
   const [livePrices, setLivePrices] = useState<PriceMap>({});
   const [account, setAccount] = useState<FuturesAccount | null>(null);
   const [withdrawInput, setWithdrawInput] = useState('');
@@ -72,37 +68,28 @@ export function FuturesPage() {
     return () => { live = false; };
   }, [withdrawMode, withdrawUid]);
   const [contractMaxLev, setContractMaxLev] = useState(50);
-  const prices: PriceMap = LIVE
-    ? Object.fromEntries(FUTURES_COINS.map((c) => [c.symbol, livePrices[c.symbol] ?? c.refPrice]))
-    : simPrices;
-  const [state, setState] = useState<FuturesState>(() => loadFuturesState(address));
+  const prices: PriceMap = Object.fromEntries(
+    FUTURES_COINS.map((c) => [c.symbol, livePrices[c.symbol] ?? c.refPrice]));
   const [symbol, setSymbol] = useState('BTC');
+  const [orderType, setOrderType] = useState<'market' | 'limit'>('market');
+  const [limitInput, setLimitInput] = useState('');
+  const [limitOrders, setLimitOrders] = useState<LimitOrder[]>(() => loadLimitOrders(address));
+  useEffect(() => { setLimitOrders(loadLimitOrders(address)); }, [address]);
+  const persistLimitOrders = useCallback((next: LimitOrder[]) => {
+    setLimitOrders(next);
+    if (address) saveLimitOrders(address, next);
+  }, [address]);
   const [direction, setDirection] = useState<Direction>('long');
   const [leverage, setLeverage] = useState(10);
   const [marginInput, setMarginInput] = useState('100');
   const [slInput, setSlInput] = useState('');
   const [tpInput, setTpInput] = useState('');
   const [now, setNow] = useState(Date.now());
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const pricesRef = useRef(prices);
-  pricesRef.current = prices;
 
-  useEffect(() => { setState(loadFuturesState(address)); }, [address]);
-  const persist = useCallback((next: FuturesState) => {
-    setState(next);
-    if (address) saveFuturesState(address, next);
-  }, [address]);
-  const withHistory = useCallback((next: FuturesState, text: string, pnl?: number): FuturesState => ({
-    ...next,
-    history: [{ id: `${Date.now()}-${Math.random()}`, at: Date.now(), text, pnl },
-      ...next.history].slice(0, 100),
-  }), []);
 
-  // Live mode: market prices + account state from the contract,
-  // refreshed on mount, every ~10s, and after every transaction.
+  // Market prices + account state from the contract, refreshed on
+  // mount, every ~10s, and after every transaction.
   const refreshLive = useCallback(async () => {
-    if (!LIVE) return;
     try {
       setContractMaxLev(await fetchFuturesMaxLeverage().catch(() => 50));
       const markets = await fetchFuturesMarkets();
@@ -114,220 +101,159 @@ export function FuturesPage() {
     } else setAccount(null);
   }, [address]);
   useEffect(() => {
-    if (!LIVE) return;
     void refreshLive();
     const id = setInterval(() => { void refreshLive(); }, 10_000);
     const tick = setInterval(() => setNow(Date.now()), 1_000);
     return () => { clearInterval(id); clearInterval(tick); };
   }, [refreshLive]);
 
-  // Simulation fallback only: price ticks + SL/TP/liquidation checks.
-  useEffect(() => {
-    if (LIVE) return;
-    const id = setInterval(() => {
-      setNow(Date.now());
-      const nextPrices = tickPrices(pricesRef.current);
-      setSimPrices(nextPrices);
-      savePrices(nextPrices);
-      if (!address) return;
-      let cur = stateRef.current;
-      let changed = false;
-      for (const pos of [...cur.positions]) {
-        const mark = nextPrices[pos.symbol] ?? pos.entryPrice;
-        const exit = triggeredExit(pos, mark);
-        if (!exit) continue;
-        const closed = closePosition(cur, pos.id, mark, 1, exit === 'liquidation');
-        if (!closed) continue;
-        const label = exit === 'liquidation' ? t('liquidatedLabel') : t('slTpTriggered');
-        const ptsNote = closed.pointsAwarded > 0
-          ? ` · +${closed.pointsAwarded} ${t('futuresVolumePoints')}` : '';
-        cur = withHistory(closed.state,
-          `${label}: ${pos.symbol} ${pos.direction === 'long' ? t('longBtn') : t('shortBtn')} · ${fmtUsdt(closed.realized)}${ptsNote}`,
-          closed.realized);
-        changed = true;
-        toast(`${label}: ${pos.symbol} · ${fmtUsdt(closed.realized)}${ptsNote}`,
-          exit === 'liquidation' ? 'err' : 'info');
-        addTx(`${t('navFutures')} ${pos.symbol} — ${label} (${t('futuresLocalBadge')})`);
-      }
-      if (changed) persist(cur);
-    }, 3000);
-    return () => clearInterval(id);
-  }, [address, persist, t, toast, addTx, withHistory]);
-
-  const maxLeverage = LIVE ? contractMaxLev : FUTURES_MAX_LEVERAGE;
+  const maxLeverage = contractMaxLev;
   useEffect(() => { if (leverage > maxLeverage) setLeverage(maxLeverage); }, [leverage, maxLeverage]);
   const coin = coinOf(symbol);
   const price = prices[symbol] ?? coin.refPrice;
+  const limitPrice = Number(limitInput) || 0;
+  const isLimit = orderType === 'limit';
+  // Market order executes at the current price; a limit order is
+  // priced (qty, liquidation estimate, SL/TP validity) at its limit.
+  const entryPrice = isLimit && limitPrice > 0 ? limitPrice : price;
   const margin = Math.max(0, Number(marginInput) || 0);
   const notional = notionalOf(margin, leverage);
   const openFee = feeOf(notional);
-  const qty = qtyOf(margin, leverage, price);
+  const qty = qtyOf(margin, leverage, entryPrice);
   const sl = slInput.trim() === '' ? null : Number(slInput);
   const tp = tpInput.trim() === '' ? null : Number(tpInput);
   const slTpErr = (sl !== null && !Number.isFinite(sl)) || (tp !== null && !Number.isFinite(tp))
-    ? 'INVALID_SL' : slTpError(direction, price, sl, tp);
-  const estLiq = margin > 0 && qty > 0 ? liquidationPrice({
-    id: '', symbol, direction, leverage, margin, entryPrice: price, qty,
-    stopLoss: sl, takeProfit: tp, openFee, openedAt: 0,
-  }) : 0;
-  const balance = LIVE ? (account?.balance ?? 0) : state.balance;
-  const canOpen = !!address && margin > 0 && margin + openFee <= balance && !slTpErr;
+    ? 'INVALID_SL' : slTpError(direction, entryPrice, sl, tp);
+  const estLiq = margin > 0 && qty > 0
+    ? liquidationPrice(direction, margin, entryPrice, qty) : 0;
+  const balance = account?.balance ?? 0;
+  // Margin promised to open limit orders is not available twice.
+  const reserved = limitOrders.reduce(
+    (a, o) => a + o.margin + feeOf(notionalOf(o.margin, o.leverage)), 0);
+  const available = Math.max(0, balance - reserved);
+  const canOpen = !!address && margin > 0 && margin + openFee <= available && !slTpErr
+    && (!isLimit || limitPrice > 0);
 
-  const livePositions = LIVE ? (account?.positions ?? []) : [];
-  const marginUsed = LIVE
-    ? livePositions.reduce((a, p) => a + p.margin, 0)
-    : state.positions.reduce((a, p) => a + p.margin, 0);
-  const uPnl = LIVE
-    ? livePositions.reduce((a, p) => a + p.pnl, 0)
-    : state.positions.reduce(
-      (a, p) => a + pnlOf(p, prices[p.symbol] ?? p.entryPrice), 0);
+  const livePositions = account?.positions ?? [];
+  const marginUsed = livePositions.reduce((a, p) => a + p.margin, 0);
+  const uPnl = livePositions.reduce((a, p) => a + p.pnl, 0);
   const equity = balance + marginUsed + uPnl;
-  const volProgress = futuresVolumeProgress(LIVE ? {
-    ...state,
-    cumulativeVolumeUsdt: account?.cumulativeVolume ?? 0,
-    volumePoints: account?.volumePoints ?? 0,
-    volumeThresholdsAwarded: Math.floor(
-      (account?.cumulativeVolume ?? 0) / FUTURES_VOLUME_POINTS_THRESHOLD_USDT),
-  } : state);
-  const faucetState = LIVE
-    ? { ...state, lastFaucetAt: account?.lastFaucetAt ?? 0 } : state;
-  const faucetReady = canClaimFaucet(faucetState, now);
-  const faucetWait = faucetReadyAt(faucetState) - now;
+  const volProgress = futuresVolumeProgress(
+    account?.cumulativeVolume ?? 0, account?.volumePoints ?? 0);
+  const faucetReady = canClaimFaucet(account?.lastFaucetAt ?? 0, now);
+  const faucetWait = faucetReadyAt(account?.lastFaucetAt ?? 0) - now;
 
   const claimFaucet = () => {
     if (!address) { go('settings'); return; }
     if (!faucetReady) return;
     tx.confirm({
       title: t('futuresFaucet'),
-      local: !LIVE,
       // Only the claim itself: +1,000 USDT, no extra rows.
       minimal: true,
-      to: LIVE ? CONTRACTS.futures : undefined,
+      to: CONTRACTS.futures,
       rows: [
         [t('futuresClaim'), `+${FUTURES_FAUCET_USDT.toLocaleString('en-US')} USDT`],
       ],
       feeLabel: t('fee'), feeText: '0 USDT',
-      networkFee: LIVE ? t('gasPaidInEth') : t('futuresLocalBadge'),
+      networkFee: t('gasPaidInEth'),
       total: `+${FUTURES_FAUCET_USDT.toLocaleString('en-US')} USDT`,
       after: () => { void refreshLive(); },
       action: async () => {
-        if (LIVE) {
-          const h = await claimFuturesFaucetOnchain();
-          addTx(`${t('futuresFaucet')} +${FUTURES_FAUCET_USDT} USDT`, h);
-          toast(t('success'), 'ok');
-          return h;
-        }
-        const cur = stateRef.current;
-        if (!canClaimFaucet(cur, Date.now())) throw new Error('COOLDOWN');
-        persist(withHistory({
-          ...cur, balance: cur.balance + FUTURES_FAUCET_USDT, lastFaucetAt: Date.now(),
-        }, `${t('futuresFaucet')}: +${FUTURES_FAUCET_USDT} USDT`));
-        addTx(`${t('futuresFaucet')} +${FUTURES_FAUCET_USDT} USDT (${t('futuresLocalBadge')})`);
+        const h = await claimFuturesFaucetOnchain();
+        addTx(`${t('futuresFaucet')} +${FUTURES_FAUCET_USDT} USDT`, h);
         toast(t('success'), 'ok');
+        return h;
       },
     });
   };
 
-  const openPos = () => {
+  // Market order (form) or execution of a reached limit order: both
+  // open at the current contract price through the same confirm form.
+  const openPos = (order?: LimitOrder) => {
     if (!address) { go('settings'); return; }
-    if (!canOpen) {
-      toast(slTpErr ? errText(new Error(slTpErr)) : t('futuresInsufficient'), 'err');
+    const oSymbol = order?.symbol ?? symbol;
+    const oCoin = coinOf(oSymbol);
+    const oDirection = order?.direction ?? direction;
+    const oMargin = order?.margin ?? margin;
+    const oLeverage = order?.leverage ?? leverage;
+    const oSl = order ? order.stopLoss : sl;
+    const oTp = order ? order.takeProfit : tp;
+    const oPrice = prices[oSymbol] ?? oCoin.refPrice;
+    const oNotional = notionalOf(oMargin, oLeverage);
+    const oFee = feeOf(oNotional);
+    const oQty = qtyOf(oMargin, oLeverage, oPrice);
+    const oLiq = oMargin > 0 && oQty > 0
+      ? liquidationPrice(oDirection, oMargin, oPrice, oQty) : 0;
+    const oSlTpErr = slTpError(oDirection, oPrice, oSl, oTp);
+    // A limit order's own reserved margin counts toward itself.
+    const oAvailable = order ? available + oMargin + oFee : available;
+    if (oMargin <= 0 || oMargin + oFee > oAvailable || oSlTpErr) {
+      toast(oSlTpErr ? errText(new Error(oSlTpErr)) : t('futuresInsufficient'), 'err');
       return;
     }
-    const dirLabel = direction === 'long' ? t('longBtn') : t('shortBtn');
+    const dirLabel = oDirection === 'long' ? t('longBtn') : t('shortBtn');
     tx.confirm({
-      title: `${t('openPosition')} · ${symbol}`,
-      local: !LIVE,
-      to: LIVE ? CONTRACTS.futures : undefined,
+      title: `${t('openPosition')} · ${oSymbol}`,
+      to: CONTRACTS.futures,
       rows: [
+        [ar ? 'نوع الطلب' : 'Order type', order
+          ? (ar ? 'طلب حدي' : 'Limit order') : (ar ? 'طلب سوق' : 'Market order')],
+        ...(order ? [[ar ? 'السعر الحدي' : 'Limit price',
+          `${fmtPrice(order.limitPrice, oCoin.decimals)} USDT`] as [string, string]] : []),
         [t('directionLabel'), dirLabel],
-        [t('entryPrice'), `${fmtPrice(price, coin.decimals)} USDT`],
-        [t('leverage'), `${leverage}x`],
-        [t('marginLabel'), fmtUsdt(margin)],
-        [t('notional'), fmtUsdt(notional)],
-        [t('sizeLabel'), `${fmtNum(qty, 6)} ${symbol}`],
-        [t('liqPrice'), `${fmtPrice(estLiq, coin.decimals)} USDT`],
-        [t('stopLoss'), sl !== null ? `${fmtPrice(sl, coin.decimals)} USDT` : '—'],
-        [t('takeProfit'), tp !== null ? `${fmtPrice(tp, coin.decimals)} USDT` : '—'],
-        [t('openFee'), fmtUsdt(openFee)],
-        [t('futuresVolume'), fmtUsdt(notional)],
+        [t('entryPrice'), `${fmtPrice(oPrice, oCoin.decimals)} USDT`],
+        [t('leverage'), `${oLeverage}x`],
+        [t('marginLabel'), fmtUsdt(oMargin)],
+        [t('notional'), fmtUsdt(oNotional)],
+        [t('sizeLabel'), `${fmtNum(oQty, 6)} ${oSymbol}`],
+        [t('liqPrice'), `${fmtPrice(oLiq, oCoin.decimals)} USDT`],
+        [t('stopLoss'), oSl !== null ? `${fmtPrice(oSl, oCoin.decimals)} USDT` : '—'],
+        [t('takeProfit'), oTp !== null ? `${fmtPrice(oTp, oCoin.decimals)} USDT` : '—'],
+        [t('openFee'), fmtUsdt(oFee)],
+        [t('futuresVolume'), fmtUsdt(oNotional)],
       ],
-      feeLabel: t('openFee'), feeText: fmtUsdt(openFee),
-      networkFee: LIVE ? t('gasPaidInEth') : t('futuresLocalBadge'),
-      total: fmtUsdt(margin + openFee),
+      feeLabel: t('openFee'), feeText: fmtUsdt(oFee),
+      networkFee: t('gasPaidInEth'),
+      total: fmtUsdt(oMargin + oFee),
       after: () => { void refreshLive(); },
       action: async () => {
-        if (LIVE) {
-          const h = await openFuturesPositionOnchain({
-            symbol, isLong: direction === 'long', margin, leverage,
-            stopLoss: sl, takeProfit: tp,
-          });
-          addTx(`${t('navFutures')} ${t('openPosition')} ${symbol} ${dirLabel}`, h);
-          toast(t('positionOpened'), 'ok');
-          return h;
+        const h = await openFuturesPositionOnchain({
+          symbol: oSymbol, isLong: oDirection === 'long', margin: oMargin,
+          leverage: oLeverage, stopLoss: oSl, takeProfit: oTp,
+        });
+        if (order) {
+          persistLimitOrders(limitOrders.filter((x) => x.id !== order.id));
         }
-        const cur = stateRef.current;
-        const mark = pricesRef.current[symbol] ?? price;
-        const fee = feeOf(notionalOf(margin, leverage));
-        if (margin + fee > cur.balance) throw new Error('INSUFFICIENT');
-        const pos: FuturesPosition = {
-          id: `${Date.now()}-${Math.random()}`, symbol, direction, leverage,
-          margin, entryPrice: mark, qty: qtyOf(margin, leverage, mark),
-          stopLoss: sl, takeProfit: tp, openFee: fee, openedAt: Date.now(),
-        };
-        // Opening notional counts toward this wallet's cumulative
-        // futures volume (10 local points per 50,000 USDT).
-        const vol = recordFuturesVolume({
-          ...cur, balance: cur.balance - margin - fee,
-          positions: [pos, ...cur.positions],
-        }, pos.qty * pos.entryPrice);
-        const ptsNote = vol.pointsAwarded > 0
-          ? ` · +${vol.pointsAwarded} ${t('futuresVolumePoints')}` : '';
-        persist(withHistory(vol.state,
-          `${t('openPosition')}: ${symbol} ${dirLabel} ${leverage}x · ${fmtUsdt(margin)}${ptsNote}`));
-        addTx(`${t('navFutures')} ${t('openPosition')} ${symbol} ${dirLabel} (${t('futuresLocalBadge')})`);
-        toast(`${t('positionOpened')}${ptsNote}`, 'ok');
+        addTx(`${t('navFutures')} ${t('openPosition')} ${oSymbol} ${dirLabel}`, h);
+        toast(t('positionOpened'), 'ok');
+        return h;
       },
     });
   };
 
-  const closePos = (pos: FuturesPosition, fraction: number) => {
-    const mark = prices[pos.symbol] ?? pos.entryPrice;
-    const c = coinOf(pos.symbol);
-    const gross = pnlOf({ ...pos, qty: pos.qty * fraction }, mark);
-    const closeFee = feeOf(pos.qty * fraction * mark);
-    const dirLabel = pos.direction === 'long' ? t('longBtn') : t('shortBtn');
-    tx.confirm({
-      title: `${t('closePosition')} · ${pos.symbol}`,
-      local: true,
-      rows: [
-        [t('directionLabel'), dirLabel],
-        [t('entryPrice'), `${fmtPrice(pos.entryPrice, c.decimals)} USDT`],
-        [t('markPrice'), `${fmtPrice(mark, c.decimals)} USDT`],
-        [t('marginLabel'), fmtUsdt(pos.margin * fraction)],
-        [t('pnlLabel'), fmtUsdt(gross)],
-        [t('closeFee'), fmtUsdt(closeFee)],
-        [t('futuresVolume'), fmtUsdt(pos.qty * fraction * mark)],
-      ],
-      feeLabel: t('closeFee'), feeText: fmtUsdt(closeFee),
-      networkFee: t('futuresLocalBadge'),
-      total: fmtUsdt(Math.max(0, pos.margin * fraction + gross - closeFee)),
-      action: async () => {
-        const cur = stateRef.current;
-        const closed = closePosition(cur, pos.id, pricesRef.current[pos.symbol] ?? mark, fraction);
-        if (!closed) throw new Error('NO_POSITION');
-        const ptsNote = closed.pointsAwarded > 0
-          ? ` · +${closed.pointsAwarded} ${t('futuresVolumePoints')}` : '';
-        persist(withHistory(closed.state,
-          `${t('closePosition')}: ${pos.symbol} ${dirLabel} · ${fmtUsdt(closed.realized)}${ptsNote}`,
-          closed.realized));
-        addTx(`${t('navFutures')} ${t('closePosition')} ${pos.symbol} (${t('futuresLocalBadge')})`);
-        toast(`${t('positionClosed')}${ptsNote}`, 'ok');
-      },
-    });
+  // Place a limit order: saved on this device for this wallet, listed
+  // under Open Orders, executable once the price reaches the limit.
+  const placeLimitOrder = () => {
+    if (!address) { go('settings'); return; }
+    if (!canOpen) {
+      toast(slTpErr ? errText(new Error(slTpErr))
+        : limitPrice <= 0
+          ? (ar ? 'اكتب السعر الحدي أولًا.' : 'Enter the limit price first.')
+          : t('futuresInsufficient'), 'err');
+      return;
+    }
+    const order: LimitOrder = {
+      id: `${Date.now()}-${Math.random()}`, symbol, direction,
+      limitPrice, margin, leverage, stopLoss: sl, takeProfit: tp,
+      createdAt: Date.now(),
+    };
+    persistLimitOrders([order, ...limitOrders].slice(0, 50));
+    toast(ar
+      ? 'تم وضع الطلب الحدي. سيظهر في الأوامر المفتوحة، ونفّذه عندما يصل السعر إلى حدّك.'
+      : 'Limit order placed. It is listed under Open Orders; execute it when the price reaches your limit.', 'ok');
   };
 
-  // Live close paths: full close only (the contract has no partial
+  // Close paths: full close only (the contract has no partial
   // close / add-margin / SL-TP edit). triggerClose executes a
   // crossed stop-loss/take-profit; liquidate settles a position at
   // maintenance margin. All are real Robinhood Chain transactions.
@@ -340,7 +266,6 @@ export function FuturesPage() {
       : kind === 'liquidate' ? t('futuresLiquidate') : t('closePosition');
     tx.confirm({
       title: `${title} · ${pos.symbol}`,
-      local: false,
       to: CONTRACTS.futures,
       rows: [
         [t('directionLabel'), dirLabel],
@@ -381,7 +306,6 @@ export function FuturesPage() {
     }
     tx.confirm({
       title: ar ? 'نقل USDT إلى العقود الآجلة' : 'Transfer USDT to Futures',
-      local: false,
       to: CONTRACTS.futures,
       rows: [
         [ar ? 'المبلغ' : 'Amount', fmtUsdt(amount)],
@@ -427,7 +351,6 @@ export function FuturesPage() {
       title: byUid
         ? (ar ? 'سحب عبر UID (مجاني)' : 'Withdraw by UID (free)')
         : t('futuresWithdraw'),
-      local: false,
       to: CONTRACTS.futures,
       rows: [
         [t('futuresWithdraw'), fmtUsdt(amount)],
@@ -462,8 +385,8 @@ export function FuturesPage() {
     <>
       <div className="page-head">
         <div className="row wrap"><h1 style={{ margin: 0 }}>{t('navFutures')}</h1>
-          <TestnetBadge />{!LIVE && <DemoBadge />}</div>
-        <p>{LIVE ? t('futuresNote') : t('futuresLocalBadge')}</p>
+          <TestnetBadge /></div>
+        <p>{t('futuresNote')}</p>
       </div>
       {tx.element}
       <div className="grid cols-4 stats" style={{ marginBottom: 16 }}>
@@ -475,47 +398,86 @@ export function FuturesPage() {
 
       <div className="card bn-card">
         <FuturesMarket symbol={symbol} contractPrice={price} prices={prices} ar={ar}
-          onSelect={(sym) => { setSymbol(sym); setSlInput(''); setTpInput(''); }}
+          onSelect={(sym) => { setSymbol(sym); setSlInput(''); setTpInput(''); setLimitInput(''); }}
           positions={(
 
         <div className="bn-positions">
           <div className="bn-tabs">
-            <span className="bn-tab active">{t('positionsTitle')} ({LIVE ? livePositions.length : state.positions.length})</span>
-            <span className="bn-tab">{ar ? 'الأوامر المفتوحة' : 'Open Orders'} (0)</span>
+            <span className="bn-tab active">{t('positionsTitle')} ({livePositions.length})</span>
+            <span className="bn-tab">{ar ? 'الأوامر المفتوحة' : 'Open Orders'} ({address ? limitOrders.length : 0})</span>
           </div>
-          {LIVE
-            ? (!address || livePositions.length === 0
-              ? <Empty text={t('futuresNoPositions')} />
-              : livePositions.map((pos) => (
-                <OnchainPositionRow key={pos.id.toString()} pos={pos}
-                  mark={prices[pos.symbol] ?? pos.entryPrice}
-                  onClose={(kind) => liveClose(pos, kind)} />
-              )))
-            : (!address || state.positions.length === 0
+          {!address || livePositions.length === 0
             ? <Empty text={t('futuresNoPositions')} />
-            : state.positions.map((pos) => (
-              <PositionRow key={pos.id} pos={pos} mark={prices[pos.symbol] ?? pos.entryPrice}
-                onClose={(f) => closePos(pos, f)}
-                onUpdate={(next) => persist({
-                  ...stateRef.current,
-                  positions: stateRef.current.positions.map((p) => (p.id === pos.id ? next : p)),
-                })}
-                onAddMargin={(amount) => {
-                  const cur = stateRef.current;
-                  if (amount <= 0 || amount > cur.balance) {
-                    toast(t('futuresInsufficient'), 'err'); return;
-                  }
-                  persist({
-                    ...cur, balance: cur.balance - amount,
-                    positions: cur.positions.map((p) => (p.id === pos.id
-                      ? { ...p, margin: p.margin + amount } : p)),
-                  });
-                  toast(t('success'), 'ok');
-                }} />
-            )))}
+            : livePositions.map((pos) => (
+              <OnchainPositionRow key={pos.id.toString()} pos={pos}
+                mark={prices[pos.symbol] ?? pos.entryPrice}
+                onClose={(kind) => liveClose(pos, kind)} />
+            ))}
+          {address && limitOrders.length > 0 && (
+            <div style={{ marginTop: 14 }}>
+              <h3 style={{ margin: '0 0 8px' }}>
+                {ar ? 'الأوامر المفتوحة · طلبات حدية' : 'Open Orders · Limit orders'}
+              </h3>
+              {limitOrders.map((o) => {
+                const oCoin = coinOf(o.symbol);
+                const oPrice = prices[o.symbol] ?? oCoin.refPrice;
+                const reached = limitReached(o, oPrice);
+                return (
+                  <div key={o.id} className="card" style={{ marginBottom: 12 }}>
+                    <div className="row wrap">
+                      <b dir="ltr">{o.symbol}/USDT</b>
+                      <span className={`badge ${o.direction === 'long' ? 'live' : 'locked'}`}>
+                        {o.direction === 'long' ? t('longBtn') : t('shortBtn')} · {o.leverage}x</span>
+                      <span className={`badge ${reached ? 'live' : 'warn'}`}>
+                        {reached
+                          ? (ar ? 'وصل السعر إلى حدّك' : 'Limit reached')
+                          : (ar ? 'في الانتظار' : 'Waiting')}</span>
+                    </div>
+                    <div className="grid cols-3" style={{ marginTop: 10 }}>
+                      <div className="kv"><span className="k">{ar ? 'السعر الحدي' : 'Limit price'}</span>
+                        <span className="v num">{fmtPrice(o.limitPrice, oCoin.decimals)} USDT</span></div>
+                      <div className="kv"><span className="k">{ar ? 'السعر الآن' : 'Price now'}</span>
+                        <span className="v num">{fmtPrice(oPrice, oCoin.decimals)} USDT</span></div>
+                      <div className="kv"><span className="k">{t('marginLabel')}</span>
+                        <span className="v num">{fmtUsdt(o.margin)}</span></div>
+                    </div>
+                    <div className="row wrap" style={{ marginTop: 8 }}>
+                      <button type="button" className="btn sm primary" disabled={!reached}
+                        onClick={() => openPos(o)}>
+                        {ar ? 'تنفيذ الطلب الحدي' : 'Execute limit order'}</button>
+                      <span className="grow" />
+                      <button type="button" className="btn sm danger"
+                        onClick={() => persistLimitOrders(
+                          limitOrders.filter((x) => x.id !== o.id))}>
+                        {ar ? 'إلغاء الطلب' : 'Cancel order'}</button>
+                    </div>
+                  </div>
+                );
+              })}
+              <p className="small muted">{ar
+                ? 'الطلب الحدي محفوظ على هذا الجهاز لمحفظتك، ولا يخصم الهامش إلا عند التنفيذ بمعاملة تأكيد منك عندما يصل السعر إلى حدّك.'
+                : 'A limit order is saved on this device for your wallet; margin is only taken when you execute it with a confirmation transaction after the price reaches your limit.'}</p>
+            </div>
+          )}
         </div>
           )}>
 
+          <div className="bn-side" role="group"
+            aria-label={ar ? 'نوع الطلب' : 'Order type'} style={{ marginBottom: 8 }}>
+            <button type="button"
+              className={`bn-side-btn long${orderType === 'market' ? ' active' : ''}`}
+              aria-pressed={orderType === 'market'}
+              onClick={() => setOrderType('market')}>
+              {ar ? 'طلب سوق' : 'Market'}</button>
+            <button type="button"
+              className={`bn-side-btn short${orderType === 'limit' ? ' active' : ''}`}
+              aria-pressed={orderType === 'limit'}
+              onClick={() => {
+                setOrderType('limit');
+                if (!limitInput) setLimitInput(String(price));
+              }}>
+              {ar ? 'طلب حدي' : 'Limit'}</button>
+          </div>
           <div className="bn-side" role="group" aria-label={t('directionLabel')}>
             <button type="button" className={`bn-side-btn long${direction === 'long' ? ' active' : ''}`}
               aria-pressed={direction === 'long'} onClick={() => setDirection('long')}>
@@ -540,14 +502,14 @@ export function FuturesPage() {
                 onClick={() => setLeverage(v)}>{v}x</button>
             ))}
           </div>
-          {LIVE && maxLeverage < FUTURES_MAX_LEVERAGE && (
+          {maxLeverage < FUTURES_MAX_LEVERAGE && (
             <p className="small muted">{ar
               ? `العقد المنشور حاليًا حدّه ${maxLeverage}x؛ رافعة 150x تفتح تلقائيًا بعد إعادة نشر العقد المحدّث.`
               : `The deployed contract currently caps leverage at ${maxLeverage}x; 150x unlocks automatically after the updated contract is redeployed.`}</p>
           )}
           <div className="bn-avail">
             <span>{ar ? 'متاح' : 'Available'}</span>
-            <b className="num" dir="ltr">{address ? fmtUsdt(balance) : '—'}</b>
+            <b className="num" dir="ltr">{address ? fmtUsdt(available) : '—'}</b>
           </div>
           <label className="field" style={{ marginTop: 8 }}><span>{t('marginLabel')} (USDT)</span>
             <span className="row">
@@ -555,10 +517,31 @@ export function FuturesPage() {
                 value={marginInput} onChange={(e) => setMarginInput(e.target.value)} />
               {[25, 50, 100].map((pct) => (
                 <button key={pct} type="button" className="btn sm" disabled={!address}
-                  onClick={() => setMarginInput(String(Math.floor(balance * pct / 100)))}>
+                  onClick={() => setMarginInput(String(Math.floor(available * pct / 100)))}>
                   {pct}%</button>
               ))}
             </span></label>
+          {reserved > 0 && (
+            <p className="small muted">{ar
+              ? `محجوز للطلبات الحدية المفتوحة: ${fmtUsdt(reserved)}`
+              : `Reserved for open limit orders: ${fmtUsdt(reserved)}`}</p>
+          )}
+          {isLimit && (
+            <label className="field" style={{ marginTop: 8 }}>
+              <span>{ar ? 'السعر الحدي (USDT)' : 'Limit price (USDT)'}</span>
+              <span className="row">
+                <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
+                  value={limitInput} onChange={(e) => setLimitInput(e.target.value)}
+                  aria-label={ar ? 'السعر الحدي' : 'Limit price'} />
+                <button type="button" className="btn sm"
+                  onClick={() => setLimitInput(String(price))}>
+                  {ar ? 'السعر الآن' : 'Price now'}</button>
+              </span>
+              <span className="small muted">{ar
+                ? `السعر الآن ${fmtPrice(price, coin.decimals)} USDT. يُنفَّذ الطلب عندما ${direction === 'long' ? 'ينزل السعر إلى حدّك أو أقل' : 'يصعد السعر إلى حدّك أو أكثر'}، بتأكيد منك.`
+                : `Price now ${fmtPrice(price, coin.decimals)} USDT. The order executes when the price ${direction === 'long' ? 'falls to your limit or below' : 'rises to your limit or above'}, with your confirmation.`}</span>
+            </label>
+          )}
           <div className="grid cols-2">
             <label className="field"><span>{t('stopLoss')} (USDT)</span>
               <input className="input" dir="ltr" inputMode="decimal" placeholder="—"
@@ -573,14 +556,14 @@ export function FuturesPage() {
               <button key={pct} type="button" className="chip"
                 onClick={() => {
                   const d = direction === 'long' ? 1 : -1;
-                  setSlInput(String(+(price * (1 - d * pct / 100)).toFixed(coin.decimals)));
-                  setTpInput(String(+(price * (1 + d * pct / 100)).toFixed(coin.decimals)));
+                  setSlInput(String(+(entryPrice * (1 - d * pct / 100)).toFixed(coin.decimals)));
+                  setTpInput(String(+(entryPrice * (1 + d * pct / 100)).toFixed(coin.decimals)));
                 }}>
                 SL/TP ±{pct}%</button>
             ))}
             <span className="small muted">{ar
-              ? 'هامش معزول · أمر سوق · TP/SL عند الفتح'
-              : 'Isolated margin · Market order · TP/SL at open'}</span>
+              ? `هامش معزول · ${isLimit ? 'طلب حدي' : 'طلب سوق'} · TP/SL عند الفتح`
+              : `Isolated margin · ${isLimit ? 'Limit order' : 'Market order'} · TP/SL at open`}</span>
           </div>
           {slTpErr && <p className="small danger">{errText(new Error(slTpErr))}</p>}
           <div className="kv"><span className="k">{t('notional')}</span>
@@ -596,10 +579,13 @@ export function FuturesPage() {
               onClick={() => go('settings')}>{t('connectWallet')}</button>
           ) : (
             <button className={`bn-open ${direction}`} style={{ marginTop: 12 }}
-              disabled={!canOpen} onClick={openPos}>
-              {direction === 'long' ? t('longBtn') : t('shortBtn')}</button>
+              disabled={!canOpen}
+              onClick={() => (isLimit ? placeLimitOrder() : openPos())}>
+              {isLimit
+                ? (ar ? 'وضع طلب حدي' : 'Place limit order')
+                : (direction === 'long' ? t('longBtn') : t('shortBtn'))}</button>
           )}
-          {address && margin > 0 && margin + openFee > balance && (
+          {address && margin > 0 && margin + openFee > available && (
             <p className="small danger">{t('futuresInsufficient')}</p>)}
           {address && uidForAddress(address) && (
             <p className="small muted" style={{ marginTop: 10 }}>
@@ -621,7 +607,7 @@ export function FuturesPage() {
               : <>⏳ {t('futuresNextClaim')} <span className="num" dir="ltr">{countdown(faucetWait)}</span></>}
           </button>
         )}
-        {LIVE && address && (
+        {address && (
           <div style={{ marginTop: 16 }}>
             <h3>{ar ? 'نقل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures'}</h3>
             <p className="small muted">{ar
@@ -709,7 +695,7 @@ export function FuturesPage() {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h3>{t('futuresVolumePoints')}</h3>
-        <p className="small muted">{LIVE ? t('futuresVolumeNote') : t('futuresVolumeLocalNote')}</p>
+        <p className="small muted">{t('futuresVolumeNote')}</p>
         <Progress pct={address ? volProgress.pct : 0} />
         <p className="small" style={{ marginTop: 8 }}>
           {t('futuresVolumeToNext')}:{' '}
@@ -726,108 +712,14 @@ export function FuturesPage() {
             <span className="v num">{address
               ? `+${fmtNum(volProgress.volumePoints, 0)} ${t('points')}` : '—'}</span></div>
         </div>
-        {LIVE && <p className="xs muted" style={{ marginTop: 8 }}>
-          {t('futuresVolumeLocalNote')} (+{FUTURES_VOLUME_POINTS_PER_THRESHOLD} / {fmtNum(FUTURES_VOLUME_POINTS_THRESHOLD_USDT, 0)} USDT)</p>}
+        <p className="xs muted" style={{ marginTop: 8 }}>
+          +{FUTURES_VOLUME_POINTS_PER_THRESHOLD} / {fmtNum(FUTURES_VOLUME_POINTS_THRESHOLD_USDT, 0)} USDT</p>
       </div>
-      {!LIVE && address && state.history.length > 0 && (
-        <div className="card" style={{ marginTop: 16 }}>
-          <h2>{t('futuresHistory')}</h2>
-          <div className="list">
-            {state.history.slice(0, 20).map((h) => (
-              <div key={h.id} className="list-item">
-                <span className="grow small">{h.text}</span>
-                <span className="xs muted">{new Date(h.at).toLocaleString(lang)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </>
   );
 }
 
-function PositionRow({ pos, mark, onClose, onUpdate, onAddMargin }: {
-  pos: FuturesPosition; mark: number;
-  onClose: (fraction: number) => void;
-  onUpdate: (next: FuturesPosition) => void;
-  onAddMargin: (amount: number) => void;
-}) {
-  const { t, errText, toast } = useApp();
-  const c = coinOf(pos.symbol);
-  const pnl = pnlOf(pos, mark);
-  const roe = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
-  const [sl, setSl] = useState(pos.stopLoss?.toString() ?? '');
-  const [tp, setTp] = useState(pos.takeProfit?.toString() ?? '');
-  const [addAmt, setAddAmt] = useState('');
-  useEffect(() => {
-    setSl(pos.stopLoss?.toString() ?? '');
-    setTp(pos.takeProfit?.toString() ?? '');
-  }, [pos.stopLoss, pos.takeProfit]);
-  const saveSlTp = () => {
-    const slV = sl.trim() === '' ? null : Number(sl);
-    const tpV = tp.trim() === '' ? null : Number(tp);
-    const err = (slV !== null && !Number.isFinite(slV)) || (tpV !== null && !Number.isFinite(tpV))
-      ? 'INVALID_SL' : slTpError(pos.direction, mark, slV, tpV);
-    if (err) { toast(errText(new Error(err)), 'err'); return; }
-    onUpdate({ ...pos, stopLoss: slV, takeProfit: tpV });
-    toast(t('success'), 'ok');
-  };
-  return (
-    <div className="card" style={{ marginBottom: 12 }}>
-      <div className="row wrap">
-        <b>{pos.symbol} / USDT</b>
-        <span className={`badge ${pos.direction === 'long' ? 'live' : 'locked'}`}>
-          {pos.direction === 'long' ? t('longBtn') : t('shortBtn')} · {pos.leverage}x</span>
-        <span className="grow" />
-        <b className="num futures-pnl" style={{ color: pnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-          {fmtUsdt(pnl)} ({roe >= 0 ? '+' : ''}{roe.toFixed(2)}%)</b>
-      </div>
-      <div className="grid cols-3" style={{ marginTop: 10 }}>
-        <div className="kv"><span className="k">{t('entryPrice')}</span>
-          <span className="v num">{fmtPrice(pos.entryPrice, c.decimals)}</span></div>
-        <div className="kv"><span className="k">{t('markPrice')}</span>
-          <span className="v num">{fmtPrice(mark, c.decimals)}</span></div>
-        <div className="kv"><span className="k">{t('liqPrice')}</span>
-          <span className="v num">{fmtPrice(liquidationPrice(pos), c.decimals)}</span></div>
-        <div className="kv"><span className="k">{t('marginLabel')}</span>
-          <span className="v num">{fmtUsdt(pos.margin)}</span></div>
-        <div className="kv"><span className="k">{t('sizeLabel')}</span>
-          <span className="v num">{fmtNum(pos.qty, 6)} {pos.symbol}</span></div>
-        <div className="kv"><span className="k">{t('openFee')}</span>
-          <span className="v num">{fmtUsdt(pos.openFee)}</span></div>
-      </div>
-      <div className="grid cols-3" style={{ marginTop: 8 }}>
-        <label className="field"><span>{t('stopLoss')}</span>
-          <input className="input" dir="ltr" inputMode="decimal" placeholder="—"
-            value={sl} onChange={(e) => setSl(e.target.value)} /></label>
-        <label className="field"><span>{t('takeProfit')}</span>
-          <input className="input" dir="ltr" inputMode="decimal" placeholder="—"
-            value={tp} onChange={(e) => setTp(e.target.value)} /></label>
-        <label className="field"><span>{t('addMargin')} (USDT)</span>
-          <span className="row">
-            <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
-              value={addAmt} onChange={(e) => setAddAmt(e.target.value)} />
-            <button type="button" className="btn sm"
-              onClick={() => { onAddMargin(Number(addAmt) || 0); setAddAmt(''); }}>
-              {t('addMargin')}</button>
-          </span></label>
-      </div>
-      <div className="row wrap" style={{ marginTop: 8 }}>
-        <button type="button" className="btn sm" onClick={saveSlTp}>{t('slTpSave')}</button>
-        <span className="grow" />
-        <span className="small muted">{t('partialClose')}:</span>
-        {[0.25, 0.5].map((f) => (
-          <button key={f} type="button" className="btn sm" onClick={() => onClose(f)}>
-            {f * 100}%</button>
-        ))}
-        <button type="button" className="btn sm danger" onClick={() => onClose(1)}>
-          {t('closePosition')}</button>
-      </div>
-    </div>
-  );
-}
-
-/** Live on-chain position: SL/TP are fixed at open (shown read-only),
+/** On-chain position: SL/TP are fixed at open (shown read-only),
  *  close is full only. When the contract price has crossed SL/TP a
  *  triggerClose button appears; when the mark reaches the contract
  *  liquidation price (pnl eaten to maintenance margin) a liquidate

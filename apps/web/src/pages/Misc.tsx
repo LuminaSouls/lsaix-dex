@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { OfficialLinksList } from '../components/OfficialLinks';
 import {
-  ALL_TOKENS, BUILTIN_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, GAS_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
-  LOGO_IMAGE, badgesDeployed, contractLabel, tokenDisplayName,
+  BUILTIN_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, FAUCET_EST_FEE_ETH, GAS_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
+  LOGO_IMAGE, contractLabel, refPriceTusdc, tokenDisplayName,
   EXPLORER_URL, GAS_FAUCET_URL, OWNER_ADDRESS, SUPPORT_EMAIL, TRADING_CHAIN_ID, ZERO, explorerAddressUrl, explorerTxUrl, type ContractKey,
 } from '../config';
 import { formatUnits, type Address } from 'viem';
@@ -10,29 +10,25 @@ import {
   boundedInt, downloadText, generatePromoCode, isAddressLike, isTxHash,
 } from '../lib/security';
 import {
-  demoLeaderboard, rankEntries, eligibleBelowTop500, drawRandomWinners,
+  rankEntries, eligibleBelowTop500, drawRandomWinners,
   listHashOf, seedCommitmentOf, toCsv, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
   type LeaderboardConfig,
 } from '../lib/leaderboard';
-import { demoModRecordOf, demoTotalStaked } from '../lib/demo';
-import { readModRecord } from '../lib/onchain';
+import { readLeaderboard, readModRecord, readPresaleCount, type EscrowCase, type ModRecord } from '../lib/onchain';
 import { useCallback, useEffect, useRef } from 'react';
 import { LANGS } from '../i18n';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { DemoBadge, Empty, NavIcon, Stat, TestnetBadge, TokenIcon } from '../components/ui';
+import { Empty, NavIcon, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import { WalletStartCard } from '../components/WalletStart';
-import {
-  FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH, demoAwardManual, demoCreateCode, demoDeactivateCode,
-  demoFaucet, demoReviewDiscord, demoReviewSocial, demoValueTusdc,
-} from '../lib/demo';
 import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, parseAmount, shortAddr, timeAgo } from '../lib/format';
-import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, registerReferralCodeOnchain, resolveUidOnchain, sendOnchain, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
-import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
+import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, registerReferralCodeOnchain, resolveUidOnchain, sendOnchain, readFeeBps, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
+import { fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
 import { qrMatrix } from '../lib/qr';
 import { addressFromUid, isNumericUid, uidForAddress } from '../lib/uid';
 import {
-  hasWalletPassword, privateKeyFromSecret, setWalletPassword, walletPasswordError,
+  changeWalletPassword, hasWalletPassword, privateKeyFromSecret,
+  setWalletPassword, walletPasswordError,
 } from '../lib/localWallet';
 import { ReferralAdmin } from '../components/Referral';
 import { loadSettings, saveSettings } from '../lib/settings';
@@ -45,7 +41,7 @@ import { LegalLinks } from '../components/Legal';
 
 export function WalletPage() {
   const app = useApp();
-  const { t, demo, setDemo, deployed, address, chainId, connect, disconnect, connecting, toast, errText, addTx, lang, resetDemo, refreshOnchain, onchainBalances, onchainPoints, go } = app;
+  const { t, address, chainId, connect, disconnect, connecting, toast, errText, addTx, lang, refreshOnchain, onchainBalances, onchainPoints, go } = app;
   const tx = useTxConfirm();
   const [busy, setBusy] = useState(false);
   const [walletPanel, setWalletPanel] = useState<'send' | 'receive' | null>(null);
@@ -54,28 +50,26 @@ export function WalletPage() {
   const [faucetCooldownSec, setFaucetCooldownSec] = useState(86400);
   const ar = lang === 'ar';
   // Refresh real balances every time the wallet page opens (and when the
-  // account changes); until they land, balances are "loading", never demo.
+  // account changes); until they land, balances are "loading".
   useEffect(() => { void refreshOnchain(); }, [refreshOnchain]);
-  const balancesLoaded = !deployed || onchainBalances !== null;
-  const bal = (sym: string): bigint => deployed
-    ? (onchainBalances?.[sym] ?? 0n) : BigInt(demo.balances[sym] ?? '0');
-  // Live: only real Robinhood Chain tokens. Demo launch tokens exist in demo only.
-  const tokenList = deployed ? BUILTIN_TOKENS : ALL_TOKENS;
+  const balancesLoaded = onchainBalances !== null;
+  const bal = (sym: string): bigint => onchainBalances?.[sym] ?? 0n;
+  const tokenList = BUILTIN_TOKENS;
   const rows = tokenList.map((tok) => {
     const b = bal(tok.symbol);
-    const val = Number(demoValueTusdc(demo, tok.symbol, b)) / 1e6;
-    const price = b > 0n ? val / (Number(b) / 10 ** tok.decimals) : Number(demoValueTusdc(demo, tok.symbol, 10n ** BigInt(tok.decimals))) / 1e6;
+    const price = refPriceTusdc(tok.symbol);
+    const val = (Number(b) / 10 ** tok.decimals) * price;
     return { tok, b, val, price };
   }).sort((x, y) => y.val - x.val);
   const total = rows.reduce((a, r) => a + r.val, 0);
   const loadFaucetStatus = useCallback(async () => {
-    if (!deployed || !address) return;
+    if (!address) return;
     const st = await readFaucetStatus(address).catch(() => null);
     if (!st) return;
     setFaucetCooldownSec(Number(st.cooldownSec));
     // Never let a lagging RPC read erase the just-claimed countdown.
     setFaucetReadyAt((prev) => Math.max(prev, st.readyAtMs));
-  }, [deployed, address]);
+  }, [address]);
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
@@ -84,14 +78,12 @@ export function WalletPage() {
     setFaucetReadyAt(0);
     void loadFaucetStatus();
   }, [loadFaucetStatus]);
-  const cooldownLeft = deployed
-    ? faucetReadyAt - now
-    : demo.lastFaucetAt > 0 ? FAUCET_COOLDOWN_MS - (now - demo.lastFaucetAt) : 0;
+  const cooldownLeft = faucetReadyAt - now;
   const cooldownText = `${String(Math.floor(Math.max(0, cooldownLeft) / 3600000)).padStart(2, '0')}:${String(Math.floor(Math.max(0, cooldownLeft) / 60000) % 60).padStart(2, '0')}:${String(Math.floor(Math.max(0, cooldownLeft) / 1000) % 60).padStart(2, '0')}`;
-  // Faucet gating uses ONLY the confirmed real ETH balance: never
-  // the demo ledger, and never while balances are still loading.
-  const realEth = deployed ? onchainBalances?.ETH : undefined;
-  const ethConfirmedZero = deployed && !!address && onchainBalances !== null
+  // Faucet gating uses ONLY the confirmed real ETH balance, and
+  // never while balances are still loading.
+  const realEth = onchainBalances?.ETH;
+  const ethConfirmedZero = !!address && onchainBalances !== null
     && (onchainBalances.ETH ?? 0n) === 0n;
   /* ---- send ---- */
   const [sendSym, setSendSym] = useState('SOUL');
@@ -120,7 +112,7 @@ export function WalletPage() {
   const sendDest = sendMode === 'uid' ? (uidResolved ?? '') : sendToTrim;
   const sendSelf = !!address && sendDest.toLowerCase() === address.toLowerCase();
   // Sending the full ETH balance can never cover gas on top.
-  const sendEthAll = deployed && sendTok.symbol === 'ETH' && sendRaw >= sendBalance && sendRaw > 0n;
+  const sendEthAll = sendTok.symbol === 'ETH' && sendRaw >= sendBalance && sendRaw > 0n;
   const sendValid = isAddressLike(sendDest) && !sendSelf && sendRaw > 0n
     && sendRaw <= sendBalance && !sendEthAll && balancesLoaded && !busy;
   const doSend = () => {
@@ -138,22 +130,16 @@ export function WalletPage() {
           : [[ar ? 'إلى' : 'To', shortAddr(to)] as [string, string]]),
       ],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       total: `${fmtRaw(amount, sym, 6)} ${sym}`,
       action: async () => {
         setBusy(true);
         try {
-          if (deployed) {
-            if (!address) { await connect(); return; }
-            const h = await sendOnchain(sym, to, amount);
-            addTx(`${t('send')} ${fmtRaw(amount, sym, 6)} ${sym} → ${shortAddr(to)}`, h);
-            toast(t('txSent'), 'ok'); setSendAmt(''); void refreshOnchain();
-            return h;
-          }
-          setDemo({ ...demo, balances: { ...demo.balances,
-            [sym]: (BigInt(demo.balances[sym] ?? '0') - amount).toString() } });
-          addTx(`${t('send')} ${fmtRaw(amount, sym, 6)} ${sym} → ${shortAddr(to)} (${t('demoBadge')})`);
-          toast(t('success'), 'ok'); setSendAmt('');
+          if (!address) { await connect(); return; }
+          const h = await sendOnchain(sym, to, amount);
+          addTx(`${t('send')} ${fmtRaw(amount, sym, 6)} ${sym} → ${shortAddr(to)}`, h);
+          toast(t('txSent'), 'ok'); setSendAmt(''); void refreshOnchain();
+          return h;
         } finally { setBusy(false); }
       },
     });
@@ -163,23 +149,16 @@ export function WalletPage() {
   const [nftErr, setNftErr] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    if (!deployed) {
-      setOwnedBadges(demo.badges.list
-        .filter((b) => demo.badges.owned.includes(b.id))
-        .map((b) => demoBadgeView(b, true, false)));
-      setNftErr(null);
-      return undefined;
-    }
-    if (!badgesDeployed || !address) { setOwnedBadges(null); return undefined; }
+    if (!address) { setOwnedBadges(null); return undefined; }
     setOwnedBadges(null);
     fetchBadges(address)
       .then((all) => { if (live) { setOwnedBadges(all.filter((b) => b.owned)); setNftErr(null); } })
       .catch((e) => { if (live) { setOwnedBadges([]); setNftErr(errText(e)); } });
     return () => { live = false; };
-  }, [deployed, address, demo.badges, errText]);
+  }, [address, errText]);
   const qr = address ? qrMatrix(address) : null;
   const claim = () => {
-    if (deployed && !address) { go('settings'); return; }
+    if (!address) { go('settings'); return; }
     if (ethConfirmedZero || cooldownLeft > 0) return;
     tx.confirm({
       title: t('claimFaucet'),
@@ -198,15 +177,10 @@ export function WalletPage() {
       action: async () => {
         setBusy(true);
         try {
-          if (deployed) {
-            if (!address) { await connect(); throw new Error('NO_WALLET'); }
-            const h = await claimFaucetOnchain();
-            await waitForTx(h);
-            addTx(t('claimFaucet'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
-          }
-          setDemo(demoFaucet(demo));
-          addTx(`${t('claimFaucet')} (${t('demoBadge')})`);
-          toast(t('success'), 'ok');
+          if (!address) { await connect(); throw new Error('NO_WALLET'); }
+          const h = await claimFaucetOnchain();
+          await waitForTx(h);
+          addTx(t('claimFaucet'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
         } finally { setBusy(false); }
       },
     });
@@ -214,15 +188,13 @@ export function WalletPage() {
   return (
     <>
       <div className="page-head">
-        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('wallet')}</h1><TestnetBadge /><DemoBadge /></div>
+        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('wallet')}</h1><TestnetBadge /></div>
         <p>{t('walletNote')}</p>
       </div>
       {tx.element}
       <div className="grid cols-3 stats" style={{ marginBottom: 16 }}>
         <Stat k={t('totalValue')} v={balancesLoaded ? fmtUsdCompact(total) : '…'} />
-        <Stat k={t('myPoints')} v={deployed
-          ? (onchainPoints !== null ? fmtNum(Number(onchainPoints), 0) : '…')
-          : fmtNum(demo.rewards.points, 0)} />
+        <Stat k={t('myPoints')} v={onchainPoints !== null ? fmtNum(Number(onchainPoints), 0) : '…'} />
         <Stat k={t('network')} v="Robinhood Chain Testnet" />
       </div>
       {address && uidForAddress(address) && (
@@ -345,7 +317,7 @@ export function WalletPage() {
             <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
               value={sendAmt} onChange={(e) => setSendAmt(e.target.value)} />
             <button className="btn sm" disabled={!balancesLoaded || sendBalance === 0n} onClick={() => {
-              const maxRaw = deployed && sendTok.symbol === 'ETH'
+              const maxRaw = sendTok.symbol === 'ETH'
                 ? (sendBalance > 500000000000000n ? sendBalance - 500000000000000n : 0n)
                 : sendBalance;
               setSendAmt(formatUnits(maxRaw, sendTok.decimals));
@@ -361,7 +333,7 @@ export function WalletPage() {
           <span className="v mono small" dir="ltr">{sendMode === 'uid'
             ? `UID ${sendToTrim || '—'}${uidResolved ? ` · ${shortAddr(uidResolved)}` : ''}`
             : (sendToTrim ? shortAddr(sendToTrim) : '—')}</span></div>
-        {deployed && !address ? (
+        {!address ? (
           <button className="btn primary big block" onClick={() => go('settings')}>
             {t('connectWallet')}</button>
         ) : (
@@ -419,11 +391,9 @@ export function WalletPage() {
       <div className="trade-layout">
         <div className="card" id="sec-portfolio">
           <h2>{t('portfolio')}</h2>
-          {deployed && (
-            <p className="small muted">{ar
-              ? 'الأرصدة هنا من شبكة Robinhood Chain التجريبية مباشرة (أرصدة السلسلة لمحفظتك)، وليست أرصدة محاكاة.'
-              : 'Balances here come straight from the Robinhood Chain testnet (your on-chain wallet balances) — never simulation balances.'}</p>
-          )}
+          <p className="small muted">{ar
+            ? 'الأرصدة هنا من شبكة Robinhood Chain التجريبية مباشرة (أرصدة السلسلة لمحفظتك).'
+            : 'Balances here come straight from the Robinhood Chain testnet (your on-chain wallet balances).'}</p>
           <div className="table-wrap"><table className="tbl">
             <thead><tr><th>{t('asset')}</th><th>{t('balance')}</th><th>{t('price')}</th><th>{t('value')}</th><th aria-label={t('send')} /></tr></thead>
             <tbody>
@@ -441,8 +411,7 @@ export function WalletPage() {
                 </tr>
               ))}
             </tbody></table></div>
-          {deployed && (
-            <>
+          <>
               <div style={{ height: 16 }} />
               <h3>{t('myPositions')}</h3>
               {(app.onchainPools ?? []).filter((x) => x.lpMine > 0n).length === 0
@@ -461,8 +430,7 @@ export function WalletPage() {
                       <span className="grow"><b>#{x.id}</b></span>
                       <span className="num">{fmtRaw(x.amount, 'SOUL', 6)} SOUL · {(x.aprBps / 100).toFixed(0)}%</span>
                     </div>))}</div>}
-            </>
-          )}
+          </>
           <div style={{ height: 16 }} />
           <h3 id="sec-history">{t('txHistory')}</h3>
           {app.txs.length === 0 ? <Empty text={t('noTx')} /> : (
@@ -470,7 +438,7 @@ export function WalletPage() {
               {app.txs.map((tx) => (
                 <div key={tx.id} className="list-item">
                   <span className="grow small">{tx.label}<br />
-                    <span className="xs muted">{timeAgo(tx.at, lang)}{tx.demo ? ` · ${t('demoBadge')}` : ''}</span></span>
+                    <span className="xs muted">{timeAgo(tx.at, lang)}</span></span>
                   {tx.hash && isTxHash(tx.hash) && <a className="small" target="_blank" rel="noopener noreferrer"
                     href={explorerTxUrl(tx.hash)}>{t('viewTx')} ↗</a>}
                 </div>
@@ -494,7 +462,6 @@ export function WalletPage() {
               </>
             ) : (
               <>
-                <p className="small muted">{t('exploreDemo')} · {t('demoAccount')}</p>
                 <button className="btn primary big block" onClick={() => go('settings')}>
                   {t('connectWallet')}
                 </button>
@@ -513,13 +480,13 @@ export function WalletPage() {
                 </div>
               ))}
             </div>
-            {deployed && (
+            {(
               <div className="kv"><span className="k">{ar ? 'رصيد ETH الحقيقي' : 'Real ETH balance'}</span>
                 <span className="v num">{!address ? '—'
                   : realEth === undefined ? t('loading')
                     : `${fmtRaw(realEth, 'ETH', 6)} ETH`}</span></div>
             )}
-            {deployed && address && realEth === undefined && (
+            {address && realEth === undefined && (
               <p className="small muted">{ar ? 'نحدّث رصيدك الفعلي من الشبكة…' : 'Refreshing your real balance from the network…'}</p>)}
             {ethConfirmedZero && (
               <p className="small">⚠️ {ar
@@ -531,7 +498,7 @@ export function WalletPage() {
                 <a key={f.url} className="btn sm" href={f.url} target="_blank" rel="noopener noreferrer">{f.name} ↗</a>
               ))}
             </div>
-            {deployed && !address ? (
+            {!address ? (
               <button className="btn primary big block" onClick={() => go('settings')}>
                 {t('connectWallet')}
               </button>
@@ -542,7 +509,7 @@ export function WalletPage() {
                   : t('claimFaucet')}
               </button>
             )}
-            {deployed && address && (
+            {address && (
               <button className="btn ghost block" style={{ marginTop: 8 }}
                 onClick={() => void refreshOnchain()}>
                 {ar ? 'تحديث الأرصدة' : 'Refresh balances'}</button>
@@ -553,7 +520,7 @@ export function WalletPage() {
               <NavIcon name="nft" size={20} />{ar ? 'شاراتي المسكوكة' : 'My minted badges'}</span></h3>
             <p className="small muted">{t('badgeWalletNote')}</p>
             {nftErr && <div className="notice danger">{nftErr}</div>}
-            {deployed && !address ? (
+            {!address ? (
               <p className="small muted">{ar
                 ? 'أنشئ محفظة أو استردها لعرض الشارات المسكوكة في محفظتك.'
                 : 'Create or recover your wallet to see the badges minted in it.'}</p>
@@ -582,7 +549,7 @@ export function WalletPage() {
                           aria-hidden>⬟</div>
                       )}
                       <b className="small" style={{ display: 'block', marginTop: 8 }}>{badgeDisplayName(b.name, lang)}</b>
-                      <span className="xs muted">#{b.id} · {t('badgeOwned')}{b.demo ? ` · ${t('demoBadge')}` : ''}</span>
+                      <span className="xs muted">#{b.id} · {t('badgeOwned')}</span>
                     </div>
                   );
                 })}
@@ -593,13 +560,6 @@ export function WalletPage() {
               {t('badgeGoGallery')}
             </button>
           </div>
-          {!deployed && (
-            <div className="card">
-              <h3>{t('resetDemo')}</h3>
-              <p className="small muted">{t('resetDemoNote')}</p>
-              <button className="btn danger" onClick={() => { resetDemo(); toast(t('success'), 'ok'); }}>{t('resetDemo')}</button>
-            </div>
-          )}
         </div>
       </div>
     </>
@@ -674,13 +634,13 @@ export function WarnedBanner() {
 
 export function BannedPage() {
   const app = useApp();
-  const { t, modRecord, escrowCase: c, lang, toast, errText, deployed, address, doModAction } = app;
+  const { t, modRecord, escrowCase: c, lang, toast, errText } = app;
   const [text, setText] = useState(''); const [evidence, setEvidence] = useState('');
   const [contact, setContact] = useState(''); const [busy, setBusy] = useState(false);
   const tx = useTxConfirm();
   if (!modRecord || modRecord.status !== 2) return null;
-  const soul = c ? (typeof c.soul === 'bigint' ? c.soul : BigInt(c.soul)) : 0n;
-  const eth = c ? (typeof c.eth === 'bigint' ? c.eth : BigInt(c.eth)) : 0n;
+  const soul = c ? c.soul : 0n;
+  const eth = c ? c.eth : 0n;
   const statusKey = c?.status === 1 ? 'escrowStatusAppeal' : c?.status === 2 ? 'escrowStatusReturned'
     : c?.status === 3 ? 'escrowStatusRejected' : c?.status === 4 ? 'escrowStatusReleased'
       : 'escrowStatusSeized';
@@ -699,14 +659,6 @@ export function BannedPage() {
             <a className="btn sm" href={OFFICIAL_LINKS.discord} target="_blank" rel="noopener noreferrer">{t('appealDiscord')} ↗</a>
             <a className="btn sm" href={OFFICIAL_LINKS.website} target="_blank" rel="noopener noreferrer">{t('website')} ↗</a>
           </div>
-          {!deployed && (
-            <button className="btn sm" style={{ marginTop: 12 }} onClick={() => {
-              const target = (address ?? '0x000000000000000000000000000000000000dEaD') as Address;
-              tx.confirm({ title: t('demoUnbanSelf'), rows: [[t('txFrom'), shortAddr(target)]],
-                platformFeeSoul: null, networkFee: '~0.0003 ETH',
-                action: () => doModAction('unban', target, 'demo self-test') });
-            }}>{t('demoUnbanSelf')}</button>
-          )}
         </div>
         <div className="grid" style={{ gap: 16 }}>
           {c && (
@@ -737,7 +689,7 @@ export function BannedPage() {
               <button className="btn primary big block" disabled={busy || !text.trim()} onClick={() => {
                 tx.confirm({ title: t('appealTitle'), rows: [[t('caseId'), `#${c.id}`]],
                   platformFeeSoul: null,
-                  networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+                  networkFee: t('gasPaidInEth'),
                   action: async () => { setBusy(true);
                     try { await app.doSubmitAppeal(c.id, text, evidence.trim(), contact.trim());
                       toast(t('appealSent'), 'ok'); }
@@ -771,7 +723,7 @@ const loadFaucetRefillSettings = (): FaucetRefillSettings => {
  *  project wallet — nobody else's funds can be moved). */
 function FaucetAdminMonitor() {
   const app = useApp();
-  const { t, deployed, isOwner, toast, errText, addTx } = app;
+  const { t, isOwner, toast, errText, addTx } = app;
   const tx = useTxConfirm();
   const [settings, setSettings] = useState<FaucetRefillSettings>(loadFaucetRefillSettings);
   const [inventory, setInventory] = useState<FaucetInventoryItem[]>([]);
@@ -783,16 +735,15 @@ function FaucetAdminMonitor() {
     try { localStorage.setItem(FAUCET_REFILL_KEY, JSON.stringify(next)); } catch { /* ignore */ }
   };
   const refresh = useCallback(async () => {
-    if (!deployed) return;
     const inv = await readFaucetInventory().catch(() => [] as FaucetInventoryItem[]);
     setInventory(inv);
-  }, [deployed]);
+  }, []);
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
-    if (!deployed || !settings.enabled) return undefined;
+    if (!settings.enabled) return undefined;
     const id = setInterval(() => { void refresh(); }, 60000);
     return () => clearInterval(id);
-  }, [deployed, settings.enabled, refresh]);
+  }, [settings.enabled, refresh]);
   const low = inventory.filter((x) => x.claimsLeft !== null && x.claimsLeft < BigInt(settings.thresholdClaims));
   const refillItems = inventory
     .filter((x) => x.claimsLeft !== null && x.claimsLeft < BigInt(settings.targetClaims))
@@ -836,7 +787,6 @@ function FaucetAdminMonitor() {
       openRefill();
     }
   }, [settings.enabled, low, isOwner, toast, t, openRefill]);
-  if (!deployed) return null;
   return (
     <div className="card glow">
       <h2>{t('faucetRefillSettings')}</h2>
@@ -880,12 +830,17 @@ function FaucetAdminMonitor() {
 
 export function AdminPage() {
   const app = useApp();
-  const { t, demo, setDemo, deployed, address, connect, isOwner, demoAdmin, setDemoAdmin, adminUnlocked, toast, errText, addTx, lang, go } = app;
+  const { t, address, isOwner, adminUnlocked, toast, errText, addTx, lang, go } = app;
   const [code, setCode] = useState('');
   const [pts, setPts] = useState('100');
   const [maxUsers, setMaxUsers] = useState('50');
   const [expiry, setExpiry] = useState('30');
-  const [fee, setFee] = useState(String(demo.rewards.feeBps));
+  const [fee, setFee] = useState('250');
+  const [presaleCount, setPresaleCount] = useState<number | null>(null);
+  useEffect(() => {
+    readFeeBps().then((v) => setFee(String(Number(v)))).catch(() => undefined);
+    readPresaleCount().then((v) => setPresaleCount(Number(v))).catch(() => undefined);
+  }, []);
   const [awardAmt, setAwardAmt] = useState('50');
   const [awardAddr, setAwardAddr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -893,7 +848,7 @@ export function AdminPage() {
   const run = (fn: () => Promise<void> | void, title?: string, rows?: [string, string][]) => {
     tx.confirm({ title: title ?? t('admin'), rows: rows ?? [[t('admin'), t('confirm')]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } } });
   };
   if (!adminUnlocked) {
@@ -905,32 +860,22 @@ export function AdminPage() {
           <div className="kv"><span className="k">{t('connected')}</span><span className="v mono">{address ?? '—'}</span></div>
           <div style={{ height: 12 }} />
           {!address && <button className="btn primary big block" onClick={() => go('settings')}>{t('connectWallet')}</button>}
-          {!deployed && (
-            <label className="row" style={{ marginTop: 16, cursor: 'pointer', minHeight: 44 }}>
-              <input type="checkbox" checked={demoAdmin} onChange={(e) => setDemoAdmin(e.target.checked)}
-                style={{ width: 22, height: 22 }} />
-              <span>{t('demoAdminToggle')}</span><span className="badge demo">{t('demoBadge')}</span>
-            </label>
-          )}
         </div>
       </>
     );
   }
-  const feesUsd = Object.entries(demo.rewards.feesCollected)
-    .reduce((a, [sym, raw]) => a + Number(demoValueTusdc(demo, sym, BigInt(raw))) / 1e6, 0);
   const genCode = () => setCode(generatePromoCode()); // CSPRNG, 60 bits
   return (
     <>
       <div className="page-head">
-        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('admin')}</h1><TestnetBadge /><DemoBadge />
-          {isOwner && <span className="badge testnet">{t('ownerWallet')}</span>}
-          {!isOwner && demoAdmin && <span className="badge demo">{t('demoAdminToggle')}</span>}</div>
+        <div className="row wrap"><h1 style={{ margin: 0 }}>{t('admin')}</h1><TestnetBadge />
+          {isOwner && <span className="badge testnet">{t('ownerWallet')}</span>}</div>
       </div>
       <div className="grid cols-4 stats" style={{ marginBottom: 16 }}>
-        <Stat k={t('statsUsers')} v={deployed ? '—' : fmtNum(demo.usersBase, 0)} />
-        <Stat k={t('totalTx')} v={deployed ? '—' : fmtNum(demo.txCountBase, 0)} />
-        <Stat k={t('statsPoints')} v={deployed ? '—' : fmtNum(demo.rewards.points, 0)} />
-        <Stat k={t('feesCollected')} v={deployed ? '—' : fmtUsdCompact(feesUsd)} />
+        <Stat k={t('statsUsers')} v="—" />
+        <Stat k={t('totalTx')} v="—" />
+        <Stat k={t('statsPoints')} v="—" />
+        <Stat k={t('feesCollected')} v="—" />
       </div>
       <div className="grid cols-2">
         <div className="card glow">
@@ -956,49 +901,20 @@ export function AdminPage() {
             if ([p, m, ex].some(Number.isNaN) || !/^[A-Z0-9-]{4,64}$/.test(code.trim().toUpperCase())) {
               throw new Error('INVALID_CODE_PARAMS');
             }
-            if (deployed) {
-              const h = await createCodeOnchain(code, p, m, ex);
-              addTx(`${t('createPromo')}: ${code}`, h); toast(t('txSent'), 'ok');
-            } else {
-              setDemo(demoCreateCode(demo, code, p, m, ex));
-              addTx(`${t('createPromo')}: ${code} (${t('demoBadge')})`);
-              toast(`${t('success')}: ${code}`, 'ok');
-            }
+            const h = await createCodeOnchain(code, p, m, ex);
+            addTx(`${t('createPromo')}: ${code}`, h); toast(t('txSent'), 'ok');
           })}>{t('createPromo')}</button>
           <div style={{ height: 12 }} />
           <h3>{t('existingCodes')}</h3>
-          {demo.rewards.codes.length === 0 ? <Empty text={t('empty')} /> : (
-            <div className="list">
-              {demo.rewards.codes.map((c) => (
-                <div key={c.hash} className="list-item" style={{ flexWrap: 'wrap' }}>
-                  <span className="grow small"><span className="mono">{c.hash.slice(0, 14)}…</span><br />
-                    <span className="xs muted"><span className="num">{c.points}</span> {t('points')} · {t('redeemed')}:{' '}
-                      <span className="num">{c.redeemedCount}/{c.maxRedemptions}</span>
-                      {c.expiry > 0 && <> · {fmtDate(c.expiry, lang)}</>}</span></span>
-                  <span className={`badge ${c.active ? 'live' : 'locked'}`}>{c.active ? t('active') : t('inactive')}</span>
-                  {c.active && !deployed && (
-                    <button className="btn sm danger" disabled={busy} onClick={() => run(() => {
-                      setDemo(demoDeactivateCode(demo, c.hash)); toast(t('success'), 'ok');
-                    })}>{t('deactivate')}</button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+          <Empty text={t('empty')} />
         </div>
         <div className="grid" style={{ gap: 16 }}>
           <div className="card">
             <h2>{t('adminStats')}</h2>
             <div className="kv"><span className="k">{t('ownerWallet')}</span><span className="v mono">{shortAddr(OWNER_ADDRESS)}</span></div>
-            <div className="kv"><span className="k">{t('statsPools')}</span><span className="v num">{demo.pools.length}</span></div>
-            <div className="kv"><span className="k">{t('presales')}</span><span className="v num">{demo.launch.presales.length}</span></div>
-            <div className="kv"><span className="k">{t('feesCollected')} (ETH)</span>
-              <span className="v num">{fmtRaw(demo.launch.feesCollectedEth, 'ETH', 4)}</span></div>
-            {Object.entries(demo.rewards.feesCollected).map(([sym, raw]) => (
-              <div key={sym} className="kv"><span className="k">{t('fee')} {sym}</span>
-                <span className="v num">{fmtRaw(raw, sym, 6)}</span></div>
-            ))}
-            <p className="xs muted">{t('demoDataNote')}</p>
+            <div className="kv"><span className="k">{t('statsPools')}</span><span className="v num">{app.onchainPools?.length ?? '…'}</span></div>
+            <div className="kv"><span className="k">{t('presales')}</span><span className="v num">{presaleCount ?? '…'}</span></div>
+            <div className="kv"><span className="k">{t('feesCollected')}</span><span className="v num">—</span></div>
           </div>
           <div className="card">
             <h2>{t('feeSettings')}</h2>
@@ -1008,43 +924,14 @@ export function AdminPage() {
             <p className="small muted"><span className="num">{(Math.min(MAX_FEE_BPS, Number(fee) || 0) / 100).toFixed(2)}%</span> · {t('feeToProject')}</p>
             <button className="btn primary block" disabled={busy} onClick={() => run(async () => {
               const bps = Math.min(MAX_FEE_BPS, Math.max(0, Number(fee) || 0));
-              if (deployed) {
-                const h = await setFeeBpsOnchain(bps); addTx(`${t('feeSettings')}: ${bps}`, h); toast(t('txSent'), 'ok');
-              } else {
-                setDemo({ ...demo, rewards: { ...demo.rewards, feeBps: bps } });
-                toast(t('success'), 'ok');
-              }
+              const h = await setFeeBpsOnchain(bps); addTx(`${t('feeSettings')}: ${bps}`, h); toast(t('txSent'), 'ok');
             })}>{t('save')}</button>
           </div>
           <div className="card">
             <h2>{t('socialReview')}</h2>
-            {demo.rewards.social.state === 1 ? (
-              <div>
-                <span className="mono" dir="ltr">{demo.rewards.social.handle}</span>
-                <div className="confirm-actions">
-                  <button className="btn ghost" disabled={busy || deployed} onClick={() => run(() => {
-                    setDemo(demoReviewSocial(demo, false)); toast(t('success'), 'ok');
-                  })}>{t('rejectClaim')}</button>
-                  <button className="btn primary" disabled={busy || deployed} onClick={() => run(() => {
-                    setDemo(demoReviewSocial(demo, true)); toast(t('success'), 'ok');
-                  })}>{t('approveClaim')}</button>
-                </div>
-              </div>
-            ) : <Empty text={t('empty')} />}
+            <Empty text={t('empty')} />
             <h3 style={{ marginTop: 16 }}>{t('discordClaim')}</h3>
-            {demo.rewards.discord?.state === 1 ? (
-              <div>
-                <span className="mono" dir="ltr">{demo.rewards.discord.handle}</span>
-                <div className="confirm-actions">
-                  <button className="btn ghost" disabled={busy || deployed} onClick={() => run(() => {
-                    setDemo(demoReviewDiscord(demo, false)); toast(t('success'), 'ok');
-                  })}>{t('rejectClaim')}</button>
-                  <button className="btn primary" disabled={busy || deployed} onClick={() => run(() => {
-                    setDemo(demoReviewDiscord(demo, true)); toast(t('success'), 'ok');
-                  })}>{t('approveClaim')}</button>
-                </div>
-              </div>
-            ) : <Empty text={t('empty')} />}
+            <Empty text={t('empty')} />
             <div style={{ height: 12 }} />
             <h3>{t('manualAward')}</h3>
             <div className="row wrap">
@@ -1052,15 +939,11 @@ export function AdminPage() {
                 onChange={(e) => setAwardAddr(e.target.value.trim())} aria-label={lang === 'ar' ? 'عنوان المستلم' : 'Recipient address'} />
               <input className="input" dir="ltr" inputMode="numeric" value={awardAmt} style={{ maxWidth: 140 }}
                 onChange={(e) => setAwardAmt(e.target.value.replace(/\D/g, ''))} aria-label={t('awardAmount')} placeholder="0" />
-              <button className="btn violet" disabled={busy || (deployed && !isAddressLike(awardAddr)) || !(Number(awardAmt) > 0)}
+              <button className="btn violet" disabled={busy || !isAddressLike(awardAddr) || !(Number(awardAmt) > 0)}
                 onClick={() => run(async () => {
                   const amt = Math.min(1000000, Number(awardAmt) || 0);
-                  if (deployed) {
-                    const h = await awardPointsOnchain(awardAddr as Address, amt, 'manual');
-                    addTx(`${t('manualAward')}: ${amt}`, h); toast(t('txSent'), 'ok');
-                  } else {
-                    setDemo(demoAwardManual(demo, amt)); toast(t('success'), 'ok');
-                  }
+                  const h = await awardPointsOnchain(awardAddr as Address, amt, 'manual');
+                  addTx(`${t('manualAward')}: ${amt}`, h); toast(t('txSent'), 'ok');
                 }, t('manualAward'), [[lang === 'ar' ? 'المستلم' : 'Recipient', awardAddr || shortAddr(address)], [t('points'), awardAmt]])}>{t('award')}</button>
             </div>
           </div>
@@ -1112,9 +995,9 @@ function NftLaunchAdmin() {
 
 function ModerationAdmin() {
   const app = useApp();
-  const { t, demo, deployed, address, toast, errText, lang } = app;
+  const { t, toast, errText, lang } = app;
   const [addr, setAddr] = useState(''); const [reason, setReason] = useState('');
-  const [profile, setProfile] = useState<ReturnType<typeof demoModRecordOf>>(null);
+  const [profile, setProfile] = useState<ModRecord | null>(null);
   const [presaleId, setPresaleId] = useState('0');
   const [unbanToo, setUnbanToo] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -1127,7 +1010,7 @@ function ModerationAdmin() {
   const runTx = (title: string, fn: () => Promise<void>) => {
     tx.confirm({ title, rows: [[t('modTitle'), target ? shortAddr(target) : '—']],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       action: async () => { setBusy(true); try { await fn(); toast(t('success'), 'ok'); }
         finally { setBusy(false); } } });
   };
@@ -1135,9 +1018,11 @@ function ModerationAdmin() {
   const confirm = (label: string, body: string, fn: () => Promise<void>) => {
     void body; runTx(`${t('modConfirmTitle')}: ${label}`, fn);
   };
-  const records = deployed ? [] : demo.moderation.records;
-  const cases = deployed ? [] : demo.moderation.cases;
-  const listFor = (label: string, rows: typeof records) => (
+  // No on-chain list read exists for warned/banned/flagged users or
+  // the escrow queue; search by address above reads the chain record.
+  const records: ModRecord[] = [];
+  const cases: EscrowCase[] = [];
+  const listFor = (label: string, rows: ModRecord[]) => (
     <>
       <h3>{label}</h3>
       {rows.length === 0 ? <Empty text={t('modNoRecords')} /> : (
@@ -1154,23 +1039,15 @@ function ModerationAdmin() {
   );
   return (
     <div className="card" style={{ marginTop: 16 }}>
-      <h2>🛡 {t('modTitle')}{!deployed && <> <span className="badge demo">{t('demoBadge')}</span></>}</h2>
+      <h2>🛡 {t('modTitle')}</h2>
       <p className="small muted">{t('escrowCopy')}</p>
       <div className="row wrap">
         <input className="input grow mono" dir="ltr" maxLength={42} placeholder={t('modSearch')}
           value={addr} onChange={(e) => setAddr(e.target.value)} />
         <button className="btn" disabled={!target} onClick={() => void run(async () => {
           if (!target) return;
-          setProfile(deployed ? await readModRecord(target)
-            : demoModRecordOf(demo, target) ?? {
-              address: target, status: 0, warningCount: 0, lastReason: '',
-              updatedAt: 0, actor: '', flagged: false,
-            });
+          setProfile(await readModRecord(target));
         })}>{t('search')}</button>
-        {!deployed && (
-          <button className="btn" onClick={() =>
-            setAddr(address ?? '0x000000000000000000000000000000000000dEaD')}>{t('modSelfTest')}</button>
-        )}
       </div>
       {profile && (
         <div style={{ marginTop: 12 }}>
@@ -1179,15 +1056,6 @@ function ModerationAdmin() {
             <span className="v">{profile.status === 2 ? t('modBanned') : profile.status === 1 ? t('modWarned') : t('modNone')}</span></div>
           <div className="kv"><span className="k">{t('modWarnings')}</span><span className="v num">{profile.warningCount}</span></div>
           {profile.lastReason && <div className="kv"><span className="k">{t('bannedReason')}</span><span className="v">{profile.lastReason}</span></div>}
-          {!deployed && <>
-            <div className="kv"><span className="k">{t('statsPoints')}</span><span className="v num">{demo.rewards.points}</span></div>
-            <div className="kv"><span className="k">{t('modStaked')}</span>
-              <span className="v num">{fmtRaw(demoTotalStaked(demo), 'SOUL', 2)} SOUL</span></div>
-            <div className="kv"><span className="k">{t('modPresales')}</span>
-              <span className="v num">{demo.launch.presales.filter((x) => BigInt(x.myContribution) > 0n).length}</span></div>
-            <div className="kv"><span className="k">{t('codeAttempts')}</span>
-              <span className="v num">{demo.moderation.invalidCodeAttempts}</span></div>
-          </>}
         </div>
       )}
       <label className="field" style={{ marginTop: 12 }}><span>{t('modReason')}</span>
@@ -1263,13 +1131,7 @@ function ModerationAdmin() {
         })}</div>
       )}
       <h3 style={{ marginTop: 16 }}>{t('modHistory')}</h3>
-      {!deployed && demo.moderation.history.length > 0 ? (
-        <div className="list">{demo.moderation.history.slice(0, 20).map((h) => (
-          <div key={h.id} className="list-item"><span className="grow small">
-            {fmtDate(h.at, lang)} · {h.action} · <span className="mono">{shortAddr(h.address)}</span> · {h.reason}
-          </span></div>
-        ))}</div>
-      ) : <Empty text={t('modNoRecords')} />}
+      <Empty text={t('modNoRecords')} />
       {tx.element}
     </div>
   );
@@ -1277,7 +1139,11 @@ function ModerationAdmin() {
 
 function LeaderboardAdmin() {
   const app = useApp();
-  const { t, demo, deployed, address, toast } = app;
+  const { t, address, toast } = app;
+  const [chainLb, setChainLb] = useState<{ address: string; points: number }[]>([]);
+  useEffect(() => {
+    readLeaderboard(address).then(setChainLb).catch(() => undefined);
+  }, [address]);
   const [cfg, setCfg] = useState<LeaderboardConfig>(() => {
     try {
       return { ...DEFAULT_LB_CONFIG, ...(JSON.parse(localStorage.getItem(LB_CONFIG_KEY) ?? '{}') as LeaderboardConfig) };
@@ -1285,11 +1151,10 @@ function LeaderboardAdmin() {
   });
   const [seed, setSeed] = useState(''); const [commit, setCommit] = useState('');
   const [snapshot, setSnapshot] = useState(''); const [winners, setWinners] = useState('');
-  const ranked = () => rankEntries(deployed ? [] : demoLeaderboard(
-    address, demo.rewards.points, demo.rewards.checkin.total));
+  const ranked = () => rankEntries(chainLb.map((x) => ({ ...x, checkIns: 1 })));
   return (
     <div className="card" style={{ marginTop: 16 }}>
-      <h2>🏆 {t('lbAdminTitle')}{!deployed && <> <span className="badge demo">{t('demoBadge')}</span></>}</h2>
+      <h2>🏆 {t('lbAdminTitle')}</h2>
       <p className="small muted">{t('lbTiersNote')}</p>
       <div className="grid cols-3">
         <label className="field"><span>{t('lbMinPoints')}</span>
@@ -1308,7 +1173,7 @@ function LeaderboardAdmin() {
         }}>{t('lbSaveConfig')}</button>
         <button className="btn primary" onClick={() => {
           const snap = JSON.stringify({
-            frozenAt: new Date().toISOString(), block: deployed ? 'on-chain' : 'demo', config: cfg,
+            frozenAt: new Date().toISOString(), block: 'on-chain', config: cfg,
             entries: ranked().map((x) => ({ rank: x.rank, address: x.address, points: x.points, tier: x.tier })),
           }, null, 2);
           setSnapshot(snap);
@@ -1368,11 +1233,14 @@ function LeaderboardAdmin() {
 
 export function SettingsPage() {
   const app = useApp();
-  const { t, lang, setLang, deployed, slippage, setSlippage, address, chainId, switchChain } = app;
+  const { t, lang, setLang, slippage, setSlippage, address, chainId, switchChain } = app;
   const [secret, setSecret] = useState<{ kind: 'mnemonic' | 'privateKey'; secret: string } | null>(null);
   const [exportWarn, setExportWarn] = useState(false);
   const [exportPassword, setExportPassword] = useState('');
   const [exportPassword2, setExportPassword2] = useState('');
+  const [changeOld, setChangeOld] = useState('');
+  const [changeNew, setChangeNew] = useState('');
+  const [changeNew2, setChangeNew2] = useState('');
   const [, setPasswordTick] = useState(0);
   useEffect(() => {
     if (!secret) return undefined;
@@ -1383,6 +1251,22 @@ export function SettingsPage() {
     <>
       <div className="page-head"><h1>{t('settings')}</h1></div>
       <ProfileEditor />
+      <div style={{ height: 16 }} />
+      {/* KYC placeholder: locked, coming soon. No identity documents
+          are requested or collected until this opens. */}
+      <div className="card" aria-label={lang === 'ar' ? 'التحقق من الهوية KYC' : 'Identity verification (KYC)'}>
+        <div className="row wrap">
+          <h2 style={{ margin: 0 }}>🔒 {lang === 'ar' ? 'التحقق من الهوية (KYC)' : 'Identity Verification (KYC)'}</h2>
+          <span className="grow" />
+          <span className="badge locked">🔒 {lang === 'ar' ? 'قريبًا' : 'Coming soon'}</span>
+        </div>
+        <p className="small muted">{lang === 'ar'
+          ? 'التحقق من الهوية غير متاح بعد. عندما يفتح ستتمكن من تأكيد هويتك من هنا؛ حاليًا لا نطلب أي مستندات هوية ولا نجمعها.'
+          : 'Identity verification is not available yet. When it opens you will be able to verify your identity here; for now we do not request or collect any identity documents.'}</p>
+        <button type="button" className="btn primary big block" disabled aria-disabled="true">
+          🔒 {lang === 'ar' ? 'ابدأ التحقق من الهوية — قريبًا' : 'Start identity verification — coming soon'}
+        </button>
+      </div>
       <div style={{ height: 16 }} />
       <WalletStartCard />
       <div style={{ height: 16 }} />
@@ -1405,12 +1289,57 @@ export function SettingsPage() {
           </div>
           <div style={{ height: 16 }} />
           <h2>{t('mode')}</h2>
-          <p><DemoBadge /> {deployed ? t('onchainMode') : t('demoMode')}</p>
+          <p><TestnetBadge /> {t('onchainMode')}</p>
           <p className="small muted">{t('walletConnectNote')}</p>
           <p className="small muted">{t('walletNote')}</p>
           <div style={{ height: 16 }} />
           <h2>🔒 {t('security')}</h2>
           <p className="small muted">{t('walletStaysOnDevice')}</p>
+          {address && hasWalletPassword(address) && (<>
+            <h3 style={{ marginTop: 16 }}>{lang === 'ar'
+              ? 'تغيير كلمة سر المحفظة أو الرقم السري'
+              : 'Change wallet password or PIN'}</h3>
+            <p className="small muted">{lang === 'ar'
+              ? 'اكتب الرقم السري القديم، ثم الجديد مرتين. إن نسيت القديم فلا حل عندنا: لا نحفظ كلمة سرك أبدًا ولا نستطيع إعادة تعيينها — عبارة الاسترداد هي طريقك للعودة.'
+              : 'Enter the old password/PIN, then the new one twice. If you forgot the old one there is no fix on our side: we never store your password and cannot reset it — the recovery phrase is your way back.'}</p>
+            <label className="field"><span>{lang === 'ar' ? 'الرقم السري القديم' : 'Old password or PIN'}</span>
+              <input className="input" type="password" maxLength={128} value={changeOld}
+                onChange={(e) => setChangeOld(e.target.value)}
+                placeholder={lang === 'ar' ? 'الرقم السري القديم' : 'Old password or PIN'}
+                aria-label={lang === 'ar' ? 'الرقم السري القديم' : 'Old password or PIN'}
+                autoComplete="current-password" /></label>
+            <label className="field"><span>{lang === 'ar' ? 'الرقم السري الجديد' : 'New password or PIN'}</span>
+              <input className="input" type="password" maxLength={128} value={changeNew}
+                onChange={(e) => setChangeNew(e.target.value)}
+                placeholder={lang === 'ar' ? 'الرقم السري الجديد' : 'New password or PIN'}
+                aria-label={lang === 'ar' ? 'الرقم السري الجديد' : 'New password or PIN'}
+                autoComplete="new-password" /></label>
+            <label className="field"><span>{lang === 'ar' ? 'أعد إدخال الرقم السري الجديد' : 'Re-enter the new password or PIN'}</span>
+              <input className="input" type="password" maxLength={128} value={changeNew2}
+                onChange={(e) => setChangeNew2(e.target.value)}
+                placeholder={lang === 'ar' ? 'أعد إدخال الرقم السري الجديد' : 'Re-enter the new password or PIN'}
+                aria-label={lang === 'ar' ? 'أعد إدخال الرقم السري الجديد' : 'Re-enter the new password or PIN'}
+                autoComplete="new-password" /></label>
+            {!!changeNew && walletPasswordError(changeNew) && (
+              <p className="small danger">
+                {t(walletPasswordError(changeNew) === 'WALLET_PASSWORD_TOO_WEAK'
+                  ? 'walletPasswordWeak' : 'walletPasswordShort')}</p>)}
+            {!!changeNew2 && changeNew !== changeNew2 && (
+              <p className="small danger">{t('walletPasswordMismatch')}</p>)}
+            <button className="btn primary block"
+              disabled={!changeOld || !!walletPasswordError(changeNew)
+                || changeNew !== changeNew2}
+              onClick={() => void changeWalletPassword(address, changeOld, changeNew)
+                .then(() => {
+                  setChangeOld(''); setChangeNew(''); setChangeNew2('');
+                  setPasswordTick((n) => n + 1);
+                  app.toast(lang === 'ar'
+                    ? 'تم تغيير الرقم السري ✓' : 'Password changed ✓', 'ok');
+                })
+                .catch((e) => app.toast(app.errText(e), 'err'))}>
+              {lang === 'ar' ? 'تغيير الرقم السري' : 'Change password'}</button>
+            <div style={{ height: 16 }} />
+          </>)}
           {!secret && !exportWarn && (
             <button className="btn" disabled={!address}
               onClick={() => setExportWarn(true)}>{t('exportPrivateKey')}</button>
@@ -1506,7 +1435,7 @@ export function SettingsPage() {
                 <div key={k} className="list-item">
                   <span className="grow small"><b>{contractLabel(k, lang)}</b></span>
                   {CONTRACTS[k] === ZERO
-                    ? <span className="badge demo">{t('notDeployed')}</span>
+                    ? <span className="badge warn">{t('notDeployed')}</span>
                     : <a className="mono small" target="_blank" rel="noopener noreferrer"
                         href={explorerAddressUrl(CONTRACTS[k])}>{shortAddr(CONTRACTS[k])} ↗</a>}
                 </div>
