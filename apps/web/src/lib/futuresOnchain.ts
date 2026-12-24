@@ -19,6 +19,9 @@ export const futuresAbi = [
     inputs: [{ name: 'marketId', type: 'uint256' }, { name: 'isLong', type: 'bool' }, { name: 'margin', type: 'uint256' }, { name: 'leverage', type: 'uint256' }, { name: 'stopLoss', type: 'uint256' }, { name: 'takeProfit', type: 'uint256' }],
     outputs: [{ name: 'id', type: 'uint256' }] },
   { type: 'function', name: 'closePosition', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'closePositionPartial', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }, { name: 'fractionBps', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'setStopLossTakeProfit', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }, { name: 'stopLoss', type: 'uint256' }, { name: 'takeProfit', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'VERSION', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'triggerClose', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'liquidate', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'markets', stateMutability: 'view', inputs: [{ name: '', type: 'uint256' }],
@@ -207,6 +210,26 @@ export const openFuturesPositionOnchain = (a: {
 };
 export const closeFuturesPositionOnchain = (id: bigint): Promise<Hash> =>
   write('closePosition', [id]);
+/** Partial close (v2 contract): fractionBps of the position settles,
+ *  the rest stays open. 2500 = quarter, 5000 = half. */
+export const closeFuturesPositionPartialOnchain = (
+  id: bigint, fractionBps: number,
+): Promise<Hash> => write('closePositionPartial', [id, BigInt(fractionBps)]);
+/** Edit/clear SL/TP after opening (v2 contract; 0 clears a leg). */
+export const setFuturesStopLossTakeProfitOnchain = (
+  id: bigint, stopLoss: number | null, takeProfit: number | null,
+): Promise<Hash> => write('setStopLossTakeProfit', [
+  id, price8(stopLoss), price8(takeProfit),
+]);
+/** Deployed contract version: 2 = partial close + SL/TP edit.
+ *  The v1 deployment has no VERSION(), so the probe reverts -> 1. */
+export async function fetchFuturesVersion(): Promise<number> {
+  if (CONTRACTS.futures === ZERO) return 1;
+  try {
+    const v = Number(await read<bigint>('VERSION'));
+    return Number.isFinite(v) && v >= 1 ? v : 1;
+  } catch { return 1; }
+}
 /** Execute a crossed stop-loss / take-profit (anyone may call). */
 export const triggerCloseOnchain = (id: bigint): Promise<Hash> =>
   write('triggerClose', [id]);

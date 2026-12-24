@@ -19,11 +19,15 @@ import {
 } from '../lib/limitOrders';
 import { ensureAllowance, resolveUidOnchain } from '../lib/onchain';
 import {
-  claimFuturesFaucetOnchain, closeFuturesPositionOnchain, depositFuturesOnchain,
-  fetchFuturesAccount, fetchFuturesMarkets, fetchFuturesMaxLeverage, liquidateOnchain,
-  openFuturesPositionOnchain, transferFuturesBalanceOnchain, triggerCloseOnchain, usdt6, withdrawFuturesOnchain,
+  claimFuturesFaucetOnchain, closeFuturesPositionOnchain,
+  closeFuturesPositionPartialOnchain, depositFuturesOnchain,
+  fetchFuturesAccount, fetchFuturesMarkets, fetchFuturesMaxLeverage,
+  fetchFuturesVersion, liquidateOnchain,
+  openFuturesPositionOnchain, setFuturesStopLossTakeProfitOnchain,
+  transferFuturesBalanceOnchain, triggerCloseOnchain, usdt6, withdrawFuturesOnchain,
   type FuturesAccount, type OnchainPosition,
 } from '../lib/futuresOnchain';
+import { fetchLivePrices } from '../lib/marketData';
 
 const fmtPrice = (v: number, decimals: number): string =>
   v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
@@ -40,10 +44,12 @@ const countdown = (ms: number): string => {
  *  from the contract (polled), balance / faucet (1,000 USDT per 24h)
  *  / positions / volume points all on-chain, and open/close/faucet/
  *  withdraw as real testnet transactions through the confirmation
- *  form. The contract fixes SL/TP at open and closes in full, so
- *  there is no SL/TP edit, add-margin or partial close; crossed
- *  SL/TP and liquidatable positions get triggerClose / liquidate
- *  buttons. Limit orders are saved on this device per wallet and
+ *  form. Each open position carries three side-by-side buttons —
+ *  stop-loss, take-profit, partial close (quarter/half) — plus the
+ *  full close; partial close and SL/TP edit need the v2 contract
+ *  (probed via VERSION(), locked with a note on the v1 deployment).
+ *  Crossed SL/TP and liquidatable positions get triggerClose /
+ *  liquidate buttons. Limit orders are saved on this device per wallet and
  *  execute (with confirmation) once the price reaches the limit. */
 export function FuturesPage() {
   const app = useApp();
@@ -51,6 +57,11 @@ export function FuturesPage() {
   const ar = lang === 'ar';
   const tx = useTxConfirm();
   const [livePrices, setLivePrices] = useState<PriceMap>({});
+  // Real-market last prices (Binance) for every symbol, ticking
+  // every 2s so each position card follows the live market next to
+  // the contract execution price.
+  const [marketPrices, setMarketPrices] = useState<PriceMap>({});
+  const [contractVersion, setContractVersion] = useState(1);
   const [account, setAccount] = useState<FuturesAccount | null>(null);
   const [withdrawInput, setWithdrawInput] = useState('');
   const [depositInput, setDepositInput] = useState('');
@@ -92,15 +103,17 @@ export function FuturesPage() {
   const [now, setNow] = useState(Date.now());
 
 
-  // Live market, never blocking the form: contract prices poll every
-  // 3s on their own (execution price, position marks and live PnL
-  // move with them), the heavier account read (balance + positions)
-  // polls every 8s, and the leverage cap is read on mount / after a
+  // Live market, never blocking the form: contract prices and real
+  // market prices poll every 2s on their own (execution price,
+  // position marks, live PnL and the live-market row move with
+  // them), the heavier account read (balance + positions) polls
+  // every 5s, and the leverage cap is read on mount / after a
   // transaction only. Every read is fire-and-forget with an
   // in-flight guard, so a slow RPC round never stacks polls, never
   // puts the form into a loading state and never disables buttons;
   // a failed poll just keeps the last known values.
   const pricesInFlight = useRef(false);
+  const marketInFlight = useRef(false);
   const accountInFlight = useRef(false);
   const refreshPrices = useCallback(async () => {
     if (pricesInFlight.current) return;
@@ -110,6 +123,17 @@ export function FuturesPage() {
       setLivePrices(Object.fromEntries(markets.map((m) => [m.symbol, m.price])));
     } catch { /* keep last known prices */ }
     finally { pricesInFlight.current = false; }
+  }, []);
+  const refreshMarket = useCallback(async () => {
+    if (marketInFlight.current) return;
+    marketInFlight.current = true;
+    try {
+      const live = await fetchLivePrices(FUTURES_COINS.map((c) => c.symbol));
+      if (Object.keys(live).length) {
+        setMarketPrices((prev) => ({ ...prev, ...live }));
+      }
+    } catch { /* keep last known market prices */ }
+    finally { marketInFlight.current = false; }
   }, []);
   const refreshAccount = useCallback(async () => {
     if (!address) { setAccount(null); return; }
@@ -124,18 +148,22 @@ export function FuturesPage() {
   const refreshLive = useCallback(async () => {
     await Promise.all([
       fetchFuturesMaxLeverage().then(setContractMaxLev).catch(() => { /* keep cap */ }),
+      fetchFuturesVersion().then(setContractVersion).catch(() => { /* keep v1 */ }),
       refreshPrices(),
+      refreshMarket(),
       refreshAccount(),
     ]);
-  }, [refreshPrices, refreshAccount]);
+  }, [refreshPrices, refreshMarket, refreshAccount]);
   useEffect(() => {
     void refreshLive();
     const visible = () => document.visibilityState === 'visible';
-    const priceId = setInterval(() => { if (visible()) void refreshPrices(); }, 3_000);
-    const acctId = setInterval(() => { if (visible()) void refreshAccount(); }, 8_000);
+    const priceId = setInterval(() => {
+      if (visible()) { void refreshPrices(); void refreshMarket(); }
+    }, 2_000);
+    const acctId = setInterval(() => { if (visible()) void refreshAccount(); }, 5_000);
     const tick = setInterval(() => setNow(Date.now()), 1_000);
     return () => { clearInterval(priceId); clearInterval(acctId); clearInterval(tick); };
-  }, [refreshLive, refreshPrices, refreshAccount]);
+  }, [refreshLive, refreshPrices, refreshMarket, refreshAccount]);
 
   const maxLeverage = contractMaxLev;
   useEffect(() => { if (leverage > maxLeverage) setLeverage(maxLeverage); }, [leverage, maxLeverage]);
@@ -165,10 +193,10 @@ export function FuturesPage() {
     && (!isLimit || limitPrice > 0);
 
   const livePositions = account?.positions ?? [];
-  // PnL ticking with the 3s price poll between account reads:
+  // PnL ticking with the 2s price poll between account reads:
   // qty x (mark - entry), signed by direction, loss capped at the
   // isolated margin. The contract pnlOf from the account poll
-  // re-anchors it every 8s.
+  // re-anchors it every 5s.
   const livePnlOf = (pos: OnchainPosition): number => {
     const mark = prices[pos.symbol];
     if (!mark || pos.qty <= 0) return pos.pnl;
@@ -327,6 +355,73 @@ export function FuturesPage() {
             : await closeFuturesPositionOnchain(pos.id);
         addTx(`${t('navFutures')} ${title} ${pos.symbol}`, h);
         toast(t('positionClosed'), 'ok');
+        return h;
+      },
+    });
+  };
+
+  // Partial close (quarter / half): the closed slice settles at the
+  // contract price with its own fee; the rest stays open.
+  const partialClose = (pos: OnchainPosition, fractionBps: number) => {
+    const mark = prices[pos.symbol] ?? pos.entryPrice;
+    const c = coinOf(pos.symbol);
+    const frac = fractionBps / 10_000;
+    const marginClosed = pos.margin * frac;
+    const pnlSlice = livePnlOf(pos) * frac;
+    const closeFee = feeOf(pos.qty * frac * mark);
+    const pct = Math.round(frac * 100);
+    tx.confirm({
+      title: `${ar ? 'إغلاق جزئي' : 'Partial close'} ${pct}% · ${pos.symbol}`,
+      to: CONTRACTS.futures,
+      rows: [
+        [ar ? 'نسبة الإغلاق' : 'Close fraction', `${pct}%`],
+        [t('entryPrice'), `${fmtPrice(pos.entryPrice, c.decimals)} USDT`],
+        [t('markPrice'), `${fmtPrice(mark, c.decimals)} USDT`],
+        [ar ? 'هامش يُغلق' : 'Margin closed', fmtUsdt(marginClosed)],
+        [ar ? 'هامش يتبقى' : 'Margin remaining', fmtUsdt(pos.margin - marginClosed)],
+        [t('pnlLabel'), fmtUsdt(pnlSlice)],
+        [t('closeFee'), fmtUsdt(closeFee)],
+      ],
+      feeLabel: t('closeFee'), feeText: fmtUsdt(closeFee),
+      networkFee: t('gasPaidInEth'),
+      total: fmtUsdt(Math.max(0, marginClosed + pnlSlice - closeFee)),
+      after: () => { void refreshLive(); },
+      action: async () => {
+        const h = await closeFuturesPositionPartialOnchain(pos.id, fractionBps);
+        addTx(`${t('navFutures')} ${ar ? 'إغلاق جزئي' : 'Partial close'} ${pct}% ${pos.symbol}`, h);
+        toast(ar ? 'تم الإغلاق الجزئي، وباقي الصفقة مفتوح.' : 'Partially closed; the rest stays open.', 'ok');
+        return h;
+      },
+    });
+  };
+
+  // Edit stop-loss or take-profit on an open position; the other
+  // leg is preserved, null clears the edited leg.
+  const editSlTp = (pos: OnchainPosition, kind: 'sl' | 'tp', value: number | null) => {
+    const mark = prices[pos.symbol] ?? pos.entryPrice;
+    const c = coinOf(pos.symbol);
+    const nextSl = kind === 'sl' ? value : pos.stopLoss;
+    const nextTp = kind === 'tp' ? value : pos.takeProfit;
+    const err = slTpError(pos.isLong ? 'long' : 'short', mark, nextSl, nextTp);
+    if (err) { toast(errText(new Error(err)), 'err'); return; }
+    const fmtLeg = (v: number | null) => (v !== null ? `${fmtPrice(v, c.decimals)} USDT` : '—');
+    tx.confirm({
+      title: `${kind === 'sl' ? t('stopLoss') : t('takeProfit')} · ${pos.symbol}`,
+      to: CONTRACTS.futures,
+      rows: [
+        [t('entryPrice'), `${fmtPrice(pos.entryPrice, c.decimals)} USDT`],
+        [t('markPrice'), `${fmtPrice(mark, c.decimals)} USDT`],
+        [t('stopLoss'), `${fmtLeg(pos.stopLoss)} → ${fmtLeg(nextSl)}`],
+        [t('takeProfit'), `${fmtLeg(pos.takeProfit)} → ${fmtLeg(nextTp)}`],
+      ],
+      feeLabel: t('fee'), feeText: '0 USDT',
+      networkFee: t('gasPaidInEth'),
+      total: fmtLeg(value),
+      after: () => { void refreshLive(); },
+      action: async () => {
+        const h = await setFuturesStopLossTakeProfitOnchain(pos.id, nextSl, nextTp);
+        addTx(`${t('navFutures')} ${kind === 'sl' ? t('stopLoss') : t('takeProfit')} ${pos.symbol}`, h);
+        toast(ar ? 'تم تحديث الصفقة.' : 'Position updated.', 'ok');
         return h;
       },
     });
@@ -509,7 +604,11 @@ export function FuturesPage() {
             : livePositions.map((pos) => (
               <OnchainPositionRow key={pos.id.toString()} pos={pos}
                 mark={prices[pos.symbol] ?? pos.entryPrice} pnl={livePnlOf(pos)}
-                onClose={(kind) => liveClose(pos, kind)} />
+                livePrice={marketPrices[pos.symbol] ?? null}
+                controlsLocked={contractVersion < 2}
+                onClose={(kind) => liveClose(pos, kind)}
+                onPartial={(bps) => partialClose(pos, bps)}
+                onEditSlTp={(kind, value) => editSlTp(pos, kind, value)} />
             ))}
           {address && limitOrders.length > 0 && (
             <div style={{ marginTop: 14 }}>
@@ -702,8 +801,8 @@ export function FuturesPage() {
           </div>
           <div className="row wrap" style={{ gap: 6 }}>
             <span className="small muted">{ar
-              ? `هامش معزول · ${isLimit ? 'طلب حدي' : 'طلب سوق'} · TP/SL عند الفتح`
-              : `Isolated margin · ${isLimit ? 'Limit order' : 'Market order'} · TP/SL at open`}</span>
+              ? `هامش معزول · ${isLimit ? 'طلب حدي' : 'طلب سوق'} · وقف الخسارة وجني الأرباح يتعدّلان من الصفقة`
+              : `Isolated margin · ${isLimit ? 'Limit order' : 'Market order'} · SL/TP editable on the position`}</span>
           </div>
           {slTpErr && <p className="small danger">{errText(new Error(slTpErr))}</p>}
           <div className="kv"><span className="k">{t('notional')}</span>
@@ -859,19 +958,31 @@ export function FuturesPage() {
   );
 }
 
-/** On-chain position: SL/TP are fixed at open (shown read-only),
- *  close is full only. When the contract price has crossed SL/TP a
- *  triggerClose button appears; when the mark reaches the contract
- *  liquidation price (pnl eaten to maintenance margin) a liquidate
- *  button appears. */
-function OnchainPositionRow({ pos, mark, pnl, onClose }: {
+/** On-chain position card, ticking live: contract mark + PnL from
+ *  the 2s price poll, real-market price beside it, and three
+ *  side-by-side buttons under the position — stop-loss, take-profit,
+ *  partial close (quarter/half) — with the full close next to them.
+ *  Partial close and SL/TP edit need the v2 contract; on the v1
+ *  deployment the buttons open an honest locked note instead of
+ *  sending a transaction that would revert. Crossed SL/TP and
+ *  liquidatable positions also get triggerClose / liquidate. */
+function OnchainPositionRow({ pos, mark, pnl, livePrice, controlsLocked,
+  onClose, onPartial, onEditSlTp }: {
   pos: OnchainPosition; mark: number;
   /** Live PnL at the current mark (ticks with the price poll). */
   pnl: number;
+  /** Real-market last price (Binance), null until the feed answers. */
+  livePrice: number | null;
+  controlsLocked: boolean;
   onClose: (kind: 'close' | 'trigger' | 'liquidate') => void;
+  onPartial: (fractionBps: number) => void;
+  onEditSlTp: (kind: 'sl' | 'tp', value: number | null) => void;
 }) {
-  const { t } = useApp();
+  const { t, lang } = useApp();
+  const ar = lang === 'ar';
   const c = coinOf(pos.symbol);
+  const [panel, setPanel] = useState<'sl' | 'tp' | 'partial' | null>(null);
+  const [input, setInput] = useState('');
   const roe = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
   const slCrossed = pos.stopLoss !== null
     && (pos.isLong ? mark <= pos.stopLoss : mark >= pos.stopLoss);
@@ -879,6 +990,24 @@ function OnchainPositionRow({ pos, mark, pnl, onClose }: {
     && (pos.isLong ? mark >= pos.takeProfit : mark <= pos.takeProfit);
   const liquidatable = pos.liquidationPrice > 0
     && (pos.isLong ? mark <= pos.liquidationPrice : mark >= pos.liquidationPrice);
+  const drift = livePrice !== null && mark > 0
+    ? Math.abs(livePrice - mark) / mark : 0;
+  const openPanel = (next: 'sl' | 'tp' | 'partial') => {
+    setPanel((cur) => (cur === next ? null : next));
+    setInput(next === 'sl'
+      ? (pos.stopLoss !== null ? String(pos.stopLoss) : '')
+      : next === 'tp'
+        ? (pos.takeProfit !== null ? String(pos.takeProfit) : '') : '');
+  };
+  const saveLeg = (kind: 'sl' | 'tp') => {
+    const v = Number(input);
+    if (!(v > 0)) return;
+    setPanel(null);
+    onEditSlTp(kind, v);
+  };
+  const lockedNote = ar
+    ? '🔒 الإغلاق الجزئي وتعديل وقف الخسارة وجني الأرباح يفتحان بعد تحديث عقد العقود الآجلة (إعادة نشره من محفظة المالك). الإغلاق الكامل شغال الآن.'
+    : '🔒 Partial close and SL/TP editing unlock after the futures contract update is redeployed by the owner wallet. Full close works now.';
   return (
     <div className="card" style={{ marginBottom: 12 }}>
       <div className="row wrap">
@@ -894,18 +1023,86 @@ function OnchainPositionRow({ pos, mark, pnl, onClose }: {
           <span className="v num">{fmtPrice(pos.entryPrice, c.decimals)}</span></div>
         <div className="kv"><span className="k">{t('markPrice')}</span>
           <span className="v num">{fmtPrice(mark, c.decimals)}</span></div>
+        <div className="kv"><span className="k">{ar ? 'سعر السوق لحظيًا' : 'Live market price'}</span>
+          <span className="v num">{livePrice !== null ? fmtPrice(livePrice, c.decimals) : '…'}</span></div>
         <div className="kv"><span className="k">{t('liqPrice')}</span>
           <span className="v num">{fmtPrice(pos.liquidationPrice, c.decimals)}</span></div>
         <div className="kv"><span className="k">{t('marginLabel')}</span>
           <span className="v num">{fmtUsdt(pos.margin)}</span></div>
         <div className="kv"><span className="k">{t('sizeLabel')}</span>
           <span className="v num">{fmtNum(pos.qty, 6)} {pos.symbol}</span></div>
-        <div className="kv"><span className="k">{t('stopLoss')} / {t('takeProfit')}</span>
+        <div className="kv"><span className="k">{t('stopLoss')}</span>
           <span className="v num">
-            {pos.stopLoss !== null ? fmtPrice(pos.stopLoss, c.decimals) : '—'}
-            {' / '}
+            {pos.stopLoss !== null ? fmtPrice(pos.stopLoss, c.decimals) : '—'}</span></div>
+        <div className="kv"><span className="k">{t('takeProfit')}</span>
+          <span className="v num">
             {pos.takeProfit !== null ? fmtPrice(pos.takeProfit, c.decimals) : '—'}</span></div>
+        <div className="kv"><span className="k">{t('pnlLabel')}</span>
+          <span className="v num" style={{ color: pnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+            {fmtUsdt(pnl)}</span></div>
       </div>
+      {drift > 0.02 && (
+        <p className="small muted" style={{ marginTop: 8 }}>{ar
+          ? 'سعر العقد لسه ما اتزامنش مع سعر السوق الحي، فالصفقة بتتحرك بسعر العقد لحد ما يتحدث.'
+          : 'The contract price has not synced with the live market yet, so the position moves at the contract price until it updates.'}</p>
+      )}
+      {/* Three buttons side by side: stop-loss | take-profit | partial close */}
+      <div className="bn-pos-actions" role="group"
+        aria-label={ar ? 'تعديل الصفقة' : 'Edit position'}>
+        <button type="button" className={`btn sm bn-pos-btn${panel === 'sl' ? ' primary' : ''}`}
+          aria-expanded={panel === 'sl'} onClick={() => openPanel('sl')}>
+          {t('stopLoss')}</button>
+        <button type="button" className={`btn sm bn-pos-btn${panel === 'tp' ? ' primary' : ''}`}
+          aria-expanded={panel === 'tp'} onClick={() => openPanel('tp')}>
+          {t('takeProfit')}</button>
+        <button type="button" className={`btn sm bn-pos-btn${panel === 'partial' ? ' primary' : ''}`}
+          aria-expanded={panel === 'partial'} onClick={() => openPanel('partial')}>
+          {ar ? 'إغلاق جزئي' : 'Partial close'}</button>
+      </div>
+      {panel !== null && (
+        <div className="bn-pos-panel">
+          {controlsLocked ? (
+            <p className="small muted" style={{ margin: 0 }}>{lockedNote}</p>
+          ) : panel === 'partial' ? (
+            <>
+              <p className="small muted" style={{ marginTop: 0 }}>{ar
+                ? 'اقفل جزء من الصفقة دلوقتي وباقيها يفضل مفتوح بنفس سعر الدخول والرافعة.'
+                : 'Close part of the position now; the rest stays open at the same entry and leverage.'}</p>
+              <div className="bn-pos-actions">
+                <button type="button" className="btn sm bn-pos-btn"
+                  onClick={() => { setPanel(null); onPartial(2500); }}>
+                  {ar ? 'إغلاق الربع 25%' : 'Close quarter 25%'}</button>
+                <button type="button" className="btn sm bn-pos-btn"
+                  onClick={() => { setPanel(null); onPartial(5000); }}>
+                  {ar ? 'إغلاق النصف 50%' : 'Close half 50%'}</button>
+                <button type="button" className="btn sm bn-pos-btn ghost"
+                  onClick={() => setPanel(null)}>
+                  {ar ? 'إلغاء' : 'Cancel'}</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <label className="field">
+                <span>{panel === 'sl' ? t('stopLoss') : t('takeProfit')} (USDT)</span>
+                <input className="input" dir="ltr" inputMode="decimal" placeholder="0.0"
+                  value={input} onChange={(e) => setInput(e.target.value)}
+                  aria-label={panel === 'sl' ? t('stopLoss') : t('takeProfit')} />
+              </label>
+              <div className="bn-pos-actions">
+                <button type="button" className="btn sm primary bn-pos-btn"
+                  disabled={!(Number(input) > 0)} onClick={() => saveLeg(panel)}>
+                  {ar ? 'حفظ' : 'Save'}</button>
+                <button type="button" className="btn sm bn-pos-btn"
+                  onClick={() => { setPanel(null); onEditSlTp(panel, null); }}>
+                  {ar ? 'إلغاء الحد' : 'Clear'}</button>
+                <button type="button" className="btn sm bn-pos-btn ghost"
+                  onClick={() => setPanel(null)}>
+                  {ar ? 'رجوع' : 'Back'}</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
       <div className="row wrap" style={{ marginTop: 8 }}>
         {(slCrossed || tpCrossed) && (
           <button type="button" className="btn sm violet" onClick={() => onClose('trigger')}>

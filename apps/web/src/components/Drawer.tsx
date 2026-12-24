@@ -61,6 +61,7 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
 
   const main: DrawerItem[] = [
     { key: 'home', icon: 'home', label: t('navHome'), route: 'home', action: () => nav('home', 'home') },
+    { key: 'kyc', icon: 'security', label: ar ? 'التحقق من الهوية (KYC)' : 'Identity Verification (KYC)', route: 'settings', section: 'kyc', action: () => nav('kyc', 'settings', 'kyc') },
     { key: 'trade', icon: 'swap', label: t('navTrade'), route: 'trade', action: () => nav('trade', 'trade') },
     { key: 'pools', icon: 'pools', label: t('navPools'), route: 'pools', action: () => nav('pools', 'pools') },
     { key: 'stake', icon: 'stake', label: t('navStake'), route: 'stake', action: () => nav('stake', 'stake') },
@@ -86,7 +87,6 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
   ];
   const account: DrawerItem[] = [
     { key: 'settings', icon: 'settings', label: t('navSettings'), route: 'settings', action: () => nav('settings', 'settings') },
-    { key: 'kyc', icon: 'security', label: ar ? 'التحقق من الهوية (KYC)' : 'Identity Verification (KYC)', route: 'settings', section: 'kyc', action: () => nav('kyc', 'settings', 'kyc') },
     ...(showAdmin
       ? [{ key: 'admin', icon: 'admin' as NavIconName, label: t('navAdmin'), route: 'admin' as Route, action: () => nav('admin', 'admin') }]
       : []),

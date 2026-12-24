@@ -86,3 +86,37 @@ export async function fetchChanges24h(symbols: string[]): Promise<Record<string,
     return out;
   } catch { return {}; }
 }
+
+/** Live last prices for every listed market in ONE Binance call
+ *  (ticker/price), so open-position cards tick with the real market
+ *  between contract-price polls. Fallback pairs (gold, POL) are
+ *  fetched individually only when the primary pair is missing.
+ *  Returns {} on failure — the UI keeps the last known prices and
+ *  never fabricates a live price. */
+export async function fetchLivePrices(
+  symbols: string[],
+): Promise<Record<string, number>> {
+  const out: Record<string, number> = {};
+  try {
+    const wanted = symbols.map(binanceSymbol);
+    const rows = await getJson(
+      `/ticker/price?symbols=${encodeURIComponent(JSON.stringify(wanted))}`) as
+      { symbol: string; price: string }[];
+    for (const r of rows) {
+      const sym = r.symbol.replace(/USDT$/, '');
+      const price = Number(r.price);
+      if (Number.isFinite(price) && price > 0) out[sym] = price;
+    }
+  } catch { /* fall through to per-symbol fallbacks below */ }
+  for (const sym of symbols) {
+    if (out[sym]) continue;
+    for (const pair of binanceCandidates(sym).slice(1)) {
+      try {
+        const row = await getJson(`/ticker/price?symbol=${pair}`) as { price: string };
+        const price = Number(row.price);
+        if (Number.isFinite(price) && price > 0) { out[sym] = price; break; }
+      } catch { /* keep missing */ }
+    }
+  }
+  return out;
+}

@@ -120,6 +120,8 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
 
   const main: DrawerItem[] = [
     { key: 'home', icon: 'home', label: t.home, route: 'Home', action: () => go('home', 'Home') },
+    { key: 'kyc', icon: 'security', label: app.lang === 'ar' ? 'التحقق من الهوية (KYC)' : 'Identity Verification (KYC)', route: 'Settings',
+      action: () => go('kyc', 'More', { screen: 'Settings', params: { section: 'kyc', nonce: Date.now() } }) },
     { key: 'trade', icon: 'swap', label: t.trade, route: 'Trade', action: () => go('trade', 'Trade') },
     { key: 'pools', icon: 'pools', label: t.pools, route: 'Pools', action: () => go('pools', 'Pools') },
     { key: 'stake', icon: 'stake', label: t.stake, route: 'Stake', action: () => go('stake', 'Stake') },
@@ -145,8 +147,6 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
   ];
   const account: DrawerItem[] = [
     { key: 'settings', icon: 'settings', label: t.settings, route: 'Settings', action: () => go('settings', 'More', { screen: 'Settings' }) },
-    { key: 'kyc', icon: 'security', label: app.lang === 'ar' ? 'التحقق من الهوية (KYC)' : 'Identity Verification (KYC)', route: 'Settings',
-      action: () => go('kyc', 'More', { screen: 'Settings', params: { section: 'kyc', nonce: Date.now() } }) },
     ...(app.adminUnlocked
       ? [{ key: 'admin', icon: 'admin', label: t.adminTitle, route: 'Admin', action: () => go('admin', 'More', { screen: 'Admin' }) } as DrawerItem]
       : []),

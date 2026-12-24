@@ -10,9 +10,12 @@ import { CONTRACTS } from '../config/contracts';
 import {
   FUTURES_COINS, FUTURES_FEE_RATE, FUTURES_MAX_LEVERAGE, FUTURES_POINTS_PER_THRESHOLD,
   FUTURES_VOLUME_PER_POINTS, claimFuturesFaucetOnChain,
-  closeFuturesPositionOnChain, depositFuturesOnChain, fetchFuturesAccount, fetchFuturesMarkets,
-  fetchFuturesMaxLeverage, fetchFuturesPositions, futuresFaucetWaitMs, futuresTriggerState,
+  closeFuturesPositionOnChain, closeFuturesPositionPartialOnChain,
+  depositFuturesOnChain, fetchFuturesAccount, fetchFuturesMarkets,
+  fetchFuturesMaxLeverage, fetchFuturesPositions, fetchFuturesVersion,
+  futuresFaucetWaitMs, futuresTriggerState,
   liquidateFuturesOnChain, openFuturesPositionOnChain,
+  setFuturesStopLossTakeProfitOnChain,
   transferFuturesBalanceOnChain, triggerCloseFuturesOnChain, withdrawFuturesOnChain,
   liquidationPrice, slTpError,
   type FuturesSide, type OnchainFuturesAccount, type OnchainMarket, type OnchainPosition,
@@ -25,6 +28,7 @@ import { resolveUidOnChain } from '../chain/rewards';
 import {
   limitReached, loadLimitOrders, saveLimitOrders, type LimitOrder,
 } from '../futures/limitOrders';
+import { fetchLivePrices } from '../futures/marketData';
 
 const fmtUsd = (v: number): string =>
   `${v < 0 ? '-' : ''}${Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
@@ -48,12 +52,14 @@ export default function Futures() {
 
 /**
  * Live LuminaFutures screen: everything comes from the Robinhood Chain testnet contract
- * — 20 market prices polled every ~3s, balance /
+ * — 20 market prices polled every ~2s, balance /
  * faucet countdown / volume points, open positions with on-chain PnL
  * and liquidation price. Open/close/trigger/liquidate/withdraw/claim
  * are real transactions through the TxConfirm accept/reject form.
- * The contract fixes SL/TP at open only, so there is no SL/TP editing,
- * no add-margin and no partial close here.
+ * Each position has three side-by-side buttons — stop-loss,
+ * take-profit, partial close (quarter/half) — plus full close;
+ * partial close and SL/TP edit need the v2 contract (VERSION()
+ * probe, locked with a note on the v1 deployment).
  */
 function FuturesLive() {
   const app = useApp(); const { t } = app;
@@ -107,20 +113,29 @@ function FuturesLive() {
     return () => { live = false; };
   }, [withdrawMode, withdrawUid]);
   const [contractMaxLev, setContractMaxLev] = useState(50);
+  const [contractVersion, setContractVersion] = useState(1);
+  // Real-market last prices (Binance) ticking every 2s beside the
+  // contract execution price on each position card.
+  const [marketPrices, setMarketPrices] = useState<Record<string, number>>({});
+  const [posPanel, setPosPanel] = useState<
+    { id: string; kind: 'sl' | 'tp' | 'partial' } | null>(null);
+  const [posPanelInput, setPosPanelInput] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
-  // Live market, never blocking the form: contract prices poll every
-  // 3s on their own — including with no wallet connected, so the
-  // chart, price-now and execution price are live before login —
-  // the heavier account/positions read polls every 8s, and the
+  // Live market, never blocking the form: contract prices and real
+  // market prices poll every 2s on their own — including with no
+  // wallet connected, so the chart, price-now and execution price
+  // are live before login — the heavier account/positions read
+  // polls every 5s, and the
   // leverage cap is read on mount / after a transaction only. Every
   // read is fire-and-forget with an in-flight guard, so a slow RPC
   // round never stacks polls and never disables the trade buttons;
   // a failed background poll keeps the last known values (an error
   // is only surfaced when nothing has loaded yet).
   const marketsInFlight = useRef(false);
+  const marketLiveInFlight = useRef(false);
   const accountInFlight = useRef(false);
   const marketsLoaded = useRef(false);
   const loadedForRef = useRef<string | null>(null);
@@ -137,6 +152,17 @@ function FuturesLive() {
     } finally { marketsInFlight.current = false; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address]);
+  const loadMarketLive = useCallback(async () => {
+    if (marketLiveInFlight.current) return;
+    marketLiveInFlight.current = true;
+    try {
+      const live = await fetchLivePrices(FUTURES_COINS.map((c) => c.symbol));
+      if (Object.keys(live).length) {
+        setMarketPrices((prev) => ({ ...prev, ...live }));
+      }
+    } catch { /* keep last known market prices */ }
+    finally { marketLiveInFlight.current = false; }
+  }, []);
   const loadAccount = useCallback(async () => {
     if (!address || accountInFlight.current) return;
     accountInFlight.current = true;
@@ -159,10 +185,12 @@ function FuturesLive() {
   const load = useCallback(async () => {
     await Promise.all([
       fetchFuturesMaxLeverage().then(setContractMaxLev).catch(() => { /* keep cap */ }),
+      fetchFuturesVersion().then(setContractVersion).catch(() => { /* keep v1 */ }),
       loadMarkets(),
+      loadMarketLive(),
       loadAccount(),
     ]);
-  }, [loadMarkets, loadAccount]);
+  }, [loadMarkets, loadMarketLive, loadAccount]);
 
   useEffect(() => {
     // Wallet switch: never show the previous wallet's balance/positions.
@@ -170,20 +198,22 @@ function FuturesLive() {
     setAcct(null); setPositions([]); setLoadedFor(null); loadedForRef.current = null;
     setMsg(null); setErr(null);
     void load();
-    const pricePoll = setInterval(() => { void loadMarkets(); }, 3_000);
-    const acctPoll = setInterval(() => { void loadAccount(); }, 8_000);
+    const pricePoll = setInterval(() => {
+      void loadMarkets(); void loadMarketLive();
+    }, 2_000);
+    const acctPoll = setInterval(() => { void loadAccount(); }, 5_000);
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => { clearInterval(pricePoll); clearInterval(acctPoll); clearInterval(tick); };
-  }, [load, loadMarkets, loadAccount]);
+  }, [load, loadMarkets, loadMarketLive, loadAccount]);
 
   const market = markets.find((m) => m.symbol === symbol) ?? markets[0];
   const mark = market?.price ?? 0;
   const markOf = (sym: string): number =>
     markets.find((m) => m.symbol === sym)?.price ?? 0;
-  // PnL ticking with the 3s price poll between account reads:
+  // PnL ticking with the 2s price poll between account reads:
   // qty x (mark - entry), signed by direction, loss capped at the
   // isolated margin. The contract pnlOf from the account poll
-  // re-anchors it every 8s.
+  // re-anchors it every 5s.
   const livePnlOf = (p: OnchainPosition): number => {
     const pMark = markOf(p.symbol);
     const qty = Number(p.qtyRaw) / 1e18;
@@ -323,6 +353,67 @@ function FuturesLive() {
     ];
   };
 
+  const ar = app.lang === 'ar';
+  // Partial close (quarter/half) + SL/TP edit on an open position,
+  // both through the same TxConfirm accept/reject form.
+  const confirmPartialClose = (p: OnchainPosition, fractionBps: number) => {
+    const frac = fractionBps / 10_000;
+    const pct = Math.round(frac * 100);
+    const marginClosed = p.margin * frac;
+    const pnlSlice = livePnlOf(p) * frac;
+    const closeFee = p.entryPrice > 0
+      ? p.margin * p.leverage * frac * (markOf(p.symbol) / p.entryPrice) * FUTURES_FEE_RATE : 0;
+    tx.confirm({
+      title: `${ar ? 'إغلاق جزئي' : 'Partial close'} ${pct}% · ${p.symbol}`,
+      to: CONTRACTS.futures,
+      rows: [
+        [ar ? 'نسبة الإغلاق' : 'Close fraction', `${pct}%`],
+        [t.coin, `${p.symbol}/USDT`],
+        [ar ? 'هامش يُغلق' : 'Margin closed', `${fmtUsd(marginClosed)} USDT`],
+        [ar ? 'هامش يتبقى' : 'Margin remaining', `${fmtUsd(p.margin - marginClosed)} USDT`],
+        [t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`],
+        [t.futuresLiveMark, `${fmtPrice(markOf(p.symbol))} USDT`],
+        [t.pnl, `${pnlSlice >= 0 ? '+' : ''}${fmtUsd(pnlSlice)} USDT`],
+        [t.futuresFee, `${fmtUsd(closeFee)} USDT`],
+      ],
+      platformFeeSoul: null, networkFee: netFee,
+      total: `${fmtUsd(Math.max(0, marginClosed + pnlSlice - closeFee))} USDT`,
+      action: () => closeFuturesPositionPartialOnChain(account(), p.id, fractionBps),
+      after: () => {
+        setMsg(ar
+          ? `تم الإغلاق الجزئي ${pct}%، وباقي الصفقة مفتوح.`
+          : `Partially closed ${pct}%; the rest stays open.`);
+        void load();
+      },
+    });
+  };
+  const confirmEditSlTp = (p: OnchainPosition, kind: 'sl' | 'tp', value: number | null) => {
+    const nextSl = kind === 'sl' ? value : p.stopLoss;
+    const nextTp = kind === 'tp' ? value : p.takeProfit;
+    if (slTpError(p.isLong ? 'long' : 'short', markOf(p.symbol), nextSl, nextTp)) {
+      setErr(t.slTpInvalid);
+      return;
+    }
+    const fmtLeg = (v: number | null) => (v !== null ? `${fmtPrice(v)} USDT` : '—');
+    tx.confirm({
+      title: `${kind === 'sl' ? (ar ? 'وقف الخسارة' : 'Stop loss') : (ar ? 'جني الأرباح' : 'Take profit')} · ${p.symbol}`,
+      to: CONTRACTS.futures,
+      rows: [
+        [t.coin, `${p.symbol}/USDT`],
+        [t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`],
+        [t.futuresLiveMark, `${fmtPrice(markOf(p.symbol))} USDT`],
+        [ar ? 'وقف الخسارة' : 'Stop loss', `${fmtLeg(p.stopLoss)} → ${fmtLeg(nextSl)}`],
+        [ar ? 'جني الأرباح' : 'Take profit', `${fmtLeg(p.takeProfit)} → ${fmtLeg(nextTp)}`],
+      ],
+      platformFeeSoul: null, networkFee: netFee,
+      action: () => setFuturesStopLossTakeProfitOnChain(account(), p.id, nextSl, nextTp),
+      after: () => {
+        setMsg(ar ? 'تم تحديث الصفقة.' : 'Position updated.');
+        void load();
+      },
+    });
+  };
+
   // Stable identity between price polls: a fresh array every render
   // (the 1s countdown tick included) made the market picker refetch
   // and the chart subtree re-render constantly.
@@ -371,10 +462,107 @@ function FuturesLive() {
                 {row(t.notional, `${fmtUsd(p.margin * p.leverage)} USDT`)}
                 {row(t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`)}
                 {row(t.futuresLiveMark, `${fmtPrice(pMark)} USDT`)}
+                {row(ar ? 'سعر السوق لحظيًا' : 'Live market price',
+                  marketPrices[p.symbol]
+                    ? `${fmtPrice(marketPrices[p.symbol]!)} USDT` : '…')}
+                {!!marketPrices[p.symbol] && pMark > 0
+                  && Math.abs(marketPrices[p.symbol]! - pMark) / pMark > 0.02 && (
+                  <Sub>{ar
+                    ? 'سعر العقد لسه ما اتزامنش مع سعر السوق الحي، فالصفقة بتتحرك بسعر العقد لحد ما يتحدث.'
+                    : 'The contract price has not synced with the live market yet, so the position moves at the contract price until it updates.'}</Sub>
+                )}
                 {row(t.liqPrice, `${fmtPrice(p.liquidationPrice)} USDT`)}
                 {p.stopLoss !== null && row(t.stopLoss, `${fmtPrice(p.stopLoss)} USDT`)}
                 {p.takeProfit !== null && row(t.takeProfit, `${fmtPrice(p.takeProfit)} USDT`)}
                 {row(t.pnl, `${pPnl >= 0 ? '+' : ''}${fmtUsd(pPnl)} USDT`)}
+                {/* Three buttons side by side: stop-loss | take-profit | partial close */}
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                  {([
+                    ['sl', ar ? 'وقف الخسارة' : 'Stop loss'],
+                    ['tp', ar ? 'جني الأرباح' : 'Take profit'],
+                    ['partial', ar ? 'إغلاق جزئي' : 'Partial close'],
+                  ] as const).map(([kind, label]) => {
+                    const active = posPanel?.id === p.id.toString() && posPanel.kind === kind;
+                    return (
+                      <Pressable key={kind} disabled={locked}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active, disabled: locked }}
+                        onPress={() => {
+                          setPosPanel(active ? null : { id: p.id.toString(), kind });
+                          setPosPanelInput(kind === 'sl'
+                            ? (p.stopLoss !== null ? String(p.stopLoss) : '')
+                            : kind === 'tp'
+                              ? (p.takeProfit !== null ? String(p.takeProfit) : '') : '');
+                        }}
+                        style={({ pressed }) => ({
+                          flex: 1, minWidth: 0, minHeight: 48, borderRadius: 10,
+                          borderWidth: 1, alignItems: 'center', justifyContent: 'center',
+                          paddingHorizontal: 4,
+                          borderColor: active ? colors.goldDark : colors.border,
+                          backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.card,
+                          opacity: locked ? 0.45 : pressed ? 0.82 : 1,
+                        })}>
+                        <Text style={{
+                          color: active ? colors.gold : colors.text,
+                          fontWeight: '900', textAlign: 'center', flexShrink: 1,
+                        }}>{label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {posPanel?.id === p.id.toString() && (
+                  <View style={{
+                    gap: 10, padding: 12, borderWidth: 1, borderColor: colors.border,
+                    borderRadius: 12, backgroundColor: colors.bg2,
+                  }}>
+                    {contractVersion < 2 ? (
+                      <Sub>{ar
+                        ? '🔒 الإغلاق الجزئي وتعديل وقف الخسارة وجني الأرباح يفتحان بعد تحديث عقد العقود الآجلة (إعادة نشره من محفظة المالك). الإغلاق الكامل شغال الآن.'
+                        : '🔒 Partial close and SL/TP editing unlock after the futures contract update is redeployed by the owner wallet. Full close works now.'}</Sub>
+                    ) : posPanel.kind === 'partial' ? (<>
+                      <Sub>{ar
+                        ? 'اقفل جزء من الصفقة دلوقتي وباقيها يفضل مفتوح بنفس سعر الدخول والرافعة.'
+                        : 'Close part of the position now; the rest stays open at the same entry and leverage.'}</Sub>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <GhostButton label={ar ? 'إغلاق الربع 25%' : 'Close quarter 25%'}
+                            disabled={locked}
+                            onPress={() => { setPosPanel(null); confirmPartialClose(p, 2500); }} />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <GhostButton label={ar ? 'إغلاق النصف 50%' : 'Close half 50%'}
+                            disabled={locked}
+                            onPress={() => { setPosPanel(null); confirmPartialClose(p, 5000); }} />
+                        </View>
+                      </View>
+                    </>) : (<>
+                      <Sub>{posPanel.kind === 'sl'
+                        ? (ar ? 'وقف الخسارة (USDT)' : 'Stop loss (USDT)')
+                        : (ar ? 'جني الأرباح (USDT)' : 'Take profit (USDT)')}</Sub>
+                      <Field value={posPanelInput} onChangeText={setPosPanelInput}
+                        keyboardType="decimal-pad" placeholder="0.0" />
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <GoldButton label={ar ? 'حفظ' : 'Save'}
+                            disabled={locked || !(parseNum(posPanelInput) > 0)}
+                            onPress={() => {
+                              const kind = posPanel.kind as 'sl' | 'tp';
+                              setPosPanel(null);
+                              confirmEditSlTp(p, kind, parseNum(posPanelInput));
+                            }} />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <GhostButton label={ar ? 'إلغاء الحد' : 'Clear'} disabled={locked}
+                            onPress={() => {
+                              const kind = posPanel.kind as 'sl' | 'tp';
+                              setPosPanel(null);
+                              confirmEditSlTp(p, kind, null);
+                            }} />
+                        </View>
+                      </View>
+                    </>)}
+                  </View>
+                )}
                 <GhostButton label={t.closePosition} disabled={locked}
                   onPress={() => tx.confirm({
                     title: t.confirmClosePosition,
@@ -702,9 +890,11 @@ function FuturesLive() {
           <Field value={tpText} onChangeText={setTpText}
             keyboardType="decimal-pad" placeholder={t.takeProfit} />
           <Sub>{app.lang === 'ar'
-            ? `هامش معزول · ${isLimit ? 'طلب حدي' : 'طلب سوق'} · وقف خسارة وجني أرباح عند الفتح`
-            : `Isolated margin · ${isLimit ? 'Limit order' : 'Market order'} · Stop loss / take profit at open`}</Sub>
-          <Sub>{t.futuresSlTpAtOpenNote}</Sub>
+            ? `هامش معزول · ${isLimit ? 'طلب حدي' : 'طلب سوق'} · وقف الخسارة وجني الأرباح يتعدّلان من الصفقة`
+            : `Isolated margin · ${isLimit ? 'Limit order' : 'Market order'} · SL/TP editable on the position`}</Sub>
+          <Sub>{app.lang === 'ar'
+            ? 'من كارت الصفقة تقدر تعدّل وقف الخسارة وجني الأرباح، وتقفل ربعها أو نصفها، أو تقفلها كلها.'
+            : 'From the position card you can edit stop loss / take profit, close a quarter or half, or close it all.'}</Sub>
           {row(t.notional, `${fmtUsd(notional)} USDT`)}
           {row(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
           {row(t.liqPrice, `${fmtPrice(previewLiq)} USDT`)}
