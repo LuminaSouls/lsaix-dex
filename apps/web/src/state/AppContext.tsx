@@ -17,8 +17,9 @@ import {
 } from '../lib/onchain';
 import { setAutoAccount } from '../lib/wallet';
 import {
-  accountFromSecret, deleteSavedWallet, hasSavedWallet, migrateLegacyWallet,
-  openSavedWallet, readSavedSecret, saveWalletSecret, savedWalletMeta,
+  accountFromSecret, deleteSavedWallet, hasSavedWallet, hasWalletPassword,
+  migrateLegacyWallet, openSavedWallet, readSavedSecret, saveWalletSecret,
+  savedWalletMeta, setWalletPassword, verifyWalletPassword,
   type SecretKind, type WalletSecret,
 } from '../lib/localWallet';
 import { readBalances, readPoints, readPools, readStaking, type OnchainPoolView, type OnchainStaking } from '../lib/onchain';
@@ -80,10 +81,13 @@ interface AppCtx {
   walletStatus: 'loading' | 'none' | 'saved' | 'open' | 'error';
   savedAddress: Address | null; walletKind: SecretKind | null;
   /** Validate + save + open a created/recovered wallet secret. */
-  saveWallet: (kind: SecretKind, secret: string) => Promise<Address>;
+  saveWallet: (kind: SecretKind, secret: string, password?: string) => Promise<Address>;
   openSaved: () => Promise<void>;
   deleteWallet: () => void;
-  revealSecret: () => Promise<WalletSecret>;
+  /** Reveal phrase/key: requires the wallet password when one is set
+   *  for this address (always set at creation). The Drive-backup upload
+   *  passes its own backup password field as the gate instead. */
+  revealSecret: (password?: string) => Promise<WalletSecret>;
   userProfile: UserProfile;
   saveUserProfile: (p: UserProfile) => void;
 }
@@ -234,6 +238,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (has('INVALID_KEY')) return t('invalidPrivateKey');
     if (has('BACKUP_DECRYPT_FAILED', 'INVALID_BACKUP')) return t('driveWrongPassword');
     if (has('BACKUP_PASSWORD_TOO_SHORT')) return t('backupPasswordShort');
+    if (has('WALLET_PASSWORD_WRONG')) return t('walletPasswordWrong');
+    if (has('WALLET_PASSWORD_TOO_WEAK')) return t('walletPasswordWeak');
+    if (has('WALLET_PASSWORD_TOO_SHORT')) return t('walletPasswordShort');
     if (has('DRIVE_')) return t('driveError');
     if (has('INVALID_SL')) return t('invalidSl');
     if (has('INVALID_TP')) return t('invalidTp');
@@ -343,10 +350,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     })();
   }, [applyAccount, refreshSavedMeta]);
-  const saveWallet = useCallback(async (kind: SecretKind, secret: string): Promise<Address> => {
+  const saveWallet = useCallback(async (
+    kind: SecretKind, secret: string, password?: string,
+  ): Promise<Address> => {
     // accountFromSecret inside saveWalletSecret rejects a wrong phrase
     // or key before anything is stored or opened.
     const account = await saveWalletSecret(kind, secret);
+    // Creation by phrase always passes a password/PIN: its verifier is
+    // bound to this wallet's address (each wallet, its own password).
+    if (password) await setWalletPassword(account.address, password);
     walletGenRef.current += 1;
     refreshSavedMeta();
     applyAccount(account);
@@ -392,8 +404,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     refreshSavedMeta();
     setWalletStatus('none');
   }, [applyAccount, refreshSavedMeta]);
-  const revealSecret = useCallback(async (): Promise<WalletSecret> => {
+  const revealSecret = useCallback(async (password?: string): Promise<WalletSecret> => {
     if (!address) throw new Error('NO_WALLET');
+    if (hasWalletPassword(address)
+      && !(password && await verifyWalletPassword(address, password))) {
+      throw new Error('WALLET_PASSWORD_WRONG');
+    }
     const secret = await readSavedSecret();
     if (!secret) throw new Error('NO_WALLET');
     // Only the currently open wallet's secret may be revealed.

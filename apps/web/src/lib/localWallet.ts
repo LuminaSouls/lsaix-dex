@@ -249,9 +249,94 @@ export async function openSavedWallet(): Promise<PrivateKeyAccount | null> {
  *  recovery phrase/private key is then the ONLY way back. */
 export function deleteSavedWallet(): void {
   try {
+    const meta = savedWalletMeta();
     localStorage.removeItem(WALLET_KEY);
     localStorage.removeItem(META_KEY);
+    if (meta) localStorage.removeItem(passwordKey(meta.address));
   } catch { /* ignore */ }
+}
+
+/* ---- Wallet password / PIN (set at creation, gates secret reveal) ----
+ * The user MUST set a password or numeric PIN while creating a wallet
+ * by recovery phrase. Only a PBKDF2-HMAC-SHA256 verifier (random salt,
+ * 210k iterations) is stored, keyed by — and bound to — that wallet's
+ * address, so each wallet has its own password and a verifier copied
+ * to another address never verifies. Revealing the recovery phrase /
+ * private key in Settings requires entering it. It is NOT the Drive
+ * backup password (separate field) and cannot be reset by us; the
+ * recovery phrase itself remains the way back. */
+const PASSWORD_PREFIX = 'lsaix.walletPassword.v1.';
+const passwordKey = (address: string): string =>
+  PASSWORD_PREFIX + address.toLowerCase();
+const PASSWORD_ITERATIONS = 210_000;
+const WEAK_PINS = new Set(['123456', '654321', '111111', '000000', '123123',
+  '112233', '121212', '123321', '666666', '777777', '888888', '999999',
+  '1234567', '12345678', '87654321', '11111111', '00000000', '123456789',
+  '987654321', 'password', 'password1', 'qwerty123']);
+/** Password: 8+ chars. Numeric PIN: 6–12 digits, not weak/sequential. */
+export function walletPasswordError(password: string): string | null {
+  if (/^\d+$/.test(password)) {
+    if (!/^\d{6,12}$/.test(password)) return 'WALLET_PASSWORD_TOO_SHORT';
+    if (WEAK_PINS.has(password) || /^(\d)\1+$/.test(password)
+      || '0123456789'.includes(password) || '9876543210'.includes(password)) {
+      return 'WALLET_PASSWORD_TOO_WEAK';
+    }
+    return null;
+  }
+  if (password.length < 8) return 'WALLET_PASSWORD_TOO_SHORT';
+  if (WEAK_PINS.has(password.toLowerCase())) return 'WALLET_PASSWORD_TOO_WEAK';
+  return null;
+}
+async function passwordHash(
+  password: string, address: string, salt: Uint8Array, iterations: number,
+): Promise<Uint8Array> {
+  const base = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(`${address.toLowerCase()}:${password}`),
+    'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: salt as BufferSource, iterations },
+    base, 256);
+  return new Uint8Array(bits);
+}
+export async function setWalletPassword(
+  address: string, password: string,
+): Promise<void> {
+  const err = walletPasswordError(password);
+  if (err) throw new Error(err);
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error('NO_WALLET');
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const hash = await passwordHash(password, address, salt, PASSWORD_ITERATIONS);
+  localStorage.setItem(passwordKey(address), JSON.stringify({
+    v: 1, address: address.toLowerCase(), iterations: PASSWORD_ITERATIONS,
+    salt: b64(salt), hash: b64(hash),
+  }));
+}
+export function hasWalletPassword(address: string | null | undefined): boolean {
+  if (!address) return false;
+  try { return !!localStorage.getItem(passwordKey(address)); } catch { return false; }
+}
+/** True only for the exact password set for THIS wallet address. */
+export async function verifyWalletPassword(
+  address: string, password: string,
+): Promise<boolean> {
+  try {
+    const raw = localStorage.getItem(passwordKey(address));
+    if (!raw || !password) return false;
+    const rec = JSON.parse(raw) as {
+      v?: number; address?: string; iterations?: number; salt?: string; hash?: string;
+    };
+    if (rec.v !== 1 || rec.address !== address.toLowerCase()
+      || !Number.isInteger(rec.iterations)
+      || (rec.iterations as number) < 100_000
+      || (rec.iterations as number) > 2_000_000 || !rec.salt || !rec.hash) return false;
+    const hash = await passwordHash(
+      password, address, unb64(rec.salt), rec.iterations as number);
+    const expected = unb64(rec.hash);
+    if (hash.length !== expected.length) return false;
+    let diff = 0;
+    for (let i = 0; i < hash.length; i++) diff |= (hash[i] as number) ^ (expected[i] as number);
+    return diff === 0;
+  } catch { return false; }
 }
 
 /**

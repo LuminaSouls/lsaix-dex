@@ -32,6 +32,9 @@ import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, readFaucetIn
 import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
 import { qrMatrix } from '../lib/qr';
 import { addressFromUid, uidForAddress } from '../lib/uid';
+import {
+  hasWalletPassword, privateKeyFromSecret, setWalletPassword, walletPasswordError,
+} from '../lib/localWallet';
 import { ReferralAdmin } from '../components/Referral';
 import { loadSettings, saveSettings } from '../lib/settings';
 import { Hero } from './HomeTrade';
@@ -1289,7 +1292,9 @@ export function SettingsPage() {
   const { t, lang, setLang, deployed, slippage, setSlippage, address, chainId, switchChain } = app;
   const [secret, setSecret] = useState<{ kind: 'mnemonic' | 'privateKey'; secret: string } | null>(null);
   const [exportWarn, setExportWarn] = useState(false);
-  const [exportType, setExportType] = useState('');
+  const [exportPassword, setExportPassword] = useState('');
+  const [exportPassword2, setExportPassword2] = useState('');
+  const [, setPasswordTick] = useState(0);
   useEffect(() => {
     if (!secret) return undefined;
     const id = setTimeout(() => setSecret(null), 30_000);
@@ -1333,21 +1338,65 @@ export function SettingsPage() {
           )}
           {exportWarn && !secret && (<>
             <div className="notice danger">⚠️ {t('privateKeyWarn')}</div>
-            <input className="input" dir="ltr" value={exportType}
-              onChange={(e) => setExportType(e.target.value)}
-              placeholder={t('privateKeyTypeConfirm')} aria-label={t('privateKeyTypeConfirm')} />
-            <div className="confirm-actions">
-              <button className="btn ghost" onClick={() => { setExportWarn(false); setExportType(''); }}>{t('cancel')}</button>
-              <button className="btn danger" disabled={exportType !== 'EXPORT'}
-                onClick={() => void app.revealSecret()
-                  .then((k) => { setSecret(k); setExportWarn(false); setExportType(''); })
-                  .catch((e) => app.toast(app.errText(e), 'err'))}>{t('exportPrivateKey')}</button>
-            </div>
+            {address && !hasWalletPassword(address) && (<>
+              <p className="small muted">{t('walletPasswordNote')}</p>
+              <label className="field"><span>{t('walletPasswordLabel')}</span>
+                <input className="input" type="password" maxLength={128} value={exportPassword}
+                  onChange={(e) => setExportPassword(e.target.value)}
+                  placeholder={t('walletPasswordLabel')} aria-label={t('walletPasswordLabel')}
+                  autoComplete="new-password" /></label>
+              <label className="field"><span>{t('walletPasswordConfirm')}</span>
+                <input className="input" type="password" maxLength={128} value={exportPassword2}
+                  onChange={(e) => setExportPassword2(e.target.value)}
+                  placeholder={t('walletPasswordConfirm')} aria-label={t('walletPasswordConfirm')}
+                  autoComplete="new-password" /></label>
+              {!!exportPassword && walletPasswordError(exportPassword) && (
+                <p className="small danger">
+                  {t(walletPasswordError(exportPassword) === 'WALLET_PASSWORD_TOO_WEAK'
+                    ? 'walletPasswordWeak' : 'walletPasswordShort')}</p>)}
+              {!!exportPassword2 && exportPassword !== exportPassword2 && (
+                <p className="small danger">{t('walletPasswordMismatch')}</p>)}
+              <button className="btn primary block"
+                disabled={!!walletPasswordError(exportPassword)
+                  || exportPassword !== exportPassword2}
+                onClick={() => void setWalletPassword(address, exportPassword)
+                  .then(() => {
+                    setPasswordTick((n) => n + 1);
+                    app.toast(t('walletPasswordSaved'), 'ok');
+                  })
+                  .catch((e) => app.toast(app.errText(e), 'err'))}>
+                {t('walletPasswordSet')}</button>
+            </>)}
+            {address && hasWalletPassword(address) && (<>
+              <label className="field"><span>{t('walletPasswordEnter')}</span>
+                <input className="input" type="password" maxLength={128} value={exportPassword}
+                  onChange={(e) => setExportPassword(e.target.value)}
+                  placeholder={t('walletPasswordLabel')} aria-label={t('walletPasswordLabel')}
+                  autoComplete="current-password" /></label>
+              <div className="confirm-actions">
+                <button className="btn ghost" onClick={() => {
+                  setExportWarn(false); setExportPassword(''); setExportPassword2('');
+                }}>{t('cancel')}</button>
+                <button className="btn danger" disabled={!exportPassword}
+                  onClick={() => void app.revealSecret(exportPassword)
+                    .then((k) => {
+                      setSecret(k); setExportWarn(false);
+                      setExportPassword(''); setExportPassword2('');
+                    })
+                    .catch((e) => app.toast(app.errText(e), 'err'))}>
+                  {t('exportPrivateKey')}</button>
+              </div>
+            </>)}
           </>)}
           {secret && (<>
             <div className="notice danger">⚠️ {t('secretAutoHide')} {t('clipboardWarn')}</div>
             <p className="small muted">{secret.kind === 'mnemonic' ? t('secretPhraseLabel') : t('secretKeyLabel')}</p>
             <p className="mono small" dir="ltr" style={{ wordBreak: 'break-all', userSelect: 'all' }}>{secret.secret}</p>
+            {secret.kind === 'mnemonic' && (<>
+              <p className="small muted">{t('secretKeyLabel')}</p>
+              <p className="mono small" dir="ltr" style={{ wordBreak: 'break-all', userSelect: 'all' }}>
+                {privateKeyFromSecret('mnemonic', secret.secret)}</p>
+            </>)}
             <div className="row wrap">
               <button className="btn" onClick={() => void navigator.clipboard.writeText(secret.secret)
                 .then(() => app.toast(t('copied'), 'ok'))}>{t('copySecret')}</button>
