@@ -15,15 +15,21 @@
 // and the deployed address is kept in localStorage (plus a paste-in
 // resume field), so re-running after a partial failure only does what
 // is left and never deploys twice by accident.
-// Same approved pattern as scripts/build-deploy-robinhood.mjs (the
-// page that successfully deployed all 22 contracts from OKX): no CDN,
-// raw JSON-RPC via the injected wallet, manual ABI encoding, gas /
-// gasPrice / nonce preflighted on the official RPC, wallet signs only
-// (eth_signTransaction) and the page broadcasts the raw tx itself,
-// with fully-specified eth_sendTransaction fallbacks. Plain minimal
-// eth_sendTransaction is NOT enough here: for contract creation OKX
-// has to estimate/fetch tx data for custom chain 46630 itself and
-// dies with "Transaction data is unavailable" (seen live 2026-12-24).
+// Sending pattern (v3, after two live failures on 2026-12-24): OKX
+// dies with "Transaction data is unavailable" on the contract-
+// CREATION tx (no `to`, ~13.5KB initcode) on custom chain 46630 —
+// both with plain minimal eth_sendTransaction (v1) and with the
+// sign-only + page-broadcast route (v2). What DID work live in OKX
+// on this chain, repeatedly, is a plain minimal eth_sendTransaction
+// CALL to an existing contract (fund-robinhood, sync-futures-
+// liquidity pages). So v3 never sends a creation tx at all: the
+// deploy is a plain call to the Arachnid deterministic-deployment
+// proxy (0x4e59…4956C, verified on-chain on 46630, standard 69-byte
+// runtime) with calldata = salt ++ initcode (CREATE2). The v2
+// address is therefore known before sending, embedded below, and
+// re-running after the deploy lands resumes wiring automatically.
+// Every other step is also a plain minimal call, exactly like the
+// fund/sync pages. No eth_signTransaction, no preflight fields.
 // Equal 54px confirm/reject frame inside the screen, owner wallet
 // only, MetaMask fallback link, copy-result JSON, never asks for
 // seed/key.
@@ -122,6 +128,21 @@ const ADDR = {
   FUTURES_USDT: C.FuturesUSDT, POINTS: C.LuminaPoints,
   FUTURES_V1: C.LuminaFutures, KEEPER,
 };
+// CREATE2 via the Arachnid deterministic deployment proxy, already
+// deployed on Robinhood Chain Testnet (verified live: 69-byte
+// standard runtime at this address, eth_call simulation of the
+// deploy returns the predicted address, estimate ~4.2M gas).
+const CREATE2_PROXY = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
+const CREATE2_SALT = ethers.keccak256(
+  ethers.toUtf8Bytes("LuminaSouls LuminaFutures v2 Robinhood Chain Testnet")
+);
+const INITCODE = BYTECODE + enc(["address", "address"], [C.FuturesUSDT, OWNER]);
+const PREDICTED_V2 = ethers.getCreate2Address(
+  CREATE2_PROXY, CREATE2_SALT, ethers.keccak256(INITCODE)
+);
+console.log("CREATE2 proxy:", CREATE2_PROXY);
+console.log("CREATE2 salt:", CREATE2_SALT);
+console.log("predicted LuminaFutures v2:", PREDICTED_V2);
 // Market order must match the LuminaFutures constructor.
 const MARKETS = [
   ["BTC", ["BTCUSDT"], ["BTC-USDT-SWAP"], ["BTC-USDT"]],
@@ -170,6 +191,8 @@ input{width:100%;height:54px;border-radius:14px;border:1px solid #4a2f7d;backgro
 .kv{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid #3a2366;width:100%}
 .kv>span:first-child{flex:0 0 auto}.kv>span:last-child{flex:1 1 auto;min-width:0;text-align:left;overflow-wrap:anywhere;word-break:break-all}</style></head>
 <body><main><h1>نشر عقد العقود الآجلة v2 والمزامنة التلقائية</h1>
+<p class="muted">نسخة الصفحة 3 — النشر عن طريق عقد نشر جاهز على الشبكة (CREATE2)،
+وعنوان العقد الجديد معروف من قبل ما تبعت: <span class="mono">${PREDICTED_V2}</span></p>
 <div class="card">
 <p class="muted">صفحة توقيع واحدة من محفظة المالك
 <span class="mono">${OWNER}</span> حصرًا، على شبكة اختبار Robinhood Chain (Chain ID 46630).
@@ -207,6 +230,9 @@ var CHAIN_HEX='0xb626';
 var RPC_URL='https://rpc.testnet.chain.robinhood.com';
 var RPC_FALLBACK='https://robinhood-testnet.drpc.org';
 var BYTECODE='${BYTECODE}';
+var CREATE2_PROXY='${CREATE2_PROXY}';
+var CREATE2_SALT='${CREATE2_SALT}';
+var PREDICTED_V2='${PREDICTED_V2}';
 var provider=(window.okxwallet&&window.okxwallet.ethereum)||window.okxwallet||
   (window.ethereum&&window.ethereum.providers&&window.ethereum.providers.find(function(p){return p.isOkxWallet}))||
   window.ethereum;
@@ -235,21 +261,39 @@ function encSetPrices(ids,prices){
   return SEL['setPrices(uint256[],uint256[])']+head+tailIds+tailPrices;
 }
 async function rpc(method,params){return provider.request({method:method,params:params})}
+// Every read has a hard timeout. Inside the OKX in-app browser a
+// fetch to the RPC can hang forever with no error — with no timeout
+// the page sat silent after the confirm tap and no transaction ever
+// reached the wallet (seen live 2026-12-24).
+function withTimeout(promise,ms,label){
+  return Promise.race([promise,new Promise(function(_,reject){
+    setTimeout(function(){reject(new Error('timeout: '+label))},ms)})]);
+}
 async function directRpc(method,params){
   var urls=[RPC_URL,RPC_FALLBACK],lastErr=null;
   for(var i=0;i<urls.length;i++){
+    var ctl=('AbortController' in window)?new AbortController():null;
+    var timer=ctl?setTimeout(function(){ctl.abort()},3000):null;
     try{
-      var r=await fetch(urls[i],{method:'POST',headers:{'content-type':'application/json'},
-        body:JSON.stringify({jsonrpc:'2.0',id:1,method:method,params:params})});
+      var opts={method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({jsonrpc:'2.0',id:1,method:method,params:params})};
+      if(ctl)opts.signal=ctl.signal;
+      var r=await fetch(urls[i],opts);
       var j=await r.json();
       if(j.error)throw new Error(j.error.message||('RPC '+method));
       return j.result;
-    }catch(e){lastErr=e}
+    }catch(e){lastErr=e}finally{if(timer)clearTimeout(timer)}
   }
   throw lastErr||new Error('RPC '+method);
 }
 async function readRpc(method,params){
-  try{return await directRpc(method,params)}catch(e){return rpc(method,params)}
+  // Race the official RPC against the wallet provider: whichever
+  // answers first wins, so a hanging fetch inside the wallet
+  // browser never stalls the page (reads are idempotent).
+  var attempts=[directRpc(method,params),
+    withTimeout(rpc(method,params),6000,method+' عبر المحفظة')];
+  if(Promise.any)return Promise.any(attempts);
+  try{return await attempts[0]}catch(e){return attempts[1]}
 }
 async function ethCall(to,sig,types,vals){
   return readRpc('eth_call',[{to:to,data:callData(sig,types,vals)},'latest']);
@@ -261,7 +305,8 @@ async function addrCall(to,sig,types,vals){
 function wordAt(hex,i){return hex.slice(2+i*64,2+(i+1)*64)}
 async function waitReceipt(hash){
   for(var i=0;i<120;i++){
-    var r=await readRpc('eth_getTransactionReceipt',[hash]);
+    var r=null;
+    try{r=await readRpc('eth_getTransactionReceipt',[hash])}catch(e){}
     if(r){if(r.status==='0x0')throw new Error('tx reverted '+hash);return r}
     await new Promise(function(res){setTimeout(res,2000)});
   }
@@ -269,12 +314,6 @@ async function waitReceipt(hash){
 }
 function isUserReject(e){
   return e&&(e.code===4001||/user (rejected|denied|cancel)/i.test(String(e.message||e)));
-}
-function isRetryable(e){
-  var msg=String((e&&e.message)||e);
-  return !isUserReject(e)&&
-    (/unavailable|network|internal|not supported|unsupported|method|does not exist|not available|not implemented|unrecognized|timeout|32601|32602|32603|503/i.test(msg)||
-     (e&&(e.code===-32603||e.code===-32601||e.code===-32602||e.code===4200)));
 }
 function confirmStep(title,detail){
   return new Promise(function(resolve){
@@ -286,101 +325,34 @@ function confirmStep(title,detail){
 }
 async function send(title,to,data,valueWei,detail){
   if(!(await confirmStep(title,detail)))throw new Error('رفض المستخدم: '+title);
-  status('جاري تجهيز المعاملة… أكدها في المحفظة لما تظهر: '+title);
-  log('… '+title);
-  // NOTE: no chainId field in eth_sendTransaction params (EIP-1193) —
-  // strict wallets reject the whole request when it is present.
-  // chainId belongs only in the eth_signTransaction params below.
-  var base={from:account,data:data,value:'0x'+BigInt(valueWei||0).toString(16)};
-  if(to)base.to=to;
-  // Preflight on the official RPC (wallet provider as fallback, in
-  // case fetch is blocked inside the wallet browser): explicit gas +
-  // gasPrice + nonce so OKX never has to estimate/simulate/fetch tx
-  // data for chain 46630 itself — that is exactly what produced
-  // "Transaction data is unavailable" on the plain-send version,
-  // above all for the contract-creation tx. A revert also surfaces
-  // here, before the wallet opens.
-  var est=null,gp=null,nonce=null;
-  try{est=BigInt(await readRpc('eth_estimateGas',[base]))}
-  catch(e){
-    if(/revert/i.test(String((e&&e.message)||e)))
-      throw new Error('المعاملة هتفشل على الشبكة: '+String((e&&e.message)||e));
-    log('تقدير الغاز من الشبكة مش متاح ('+String((e&&e.message)||e)+') — هنبعت للمحفظة على طول','warn');
+  status('ببعت للمحفظة دلوقتي — أكد المعاملة لما تظهر: '+title);
+  log('… ببعت للمحفظة: '+title);
+  // Watchdog only (no retry — a second send could double-execute):
+  // if the wallet has not answered in 20s, say so visibly instead
+  // of sitting silent.
+  var watchdog=setTimeout(function(){
+    status('المحفظة لسه ما ردتش على: '+title+
+      ' — بص على المحفظة، لو مفيش طلب تأكيد ظاهر اقفل الصفحة وافتحها تاني ودوس من جديد','warn');
+    log('المحفظة لسه ما ردتش بعد 20 ثانية: '+title,'warn');
+  },20000);
+  // Plain minimal eth_sendTransaction ONLY — the exact pattern that
+  // worked live in OKX on this chain for the fund/sync pages. Every
+  // step here is a CALL to an existing contract (the deploy goes to
+  // the CREATE2 proxy), never a creation tx, and nothing sits
+  // between the confirm tap and the wallet prompt: no preflight, no
+  // sign-only route, no extra fields for OKX to choke on.
+  var hash;
+  try{
+    hash=await rpc('eth_sendTransaction',[{from:account,to:to,data:data,
+      value:'0x'+BigInt(valueWei||0).toString(16)}]);
+  }catch(e){
+    clearTimeout(watchdog);
+    if(isUserReject(e))throw new Error('رفضت المعاملة في المحفظة: '+title);
+    throw new Error(String((e&&e.message)||e)+
+      ' — لو OKX لسه بترفض: احذف شبكة Robinhood المخصصة من OKX ووصّل تاني، أو افتح الصفحة جوه MetaMask من الرابط اللي فوق');
   }
-  if(est!==null){
-    try{
-      gp=BigInt(await readRpc('eth_gasPrice',[]));
-      nonce=await readRpc('eth_getTransactionCount',[account,'pending']);
-    }catch(e){log('سعر الغاز/النونس مش متاحين ('+String((e&&e.message)||e)+')','warn')}
-  }
-  var hash=null,lastErr=null;
-  if(est!==null&&gp!==null&&nonce!==null){
-    var gas='0x'+(est*130n/100n+21000n).toString(16);
-    if(gp<10000000n)gp=10000000n; // 0.01 gwei floor, testnet flat price
-    var gasPrice='0x'+(gp*120n/100n).toString(16);
-    // Route 1 (proven on the Robinhood deploy page): the wallet only
-    // SIGNS the fully-specified tx, the page broadcasts the signed
-    // raw tx through the official RPC. OKX never fetches tx data,
-    // estimates, simulates or broadcasts on chain 46630. A 25s
-    // timeout guards against a sign prompt that never appears (seen
-    // in the OKX in-app browser): a late-confirmed signature is
-    // harmless because signing alone broadcasts nothing, and route 2
-    // reuses the same nonce so nothing can execute twice.
-    try{
-      var signed=await Promise.race([
-        rpc('eth_signTransaction',[Object.assign({},base,
-          {gas:gas,gasPrice:gasPrice,nonce:nonce,chainId:CHAIN_HEX})]),
-        new Promise(function(_,reject){setTimeout(function(){
-          reject(new Error('timeout: المحفظة ما ردتش على طلب التوقيع'));
-        },25000)})
-      ]);
-      if(typeof signed!=='string'||!/^0x[0-9a-fA-F]+$/.test(signed))
-        throw new Error('wallet returned no signed tx');
-      hash=await readRpc('eth_sendRawTransaction',[signed]);
-      log('اتوقعت في المحفظة واتذاعت من الصفحة عبر RPC الرسمي');
-    }catch(e){
-      lastErr=e;
-      if(isUserReject(e))throw new Error('رفضت المعاملة في المحفظة: '+title);
-      if(!isRetryable(e))throw e;
-      log('التوقيع المباشر مش متاح في المحفظة دي ('+String((e&&e.message)||e)+
-        ') — بجرب الإرسال العادي، أكد في المحفظة. لو ظهر طلب توقيع متأخر ارفضه.','warn');
-    }
-    // Route 2: eth_sendTransaction variants (no chainId field), each
-    // fully specified with the same nonce+gas so the wallet fetches
-    // nothing itself; plain minimal params last. A fallback only runs
-    // when the wallet errored before returning a hash with a
-    // data/network/internal error — never after a user rejection.
-    if(!hash){
-      var attempts=[
-        Object.assign({},base,{gas:gas,gasPrice:gasPrice,nonce:nonce}),
-        Object.assign({},base,{gas:gas,nonce:nonce,
-          maxFeePerGas:'0x'+(gp*240n/100n).toString(16),maxPriorityFeePerGas:'0x0'}),
-        Object.assign({},base,{gas:gas,nonce:nonce}),
-        base
-      ];
-      for(var i=0;i<attempts.length;i++){
-        try{hash=await rpc('eth_sendTransaction',[attempts[i]]);break}
-        catch(e){
-          lastErr=e;
-          if(isUserReject(e))throw new Error('رفضت المعاملة في المحفظة: '+title);
-          if(!isRetryable(e)||i===attempts.length-1)
-            throw new Error(String((e&&e.message)||e)+
-              ' — لو OKX لسه بترفض: احذف شبكة Robinhood المخصصة من OKX ووصّل تاني، أو افتح الصفحة جوه MetaMask من الرابط اللي فوق');
-          log('المحفظة رفضت الصيغة '+(i+1)+' ('+String((e&&e.message)||e)+') — بجرب صيغة تانية، أكد في المحفظة','warn');
-        }
-      }
-    }
-  }else{
-    // No preflight possible at all: plain minimal send, wallet fills
-    // gas/nonce/fees itself (the old behaviour, last resort).
-    try{hash=await rpc('eth_sendTransaction',[base])}
-    catch(e){
-      if(isUserReject(e))throw new Error('رفضت المعاملة في المحفظة: '+title);
-      throw new Error(String((e&&e.message)||e)+
-        ' — لو OKX لسه بترفض: احذف شبكة Robinhood المخصصة من OKX ووصّل تاني، أو افتح الصفحة جوه MetaMask من الرابط اللي فوق');
-    }
-  }
-  if(!hash)throw lastErr||new Error('المحفظة ما رجعتش رقم معاملة: '+title);
+  clearTimeout(watchdog);
+  if(!hash)throw new Error('المحفظة ما رجعتش رقم معاملة: '+title);
   log(title+' … '+hash);
   var r=await waitReceipt(hash);
   log('✓ '+title,'done');
@@ -517,14 +489,29 @@ $('runAll').onclick=async function(){
       v2=resume;
       log('تخطي النشر: هنكمل توصيل العقد المنشور '+v2);
     }else{
-      var receipt=await send('نشر عقد LuminaFutures v2',null,
-        BYTECODE+enc(['address','address'],[A.FUTURES_USDT,OWNER]),0,
-        'نشر عقد العقود الآجلة v2 الجديد مربوط بـFutures USDT الحالي ومالكه محفظتك. '+
-        'أرصدة ومراكز العقد القديم v1 بتفضل عليه زي ما هي.');
-      if(!receipt.contractAddress)throw new Error('معاملة النشر ما رجعتش عنوان العقد');
-      v2=receipt.contractAddress;
-      summary.deploymentBlock=parseInt(receipt.blockNumber,16);
-      log('عقد v2 اتنشر: '+v2,'done');
+      // CREATE2 through the deterministic-deployment proxy: a plain
+      // call to an existing contract, address known up front. If a
+      // previous run already landed the deploy, resume wiring.
+      var existing='0x';
+      try{existing=await readRpc('eth_getCode',[PREDICTED_V2,'latest'])}
+      catch(e){log('فحص العقد المنشور مش متاح ('+e.message+') — هنحاول النشر على طول','warn')}
+      if(existing&&existing!=='0x'){
+        v2=PREDICTED_V2;
+        log('العقد منشور أصلًا على العنوان المتوقع '+v2+' — هنكمل التوصيل بس');
+      }else{
+        var initcode=BYTECODE+enc(['address','address'],[A.FUTURES_USDT,OWNER]);
+        var receipt=await send('نشر عقد LuminaFutures v2',CREATE2_PROXY,
+          CREATE2_SALT+initcode.slice(2),0,
+          'نشر عقد العقود الآجلة v2 الجديد عن طريق عقد النشر الجاهز على الشبكة، '+
+          'وعنوانه هيكون '+PREDICTED_V2+'. مربوط بـFutures USDT الحالي ومالكه محفظتك. '+
+          'أرصدة ومراكز العقد القديم v1 بتفضل عليه زي ما هي.');
+        v2=PREDICTED_V2;
+        summary.deploymentBlock=parseInt(receipt.blockNumber,16);
+        var deployedCode=await readRpc('eth_getCode',[v2,'latest']);
+        if(!deployedCode||deployedCode==='0x')
+          throw new Error('معاملة النشر عدت بس مفيش كود على العنوان المتوقع '+v2);
+        log('عقد v2 اتنشر: '+v2,'done');
+      }
     }
     try{localStorage.setItem('lsaix.futuresV2.address',v2)}catch(e){}
     $('resumeAddr').value=v2;
