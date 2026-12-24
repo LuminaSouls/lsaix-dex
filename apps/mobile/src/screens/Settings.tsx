@@ -16,7 +16,9 @@ import {
   verifyWalletPassword, walletPasswordError,
 } from '../wallet/password';
 import { uidForAddress } from '../wallet/uid';
-import { normalizePasswordText } from '../wallet/passwordText';
+import {
+  backupPasswordUploadError, hasArabicPasswordText, normalizePasswordText,
+} from '../wallet/passwordText';
 
 export default function Settings() {
   const app = useApp(); const { t } = app;
@@ -167,8 +169,8 @@ export default function Settings() {
           <Sub>{t.driveOptionalNote}</Sub>
           <Sub>{t.cloudBackupNote}</Sub>
           <Sub>{app.lang === 'ar'
-            ? 'كلمة سر نسخة Drive: اخترها الآن واكتبها مرتين. هي اللي هتفتح النسخة عند الاستعادة، وممكن تكون مختلفة عن الرقم السري للمحفظة.'
-            : 'Drive backup password: choose it now and type it twice. It opens the backup on restore and may differ from your wallet PIN.'}</Sub>
+            ? 'كلمة سر نسخة Drive: اخترها الآن واكتبها مرتين بحروف وأرقام إنجليزية فقط (كبيرة وصغيرة) — كلمة سر عربية لن تُقبل عند الرفع. هي اللي هتفتح النسخة عند الاستعادة، وممكن تكون مختلفة عن الرقم السري للمحفظة.'
+            : 'Drive backup password: choose it now and type it twice using English letters and digits only (upper and lower case) — an Arabic password will not be accepted at upload. It opens the backup on restore and may differ from your wallet PIN.'}</Sub>
           <Field value={backupPassword} onChangeText={setBackupPassword}
             secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
             placeholder={t.backupPassword} />
@@ -176,6 +178,11 @@ export default function Settings() {
             secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
             placeholder={app.lang === 'ar'
               ? 'أعد إدخال كلمة سر نسخة Drive' : 'Re-enter the Drive backup password'} />
+          {(hasArabicPasswordText(backupPassword)
+            || hasArabicPasswordText(backupPassword2)) && (
+            <ErrorText text={app.lang === 'ar'
+              ? 'كلمة سر عربية غير مقبولة عند الرفع: اكتبها بحروف وأرقام إنجليزية فقط.'
+              : 'An Arabic backup password is not accepted at upload: use English letters and digits only.'} />)}
           {!!backupPassword2
             && normalizePasswordText(backupPassword) !== normalizePasswordText(backupPassword2) && (
             <ErrorText text={t.walletPasswordMismatch} />)}
@@ -224,7 +231,8 @@ export default function Settings() {
           </>)}
           {!!backupMsg && <Sub>{backupMsg}</Sub>}
           <GoldButton label={t.cloudBackupUpload} busy={busy}
-            disabled={normalizePasswordText(backupPassword).length < 8 || !app.meta
+            disabled={!!backupPasswordUploadError(backupPassword)
+              || hasArabicPasswordText(backupPassword2) || !app.meta
               || normalizePasswordText(backupPassword) !== normalizePasswordText(backupPassword2)
               || (!!hasPassword && !walletPassword)}
             onPress={() => run(async () => {

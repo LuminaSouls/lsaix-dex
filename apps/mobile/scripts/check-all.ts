@@ -23,7 +23,8 @@ import { mnemonicToAccount } from 'viem/accounts';
 import { dict, LANGS } from '../src/i18n';
 import {
   accountFromSecret, deleteLocalWallet, deleteOneLocalWallet,
-  exportPasswordBackup, decryptPasswordBackup, isValidMnemonic,
+  exportPasswordBackup, decryptPasswordBackup, decryptAnyPasswordBackup,
+  isValidMnemonic,
   listLocalWallets, newMnemonic, readLocalWallet, saveLocalWalletSecret,
   switchLocalWallet,
 } from '../src/wallet/storage';
@@ -380,10 +381,43 @@ async function freshInstallChecks() {
     assert(viaArabic.secret === phrase, 'Arabic-digit PIN must open the backup');
     const viaSpace = await decryptPasswordBackup(pinPayload, ' 48291637 ');
     assert(viaSpace.secret === phrase, 'stray-space PIN must open the backup');
-    // And a backup encrypted WITH Arabic digits (pre-fix) opens with ASCII.
-    const legacyPayload = await exportPasswordBackup('mnemonic', phrase, arabicDigits);
-    const viaAscii = await decryptPasswordBackup(legacyPayload, '48291637');
-    assert(viaAscii.secret === phrase, 'ASCII PIN must open Arabic-digit backup');
+    // Uploading with an Arabic password is REFUSED (Arabic digits and
+    // Arabic letters alike): the user must set it in English letters/
+    // digits so the exact same bytes can be typed on web and mobile.
+    // Restoring an old backup with Arabic input above still works.
+    for (const arabicPassword of [arabicDigits, 'كلمةسر12345', 'Abc١٢٣٤٥']) {
+      let rejected = '';
+      try { await exportPasswordBackup('mnemonic', phrase, arabicPassword); }
+      catch (e) { rejected = e instanceof Error ? e.message : String(e); }
+      assert(rejected === 'BACKUP_PASSWORD_ARABIC',
+        `Arabic upload password must be refused, got ${rejected || 'accepted'}`);
+    }
+    // English mixed-case password (the reported case) is accepted.
+    const mixedPayload = await exportPasswordBackup('mnemonic', phrase, 'AbC123xYz9');
+    assert((await decryptPasswordBackup(mixedPayload, 'AbC123xYz9')).secret === phrase,
+      'English mixed-case backup password must open its backup');
+    // Several Drive copies of the SAME wallet, each with its own
+    // password: restore must try every copy, not only the newest.
+    // Trying only the newest is what told the user his correct
+    // English password was wrong.
+    const olderCopy = await exportPasswordBackup('mnemonic', phrase, 'OldPass123');
+    const newerCopy = await exportPasswordBackup('mnemonic', phrase, 'NewPass456');
+    const viaOlder = await decryptAnyPasswordBackup(
+      [newerCopy, olderCopy], 'OldPass123');
+    assert(viaOlder.secret === phrase,
+      'password of an older Drive copy must restore the same wallet');
+    const viaNewer = await decryptAnyPasswordBackup(
+      [newerCopy, olderCopy], 'NewPass456');
+    assert(viaNewer.secret === phrase,
+      'password of the newest Drive copy must restore the same wallet');
+    // A copy of a DIFFERENT wallet is never tried/opened silently.
+    const otherPhrase = newMnemonic();
+    const otherCopy = await exportPasswordBackup('mnemonic', otherPhrase, 'OtherPass123');
+    let otherThrew = false;
+    try {
+      await decryptAnyPasswordBackup([newerCopy, otherCopy], 'OtherPass123');
+    } catch { otherThrew = true; }
+    assert(otherThrew, 'different-wallet copy must not restore under found wallet');
   });
   await checkAsync('multiple wallets: add keeps both, switch, delete one only', async () => {
     secure?.clear();

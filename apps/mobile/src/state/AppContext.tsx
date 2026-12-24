@@ -35,7 +35,7 @@ import {
 } from '../futures/onchain';
 import {
   uploadCloudBackup, restoreCloudBackup, deleteCloudBackup, findCloudBackup,
-  downloadCloudBackup, parseCloudBackupAddress, restoreCloudBackupJson,
+  downloadCloudBackups, parseCloudBackupAddress, restoreCloudBackupJsons,
 } from '../auth/driveBackup';
 import {
   loadUserProfile, saveUserProfile, profileAccountKey, EMPTY_PROFILE, type UserProfile,
@@ -237,7 +237,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => undefined);
   }, []);
   const secretRef = useRef<string | null>(null);
-  const pendingDriveBackupRef = useRef<string | null>(null);
+  const pendingDriveBackupRef = useRef<string[] | null>(null);
   const openWalletRecord = useCallback((w: WalletRecord) => {
     secretRef.current = w.secret;
     // Wallet switch: drop the previous wallet's balances synchronously
@@ -917,14 +917,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     cloudBackupFind: async () => {
       const tok = await ensureDriveAccess();
-      const json = await downloadCloudBackup(tok);
-      pendingDriveBackupRef.current = json;
-      return json ? parseCloudBackupAddress(json) : null;
+      const jsons = await downloadCloudBackups(tok);
+      pendingDriveBackupRef.current = jsons.length ? jsons : null;
+      // Newest copy first; restore tries every copy of this wallet.
+      for (const json of jsons) {
+        const found = parseCloudBackupAddress(json);
+        if (found) return found;
+      }
+      return null;
     },
     cloudBackupRestore: async (password) => {
       const pending = pendingDriveBackupRef.current;
-      const restored = pending
-        ? await restoreCloudBackupJson(pending, password)
+      const restored = pending?.length
+        ? await restoreCloudBackupJsons(pending, password)
         : await restoreCloudBackup(await ensureDriveAccess(), password);
       await AsyncStorage.removeItem('lsaix.walletLocked.v1').catch(() => undefined);
       const w = await saveLocalWalletSecret(restored.kind, restored.secret);

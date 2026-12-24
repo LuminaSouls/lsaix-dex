@@ -4,7 +4,7 @@ import { isAddress, type Address, type Hex, type LocalAccount } from 'viem';
 import { sha256 } from '@noble/hashes/sha256';
 import { encryptSecret, decryptSecret, encryptWithRawKey, decryptWithRawKey, bytesToB64, b64ToBytes, type EncryptedBlob, type RawKeyBlob } from './crypto';
 import { getRandomBytesAsync } from 'expo-crypto';
-import { normalizePasswordText } from './passwordText';
+import { backupPasswordUploadError } from './passwordText';
 
 export type SecretKind = 'mnemonic' | 'privateKey';
 export interface WalletMeta { address: Address; kind: SecretKind; createdAt: number; }
@@ -442,7 +442,12 @@ export async function deleteLocalWallet(): Promise<void> {
 export async function exportPasswordBackup(
   kind: SecretKind, secret: string, password: string,
 ): Promise<string> {
-  if (!password || normalizePasswordText(password).length < 6) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
+  // Setting a backup password at upload: English letters/digits only.
+  // An Arabic-script password is refused here (not silently normalized)
+  // so the user retypes it in English and can enter the exact same
+  // bytes on web and mobile at restore time.
+  const uploadError = backupPasswordUploadError(password ?? '');
+  if (uploadError) throw new Error(uploadError);
   const account = accountFromSecret(kind, secret);
   const createdAt = Date.now();
   // One canonical envelope shared with the web app. Both the top-level
@@ -459,11 +464,19 @@ export async function exportPasswordBackup(
     },
     null, 2);
 }
-export async function decryptPasswordBackup(
-  json: string, password: string,
-): Promise<{ kind: SecretKind; secret: string; account: LocalAccount }> {
+type DecryptedBackup = { kind: SecretKind; secret: string; account: LocalAccount };
+
+/** Public envelope address of a backup copy, or null when unreadable. */
+export function backupEnvelopeAddress(json: string): string | null {
+  try {
+    const parsed = JSON.parse(json) as { meta?: { address?: string }; address?: string };
+    const address = parsed.meta?.address ?? parsed.address ?? '';
+    return isAddress(address) ? address : null;
+  } catch { return null; }
+}
+
+function decryptPasswordBackupOnce(json: string, password: string): DecryptedBackup {
   if (typeof json !== 'string' || json.length > 16_384) throw new Error('INVALID_BACKUP');
-  await assertNotLocked(BACKUP_ATTEMPTS_KEY);
   let parsed: {
     app?: string; type?: string; version?: number;
     blob: EncryptedBlob; meta?: WalletMeta; address?: string;
@@ -479,23 +492,62 @@ export async function decryptPasswordBackup(
     || !parsed.blob || !expectedAddress || !isAddress(expectedAddress)) {
     throw new Error('INVALID_BACKUP');
   }
-  try {
-    const plain = JSON.parse(decryptSecret(parsed.blob, password)) as {
-      kind: SecretKind; secret: string; address?: string;
-    };
-    const { kind, secret } = parseSecretPayload(JSON.stringify(plain));
-    const account = accountFromSecret(kind, secret);
-    if (account.address.toLowerCase() !== expectedAddress.toLowerCase()
-      || (plain.address !== undefined
-        && account.address.toLowerCase() !== String(plain.address).toLowerCase())) {
-      throw new Error('INVALID_BACKUP');
-    }
-    await recordSuccess(BACKUP_ATTEMPTS_KEY);
-    return { kind, secret, account };
-  } catch (e) {
-    if (e instanceof Error && ['INVALID_BLOB', 'UNSUPPORTED_BLOB', 'INVALID_BACKUP'].includes(e.message)) throw e;
-    return recordFailure(BACKUP_ATTEMPTS_KEY, false);
+  const plain = JSON.parse(decryptSecret(parsed.blob, password)) as {
+    kind: SecretKind; secret: string; address?: string;
+  };
+  const { kind, secret } = parseSecretPayload(JSON.stringify(plain));
+  const account = accountFromSecret(kind, secret);
+  if (account.address.toLowerCase() !== expectedAddress.toLowerCase()
+    || (plain.address !== undefined
+      && account.address.toLowerCase() !== String(plain.address).toLowerCase())) {
+    throw new Error('INVALID_BACKUP');
   }
+  return { kind, secret, account };
+}
+
+export async function decryptPasswordBackup(
+  json: string, password: string,
+): Promise<DecryptedBackup> {
+  return decryptAnyPasswordBackup([json], password);
+}
+
+/** Try EVERY Drive copy of the found wallet, newest first.
+ *  Drive can hold several copies for one wallet (the old mobile file
+ *  name, the web file name, duplicates from re-uploads), each possibly
+ *  encrypted with a different backup password. Trying only the newest
+ *  copy told the user his correct English password was wrong when it
+ *  opened another copy of the same wallet. Copies of a DIFFERENT
+ *  wallet are never tried, so restore cannot silently open another
+ *  address than the one shown. Throttling counts one failure total,
+ *  not one per copy. */
+export async function decryptAnyPasswordBackup(
+  jsons: string[], password: string,
+): Promise<DecryptedBackup> {
+  const candidates = jsons.filter((j) => typeof j === 'string' && j.length <= 16_384);
+  if (!candidates.length) throw new Error('INVALID_BACKUP');
+  await assertNotLocked(BACKUP_ATTEMPTS_KEY);
+  const expectedAddress = candidates
+    .map(backupEnvelopeAddress).find((a) => a !== null) ?? null;
+  const sameWallet = expectedAddress
+    ? candidates.filter((j) => {
+      const a = backupEnvelopeAddress(j);
+      return a !== null && a.toLowerCase() === expectedAddress.toLowerCase();
+    })
+    : candidates;
+  let lastError: unknown = null;
+  for (const json of sameWallet) {
+    try {
+      const restored = decryptPasswordBackupOnce(json, password);
+      await recordSuccess(BACKUP_ATTEMPTS_KEY);
+      return restored;
+    } catch (e) { lastError = e; }
+  }
+  if (lastError instanceof Error
+    && ['INVALID_BLOB', 'UNSUPPORTED_BLOB', 'INVALID_BACKUP'].includes(lastError.message)
+    && sameWallet.length === 1) {
+    throw lastError;
+  }
+  return recordFailure(BACKUP_ATTEMPTS_KEY, false);
 }
 
 /* ---------------- Legacy Google-provisioned wallet (migration only) ----------------

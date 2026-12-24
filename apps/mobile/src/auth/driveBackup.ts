@@ -7,7 +7,7 @@
  * paper phrase backup too. Scope: drive.appdata (app-private folder).
  */
 import {
-  decryptPasswordBackup, exportPasswordBackup,
+  backupEnvelopeAddress, decryptAnyPasswordBackup, exportPasswordBackup,
   type SecretKind, type WalletMeta,
 } from '../wallet/storage';
 
@@ -62,58 +62,69 @@ export async function uploadCloudBackup(
     body,
   });
   if (!r.ok) throw new Error(`DRIVE_UPLOAD_${r.status}`);
-  // Migration cleanup: once the canonical file holds the new backup,
-  // drop legacy-named copies so no stale backup can shadow it. Best
-  // effort only — reads already prefer the newest file.
+  // Cleanup: once the canonical file holds the new backup, drop every
+  // other copy (legacy name AND duplicate canonical files) so no stale
+  // backup encrypted with an older password can shadow the new one.
+  // Best effort only — restore tries every remaining copy anyway.
   await Promise.all(files
-    .filter((f) => f.name !== FILE_NAME)
+    .filter((f) => !existing || f.id !== existing.id)
     .map((f) => fetch(`${API}/files/${f.id}`, {
       method: 'DELETE', headers: headers(token),
     }).catch(() => undefined)));
   return { updated: files.length > 0 };
 }
 
+/** Download EVERY backup copy, newest first. Drive may hold several
+ *  copies of one wallet (old mobile name, web name, duplicates), each
+ *  possibly encrypted with a different password; restore must try
+ *  them all instead of declaring the correct password wrong because
+ *  it does not open the newest copy. */
+export async function downloadCloudBackups(token: string): Promise<string[]> {
+  const files = await listCloudBackups(token);
+  const jsons: string[] = [];
+  for (const f of files) {
+    const r = await fetch(`${API}/files/${f.id}?alt=media`, { headers: headers(token) });
+    if (!r.ok) continue;
+    const text = await r.text();
+    if (text.length <= 16_384) jsons.push(text);
+  }
+  return jsons;
+}
+
 export async function downloadCloudBackup(token: string): Promise<string | null> {
-  const f = await findCloudBackup(token);
-  if (!f) return null;
-  const r = await fetch(`${API}/files/${f.id}?alt=media`, { headers: headers(token) });
-  if (!r.ok) throw new Error(`DRIVE_DOWNLOAD_${r.status}`);
-  const text = await r.text();
-  if (text.length > 16_384) throw new Error('INVALID_BACKUP');
-  return text;
+  return (await downloadCloudBackups(token))[0] ?? null;
 }
 
 /** Public address beside the ciphertext, to show which wallet was
  *  found before asking for the registered password. */
 export function parseCloudBackupAddress(json: string): string | null {
-  try {
-    const p = JSON.parse(json) as { meta?: { address?: string }; address?: string };
-    const a = p.meta?.address ?? p.address ?? '';
-    return /^0x[0-9a-fA-F]{40}$/.test(a) ? a : null;
-  } catch { return null; }
+  return backupEnvelopeAddress(json);
 }
 
-/** Decrypt an already-downloaded backup with the registered password. */
-export async function restoreCloudBackupJson(
-  json: string, password: string,
+/** Decrypt already-downloaded backup copies with the registered
+ *  password, trying every copy of the found wallet. */
+export async function restoreCloudBackupJsons(
+  jsons: string[], password: string,
 ): Promise<{ kind: SecretKind; secret: string; meta: WalletMeta }> {
-  const { kind, secret, account } = await decryptPasswordBackup(json, password);
+  const { kind, secret, account } = await decryptAnyPasswordBackup(jsons, password);
   return { kind, secret, meta: { address: account.address, kind, createdAt: Date.now() } };
 }
 
-/** Restore = download ciphertext, decrypt locally with the backup
- *  password (throttled). Returns the secret; the caller saves it as the
- *  local wallet. A wrong password restores nothing. */
+export async function restoreCloudBackupJson(
+  json: string, password: string,
+): Promise<{ kind: SecretKind; secret: string; meta: WalletMeta }> {
+  return restoreCloudBackupJsons([json], password);
+}
+
+/** Restore = download ciphertext copies, decrypt locally with the
+ *  backup password (throttled). Returns the secret; the caller saves
+ *  it as the local wallet. A wrong password restores nothing. */
 export async function restoreCloudBackup(
   token: string, password: string,
 ): Promise<{ kind: SecretKind; secret: string; meta: WalletMeta }> {
-  const json = await downloadCloudBackup(token);
-  if (!json) throw new Error('NO_CLOUD_BACKUP');
-  const { kind, secret, account } = await decryptPasswordBackup(json, password);
-  return {
-    kind, secret,
-    meta: { address: account.address, kind, createdAt: Date.now() },
-  };
+  const jsons = await downloadCloudBackups(token);
+  if (!jsons.length) throw new Error('NO_CLOUD_BACKUP');
+  return restoreCloudBackupJsons(jsons, password);
 }
 
 export async function deleteCloudBackup(token: string): Promise<boolean> {

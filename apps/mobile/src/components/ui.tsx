@@ -507,6 +507,7 @@ export function localizeError(t: Dict, msg: string): string {
     NO_WALLET: t.noWallet, INVALID_BACKUP: t.invalidSeed,
     NO_CLOUD_BACKUP: t.cloudBackupNone,
     BACKUP_PASSWORD_TOO_SHORT: t.backupPassword,
+    BACKUP_PASSWORD_ARABIC: t.backupPasswordArabic,
     WALLET_PASSWORD_WRONG: t.walletPasswordWrong,
     WALLET_PASSWORD_TOO_SHORT: t.walletPasswordShort,
     WALLET_PASSWORD_TOO_WEAK: t.walletPasswordWeak,
