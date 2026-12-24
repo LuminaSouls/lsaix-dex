@@ -61,7 +61,7 @@ export const FUTURES_FAUCET_USDT = 1000;
 export const FUTURES_FAUCET_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 /** Taker-style fee on open and on close: 0.05% of notional. */
 export const FUTURES_FEE_RATE = 0.0005;
-export const FUTURES_MAX_LEVERAGE = 50;
+export const FUTURES_MAX_LEVERAGE = 150;
 /** Volume points: every cumulative 50,000 USDT of open+close notional
  *  (per wallet, local) earns 10 local points. */
 export const FUTURES_VOLUME_POINTS_THRESHOLD_USDT = 50000;

@@ -15,6 +15,7 @@ import { estimateFaucetFeeWei, faucetStatus, fetchFaucetTokens, publicClient } f
 import { OwnedNfts } from '../components/Badges';
 import { demoValueTusdc, demoTotalStaked } from '../chain/demo';
 import { colors } from '../theme';
+import { addressFromUid, uidForAddress } from '../wallet/uid';
 
 export default function Wallet() {
   const app = useApp(); const { t } = app;
@@ -51,6 +52,7 @@ export default function Wallet() {
   const [walletPanel, setWalletPanel] = useState<'send' | 'receive' | null>(null);
   const [sendSym, setSendSym] = useState<TokenSymbol>('SOUL');
   const [to, setTo] = useState(''); const [amount, setAmount] = useState('');
+  const [sendMode, setSendMode] = useState<'address' | 'uid'>('address');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const [faucetReadyAt, setFaucetReadyAt] = useState(0);
   const [faucetCooldownSec, setFaucetCooldownSec] = useState(86400);
@@ -225,6 +227,20 @@ export default function Wallet() {
             </View>
           ))}
         </View>
+        {!!app.address && !!uidForAddress(app.address) && (
+          <Card>
+            <Text style={s.label}>{ar ? 'معرّف حسابك (UID)' : 'Your account UID'}</Text>
+            <Text selectable style={{
+              color: colors.text, fontSize: 16, fontWeight: '900',
+              writingDirection: 'ltr', textAlign: rtl ? 'right' : 'left',
+            }}>{uidForAddress(app.address)}</Text>
+            <GoldButton fill label={ar ? 'نسخ UID' : 'Copy UID'}
+              onPress={() => void Clipboard.setStringAsync(uidForAddress(app.address)!).then(() => Alert.alert(t.copied))} />
+            <Sub>{ar
+              ? 'شارك الـUID ليستلم أي حساب داخل المنصة بإرسال عبر UID، بدل مشاركة عنوان المحفظة.'
+              : 'Share your UID so anyone on the platform can send to you by UID instead of your wallet address.'}</Sub>
+          </Card>
+        )}
         {/* Web quick actions; RTL flows send→receive→swap→stake from the right. */}
         <View onLayout={(e) => { offsets.current.actions = e.nativeEvent.layout.y; }}
           style={{ flexDirection: rtl ? 'row-reverse' : 'row', gap: 8 }}>
@@ -278,6 +294,12 @@ export default function Wallet() {
                   }}>
                   {app.address}
                 </Text>
+                {!!uidForAddress(app.address) && (
+                  <Text selectable style={{
+                    color: colors.text, fontSize: 13, fontWeight: '800', textAlign: 'center',
+                    writingDirection: 'ltr', width: '100%', paddingHorizontal: 2,
+                  }}>UID: {uidForAddress(app.address)}</Text>
+                )}
                 <GoldButton fill label={t.copyAddress}
                   onPress={() => void Clipboard.setStringAsync(app.address!).then(() => Alert.alert(t.copied))} />
                 <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17, textAlign: rtl ? 'right' : 'left' }}>
@@ -327,16 +349,42 @@ export default function Wallet() {
                 );
               })}
             </ScrollView>
-            <Field value={to} onChangeText={setTo} placeholder={t.recipient} autoCapitalize="none" autoCorrect={false} maxLength={42} />
+            <View style={{ flexDirection: rtl ? 'row-reverse' : 'row', gap: 10 }}>
+              {([['address', ar ? 'إرسال إلى عنوان' : 'Send to address'],
+                 ['uid', ar ? 'إرسال عبر UID' : 'Send by UID']] as const).map(([mode, label]) => (
+                <View key={mode} style={{ flex: 1, minWidth: 0 }}>
+                  <GoldButton fill label={label} disabled={sendMode === mode}
+                    onPress={() => { setSendMode(mode); setTo(''); setErr(null); }} />
+                </View>
+              ))}
+            </View>
+            <Field value={to} onChangeText={setTo} autoCapitalize="none" autoCorrect={false}
+              maxLength={sendMode === 'uid' ? 48 : 42}
+              placeholder={sendMode === 'uid' ? 'LS-XXXX-XXXX-…' : t.recipient} />
+            {sendMode === 'uid' && !!addressFromUid(to) && (
+              <Sub>{ar ? 'محفظة المستلم: ' : 'Recipient wallet: '}{addressFromUid(to)}</Sub>
+            )}
             <Field value={amount} onChangeText={setAmount} placeholder={t.amount} keyboardType="decimal-pad" />
             <GoldButton busy={busy} disabled={locked} label={`${t.send} ${sendSym}`} onPress={() => {
-              if (!isAddress(to.trim())) return setErr(t.recipient);
+              const dest = sendMode === 'uid' ? addressFromUid(to) : to.trim();
+              if (!dest || !isAddress(dest)) {
+                return setErr(sendMode === 'uid'
+                  ? (ar ? 'الـUID غير صالح؛ تحقق منه بالكامل.' : 'Invalid UID — check the full UID.')
+                  : t.recipient);
+              }
+              if (app.address && dest.toLowerCase() === app.address.toLowerCase()) {
+                return setErr(ar ? 'هذا هو حسابك نفسه.' : 'That is your own account.');
+              }
               tx.confirm({ title: `${t.send} ${sendSym}`,
-                rows: [[t.recipient, shortAddr(to.trim())], [t.amount, `${amount || '0'} ${sendSym}`]],
+                rows: sendMode === 'uid'
+                  ? [[ar ? 'إلى UID' : 'To UID', to.trim().toUpperCase()],
+                     [ar ? 'عنوان المحفظة' : 'Wallet address', dest],
+                     [t.amount, `${amount || '0'} ${sendSym}`]]
+                  : [[t.recipient, shortAddr(dest)], [t.amount, `${amount || '0'} ${sendSym}`]],
                 platformFeeSoul: null,
                 networkFee: app.demoMode ? '~0.0002 Sepolia ETH' : t.gasPaidInEth,
                 total: `${amount || '0'} ${sendSym}`,
-                action: () => app.doSend(sendSym, to.trim() as Address, parseAmount(amount, tokenBySymbol(sendSym).decimals)) });
+                action: () => app.doSend(sendSym, dest as Address, parseAmount(amount, tokenBySymbol(sendSym).decimals)) });
             }} />
           </Card>
           </View>

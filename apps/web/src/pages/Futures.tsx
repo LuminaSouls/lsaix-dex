@@ -14,9 +14,11 @@ import {
   type PriceMap,
 } from '../lib/futures';
 import { CONTRACTS, futuresDeployed } from '../config';
+import { FuturesMarket } from '../components/FuturesMarket';
+import { uidForAddress } from '../lib/uid';
 import {
   claimFuturesFaucetOnchain, closeFuturesPositionOnchain,
-  fetchFuturesAccount, fetchFuturesMarkets, liquidateOnchain,
+  fetchFuturesAccount, fetchFuturesMarkets, fetchFuturesMaxLeverage, liquidateOnchain,
   openFuturesPositionOnchain, triggerCloseOnchain, withdrawFuturesOnchain,
   type FuturesAccount, type OnchainPosition,
 } from '../lib/futuresOnchain';
@@ -54,6 +56,7 @@ export function FuturesPage() {
   const [livePrices, setLivePrices] = useState<PriceMap>({});
   const [account, setAccount] = useState<FuturesAccount | null>(null);
   const [withdrawInput, setWithdrawInput] = useState('');
+  const [contractMaxLev, setContractMaxLev] = useState(50);
   const prices: PriceMap = LIVE
     ? Object.fromEntries(FUTURES_COINS.map((c) => [c.symbol, livePrices[c.symbol] ?? c.refPrice]))
     : simPrices;
@@ -86,6 +89,7 @@ export function FuturesPage() {
   const refreshLive = useCallback(async () => {
     if (!LIVE) return;
     try {
+      setContractMaxLev(await fetchFuturesMaxLeverage().catch(() => 50));
       const markets = await fetchFuturesMarkets();
       setLivePrices(Object.fromEntries(markets.map((m) => [m.symbol, m.price])));
     } catch { /* keep last known prices */ }
@@ -135,6 +139,8 @@ export function FuturesPage() {
     return () => clearInterval(id);
   }, [address, persist, t, toast, addTx, withHistory]);
 
+  const maxLeverage = LIVE ? contractMaxLev : FUTURES_MAX_LEVERAGE;
+  useEffect(() => { if (leverage > maxLeverage) setLeverage(maxLeverage); }, [leverage, maxLeverage]);
   const coin = coinOf(symbol);
   const price = prices[symbol] ?? coin.refPrice;
   const margin = Math.max(0, Number(marginInput) || 0);
@@ -441,22 +447,13 @@ export function FuturesPage() {
 
       <div className="trade-layout">
         <div className="card">
-          <h2>{symbol} / USDT</h2>
-          <p className="small muted">{ar ? coin.nameAr : coin.nameEn} · {LIVE ? t('simulatedPrice') : t('futuresLocalBadge')}</p>
-          <p className="num futures-price" dir="ltr">
-            {fmtPrice(price, coin.decimals)} <span className="small muted">USDT</span></p>
-          <div className="futures-coins" role="listbox" aria-label={t('navFutures')}>
-            {FUTURES_COINS.map((c) => (
-              <button key={c.symbol} type="button" role="option"
-                aria-selected={symbol === c.symbol}
-                className={`futures-coin${symbol === c.symbol ? ' active' : ''}`}
-                onClick={() => { setSymbol(c.symbol); setSlInput(''); setTpInput(''); }}>
-                <b>{c.symbol}</b>
-                <span className="num small" dir="ltr">
-                  {fmtPrice(prices[c.symbol] ?? c.refPrice, c.decimals)}</span>
-              </button>
-            ))}
-          </div>
+          <FuturesMarket symbol={symbol} contractPrice={price} prices={prices} ar={ar}
+            onSelect={(sym) => { setSymbol(sym); setSlInput(''); setTpInput(''); }} />
+          {address && uidForAddress(address) && (
+            <p className="small muted" style={{ marginTop: 10 }}>
+              UID: <b className="mono num" dir="ltr">{uidForAddress(address)}</b>
+            </p>
+          )}
         </div>
 
         <div className="card">
@@ -470,16 +467,21 @@ export function FuturesPage() {
           </div>
           <label className="field" style={{ marginTop: 14 }}>
             <span>{t('leverage')}: <b className="num">{leverage}x</b></span>
-            <input type="range" min={1} max={FUTURES_MAX_LEVERAGE} step={1} value={leverage}
+            <input type="range" min={1} max={maxLeverage} step={1} value={leverage}
               aria-label={t('leverage')} style={{ width: '100%', minHeight: 44 }}
               onChange={(e) => setLeverage(Number(e.target.value))} />
           </label>
           <div className="row wrap">
-            {[1, 5, 10, 20, 50].map((v) => (
+            {[1, 5, 10, 20, 50, 75, 100, 125, 150].filter((v) => v <= maxLeverage).map((v) => (
               <button key={v} type="button" className={`chip${leverage === v ? ' active' : ''}`}
                 onClick={() => setLeverage(v)}>{v}x</button>
             ))}
           </div>
+          {LIVE && maxLeverage < FUTURES_MAX_LEVERAGE && (
+            <p className="small muted">{ar
+              ? `العقد المنشور حاليًا حدّه ${maxLeverage}x؛ رافعة 150x تفتح تلقائيًا بعد إعادة نشر العقد المحدّث.`
+              : `The deployed contract currently caps leverage at ${maxLeverage}x; 150x unlocks automatically after the updated contract is redeployed.`}</p>
+          )}
           <label className="field" style={{ marginTop: 12 }}><span>{t('marginLabel')}</span>
             <span className="row">
               <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
@@ -497,6 +499,21 @@ export function FuturesPage() {
             <label className="field"><span>{t('takeProfit')} (USDT)</span>
               <input className="input" dir="ltr" inputMode="decimal" placeholder="—"
                 value={tpInput} onChange={(e) => setTpInput(e.target.value)} /></label>
+          </div>
+          <div className="row wrap" style={{ gap: 6 }} role="group"
+            aria-label={ar ? 'وقف الخسارة وجني الأرباح بالنسبة' : 'Stop loss / take profit by percent'}>
+            {[1, 2, 5, 10].map((pct) => (
+              <button key={pct} type="button" className="chip"
+                onClick={() => {
+                  const d = direction === 'long' ? 1 : -1;
+                  setSlInput(String(+(price * (1 - d * pct / 100)).toFixed(coin.decimals)));
+                  setTpInput(String(+(price * (1 + d * pct / 100)).toFixed(coin.decimals)));
+                }}>
+                SL/TP ±{pct}%</button>
+            ))}
+            <span className="small muted">{ar
+              ? 'هامش معزول · أمر سوق · TP/SL عند الفتح'
+              : 'Isolated margin · Market order · TP/SL at open'}</span>
           </div>
           {slTpErr && <p className="small danger">{errText(new Error(slTpErr))}</p>}
           <div className="kv"><span className="k">{t('notional')}</span>

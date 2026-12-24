@@ -38,6 +38,7 @@ export const futuresAbi = [
   { type: 'function', name: 'cumulativeVolume', stateMutability: 'view', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'volumePoints', stateMutability: 'view', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'vaultReserve', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'int256' }] },
+  { type: 'function', name: 'MAX_LEVERAGE', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'marketCount', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'positionCount', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'userPositionIds', stateMutability: 'view', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256[]' }] },
@@ -195,3 +196,12 @@ export const withdrawFuturesOnchain = (amount: number): Promise<Hash> =>
  *  (needs an ERC20 allowance to the futures contract first). */
 export const depositFuturesOnchain = (amount: number): Promise<Hash> =>
   write('deposit', [usdt6(amount)]);
+
+/** Leverage cap of the DEPLOYED contract (50 on the first deployment,
+ *  150 after the owner redeploys the updated contract). The UI caps
+ *  its slider at this so it never sends a transaction that reverts. */
+export async function fetchFuturesMaxLeverage(): Promise<number> {
+  if (CONTRACTS.futures === ZERO) return 150;
+  const v = Number(await read<bigint>('MAX_LEVERAGE'));
+  return Number.isFinite(v) && v >= 1 ? Math.min(v, 150) : 50;
+}
