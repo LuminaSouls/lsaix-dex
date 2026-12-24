@@ -1,5 +1,6 @@
 import type { Address } from 'viem';
 import { CONTRACTS } from './contracts';
+import { ROBINHOOD_FAUCET_URL } from './chains';
 
 /** Built-in symbols plus any user-imported custom token symbol. */
 export type TokenSymbol = string;
@@ -9,10 +10,10 @@ export interface Token {
   custom?: boolean;
 }
 
-/** All built-in tokens are Sepolia TEST tokens with no real value. */
+/** All built-in tokens are Robinhood Chain Testnet TEST tokens with no real value. */
 export const BUILTIN_TOKENS: Token[] = [
   { symbol: 'SOUL', name: 'Lumina Soul (test)', decimals: 18, address: CONTRACTS.soul, color: '#F5C451', glyph: '✦' },
-  { symbol: 'ETH', name: 'Sepolia Ether (test)', decimals: 18, address: null, native: true, color: '#9B6BFF', glyph: 'Ξ' },
+  { symbol: 'ETH', name: 'Robinhood Chain Testnet Ether (test)', decimals: 18, address: null, native: true, color: '#9B6BFF', glyph: 'Ξ' },
   { symbol: 'WETH', name: 'Wrapped Ether (test)', decimals: 18, address: CONTRACTS.weth, color: '#c9b8e8', glyph: 'Ξ' },
   { symbol: 'tUSDC', name: 'Test USD Coin', decimals: 6, address: CONTRACTS.tusdc, color: '#6bb8ff', glyph: '$' },
   { symbol: 'tUSDT', name: 'Test Tether USD', decimals: 6, address: CONTRACTS.tusdt, color: '#4fd8b0', glyph: '₮' },
@@ -40,22 +41,21 @@ export const POOL_PAIRS: [TokenSymbol, TokenSymbol][] = [
   ['WETH', 'tUSDC'], ['SOUL', 'tWBTC'], ['SOUL', 'tLINK'], ['tUSDC', 'tDAI'],
 ];
 
-/** Launch reference prices (testnet): 1 SOUL = 1 Sepolia ETH = 3,000 tUSDC
+/** Launch reference prices (testnet): 1 SOUL = 1 ETH = 3,000 tUSDC
  *  (ETH ref 3,000), 1 SOUL = 0.03 tWBTC, 1 SOUL = 150 tLINK. Prices move
  *  with trades. Platform trading fees are charged in SOUL (see demo.ts). */
 export const SOUL_REF = { eth: 1, tusdc: 3000, twbtc: 0.03, tlink: 150 } as const;
 
 /** Faucet claim amounts (defaults; on-chain read via getFaucetTokens when deployed). */
 /** Faucet claim: 0.01 SOUL (the core token) once every 24h. The user pays
- *  the Sepolia ETH network fee, so they need a Sepolia ETH balance first. */
+ *  the ETH network fee, so they need an ETH balance first. */
 export const FAUCET_AMOUNTS: { symbol: TokenSymbol; amount: string }[] = [
   { symbol: 'SOUL', amount: '0.01' },
 ];
 
-/** Official Sepolia ETH faucets (for gas). */
-export const SEPOLIA_FAUCETS: { name: string; url: string }[] = [
-  { name: 'Google Cloud Sepolia Faucet', url: 'https://cloud.google.com/application/web3/faucet/ethereum/sepolia' },
-  { name: 'Alchemy Sepolia Faucet', url: 'https://www.alchemy.com/faucets/ethereum-sepolia' },
+/** Official Robinhood Chain Testnet ETH faucet (for gas). */
+export const GAS_FAUCETS: { name: string; url: string }[] = [
+  { name: 'Robinhood Chain Testnet Faucet', url: ROBINHOOD_FAUCET_URL },
 ];
 
 /** Platform trading fee: 2.5% default, admin-capped at 5% (500 bps), always
@@ -65,7 +65,7 @@ export const MAX_FEE_BPS = 500;
 
 /** Token display name in ONE language (symbol stays as-is). */
 const TOKEN_NAMES_AR: Record<string, string> = {
-  SOUL: 'روح لومينا (تجريبي)', ETH: 'Ethereum Sepolia (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
+  SOUL: 'روح لومينا (تجريبي)', ETH: 'Robinhood Chain Testnet (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
   tUSDC: 'دولار تجريبي', tUSDT: 'تيثر تجريبي', tDAI: 'داي تجريبي',
   tWBTC: 'بيتكوين مغلف تجريبي', tLINK: 'Chainlink تجريبي',
 };

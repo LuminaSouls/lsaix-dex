@@ -4,7 +4,7 @@ import { isAddress, type Address } from 'viem';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, radius, glow } from '../theme';
 import { useApp } from '../state/AppContext';
-import { tokenBySymbol, tokenDisplayName, SEPOLIA_FAUCETS, type TokenSymbol } from '../config/tokens';
+import { tokenBySymbol, tokenDisplayName, GAS_FAUCETS, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtCountdown, fmtDate } from '../utils/format';
 import { OFFICIAL_LINKS } from '../config/contracts';
 import { Linking } from 'react-native';
@@ -14,13 +14,13 @@ import Svg, { Circle, Ellipse, Path, Polygon, Rect, Text as SvgText } from 'reac
 export function Screen({ children }: { children: React.ReactNode }) {
   return <View style={s.screen}>{children}</View>;
 }
-/** Official Sepolia ETH faucet links (gas money for transactions). */
-export function SepoliaFaucetButtons() {
+/** Official ETH faucet links (gas money for transactions). */
+export function GasFaucetButtons() {
   const { t } = useApp();
   return (
     <View style={{ gap: 8 }}>
-      <Sub>⛽ {t.getSepoliaEth}:</Sub>
-      {SEPOLIA_FAUCETS.map((f) => (
+      <Sub>⛽ {t.getGasEth}:</Sub>
+      {GAS_FAUCETS.map((f) => (
         <GhostButton key={f.url} label={`${f.name} ↗`} onPress={() => void Linking.openURL(f.url)} />
       ))}
     </View>
@@ -101,7 +101,7 @@ export function MainnetBanner() {
   if (chainId !== 1) return null;
   return <View style={s.locked}><Text style={s.lockedText}>🔒 {t.mainnetLocked}</Text></View>;
 }
-/** One slim Sepolia Testnet pill — no banner art, no stacked warning boxes. */
+/** One slim Robinhood Chain Testnet pill — no banner art, no stacked warning boxes. */
 export function TestnetBadge({ compact: _compact }: { compact?: boolean }) {
   return (
     <View style={{ alignItems: 'center', width: '100%', maxWidth: '100%' }}>
@@ -111,7 +111,7 @@ export function TestnetBadge({ compact: _compact }: { compact?: boolean }) {
         paddingVertical: 6, paddingHorizontal: 14, backgroundColor: 'rgba(245,196,81,0.08)',
       }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.gold }} />
-        <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 13, flexShrink: 1, textAlign: 'center' }}>Sepolia Testnet</Text>
+        <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 13, flexShrink: 1, textAlign: 'center' }}>Robinhood Chain Testnet</Text>
       </View>
     </View>
   );
@@ -481,7 +481,7 @@ export function localizeError(t: Dict, msg: string): string {
   if (has('InsufficientSoulForFee', 'NEED_SOUL_FEE')) return t.needSoulFee;
   if (has('InsufficientFaucetBalance', 'FAUCET_EMPTY')) return t.faucetEmpty;
   if (has('CooldownActive', 'COOLDOWN')) return t.faucetWait;
-  // LuminaFutures contract errors (live Sepolia futures).
+  // LuminaFutures contract errors (live Robinhood Chain Testnet futures).
   if (has('FaucetCooldown')) return t.futuresFaucetWait;
   if (has('BadSlTp')) return t.slTpInvalid;
   if (has('BadLeverage')) return t.futuresInvalidLeverageLive;
@@ -498,7 +498,7 @@ export function localizeError(t: Dict, msg: string): string {
     PIN_TOO_WEAK: t.pinTooWeak, CODE_INVALID_ATTEMPT: t.codeInvalidAttempt,
     CODE_INVALID: t.codeInvalid, CODE_INACTIVE: t.codeInactive, CODE_EXPIRED: t.codeExpired,
     CODE_FULL: t.codeFull, CODE_ALREADY: t.codeAlready, FAUCET_ABUSE: t.faucetAbuse,
-    NO_SEPOLIA_ETH: t.needSepoliaEth, BANNED: t.bannedTitle, Banned: t.bannedTitle,
+    NO_GAS_ETH: t.needGasEth, BANNED: t.bannedTitle, Banned: t.bannedTitle,
     INVALID_AMOUNT: t.invalidAmount, INVALID_LOGO_URL: t.invalidLogo,
     REFERRAL_INVALID: t.referralInvalid, REFERRAL_SELF: t.referralSelf,
     REFERRAL_ALREADY: t.referralAlready,
@@ -595,7 +595,7 @@ export function BannedScreen() {
                 <Row><Text style={s.label}>{t.txFrom}</Text><Text style={s.value}>{app.address ?? '—'}</Text></Row>
                 <Row><Text style={s.label}>{t.caseId}</Text><Text style={s.value}>#{c.id}</Text></Row>
                 <Row><Text style={s.label}>{t.faucetEstFee}</Text>
-                  <Text style={s.value}>{app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Text></Row>
+                  <Text style={s.value}>{app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth}</Text></Row>
                 <ConfirmPair rejectLabel={t.reject} onReject={() => setConfirming(false)}
                   confirmLabel={t.confirm} busy={busy} onConfirm={() => {
                     setBusy(true); setMsg(null);

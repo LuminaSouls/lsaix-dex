@@ -5,20 +5,21 @@ import { ConfirmPair, Sub, Title, localizeError, s } from './ui';
 import { colors } from '../theme';
 import { waitTx } from '../chain/client';
 import { shortAddr } from '../utils/format';
+import { ROBINHOOD_EXPLORER_URL } from '../config/chains';
 
 /**
  * Wallet-style (MetaMask-like) transaction confirmation sheet. Every
  * value-moving action goes through this before execution: type, from/to,
- * amounts, platform fee in SOUL (own line), Sepolia ETH network fee (own
+ * amounts, platform fee in SOUL (own line), ETH network fee (own
  * line), total, Confirm/Reject. After confirming it shows pending →
- * success/failed and the Etherscan Sepolia link when a hash exists.
+ * success/failed and the Robinhood Chain explorer link when a hash exists.
  */
 export interface TxRequest {
   title: string;
   rows: [string, string][];
   /** Platform fee line, already formatted (e.g. "0.25 SOUL"); null = none. */
   platformFeeSoul?: string | null;
-  /** Network fee line, already formatted (Sepolia ETH). */
+  /** Network fee line, already formatted (ETH). */
   networkFee: string;
   total?: string;
   to?: string;
@@ -96,7 +97,7 @@ export function useTxConfirm() {
           <View style={{ alignItems: 'center', gap: 4 }}>
             <Text style={{ color: colors.gold, fontSize: 26 }}>♛</Text>
             <Title>{req?.title ?? ''}</Title>
-            <Sub>Sepolia Testnet · {app.demoMode ? t.simulated : 'Ethereum Sepolia'}</Sub>
+            <Sub>Robinhood Chain Testnet · {app.demoMode ? t.simulated : 'Robinhood Chain Testnet'}</Sub>
           </View>
           <View style={{ backgroundColor: colors.surface, borderRadius: 16, paddingVertical: 4, paddingHorizontal: 14 }}>
             {row(t.txFrom, shortAddr(app.address))}
@@ -122,7 +123,7 @@ export function useTxConfirm() {
       <View pointerEvents="box-none" style={{ position: 'absolute', bottom: 92, start: 16, end: 16, gap: 8, zIndex: 999, elevation: 12 }}>
         {toasts.map((x) => (
           <Pressable key={x.id}
-            onPress={() => { if (x.hash) void Linking.openURL(`https://sepolia.etherscan.io/tx/${x.hash}`); }}
+            onPress={() => { if (x.hash) void Linking.openURL(`${ROBINHOOD_EXPLORER_URL}/tx/${x.hash}`); }}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface2, borderWidth: 1,
               borderColor: x.state === 'success' ? colors.success : x.state === 'failed' ? colors.danger : colors.borderSoft,
               borderRadius: 16, paddingVertical: 12, paddingHorizontal: 16 }}>
@@ -134,7 +135,7 @@ export function useTxConfirm() {
               <Text style={{ color: colors.text, fontWeight: '800' }}>{x.title}</Text>
               <Text style={{ color: colors.muted, fontSize: 12 }}>
                 {x.state === 'pending' ? t.txPending : x.state === 'success' ? (app.demoMode ? t.simulated : t.txSuccess) : (x.err ?? t.txFailed)}
-                {x.hash ? ` · ${t.viewOnEtherscan}` : ''}
+                {x.hash ? ` · ${t.viewOnExplorerLink}` : ''}
               </Text>
             </View>
             {x.state !== 'pending' && (

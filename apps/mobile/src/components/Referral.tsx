@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Share, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, Share, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useApp } from '../state/AppContext';
@@ -27,7 +27,7 @@ const STR = {
     enter: 'هل لديك رمز دعوة؟ أدخله هنا', claim: 'تسجيل الإحالة', bound: 'إحالتك مسجلة',
     pending: 'بانتظار اعتماد الإدارة', approved: 'معتمدة وقد مُنحت النقاط',
     mine: 'إحالاتي', none: 'لا توجد إحالات بعد. شارك رابطك للبدء.', count: 'عدد الإحالات', earned: 'نقاط كسبتها من الإحالات',
-    youGet: 'نقاطك كمُحيل', theyGet: 'نقاط المدعو', limit: 'ملاحظة: عقد النقاط الحالي لا يدعم الإحالات تلقائيًا، لذلك يتم التسجيل بمعاملة على Sepolia، ويتم الاعتماد ومنح النقاط من الإدارة.',
+    youGet: 'نقاطك كمُحيل', theyGet: 'نقاط المدعو', limit: 'ملاحظة: عقد النقاط الحالي لا يدعم الإحالات تلقائيًا، لذلك يتم التسجيل بمعاملة على شبكة اختبار Robinhood Chain، ويتم الاعتماد ومنح النقاط من الإدارة.',
     invalid: 'رمز إحالة غير صالح', self: 'لا يمكنك إحالة نفسك', already: 'سجّلت إحالة من قبل',
     adminTitle: 'إحالات دعوة صديق', total: 'إجمالي الإحالات', pend: 'بانتظار الاعتماد', appr: 'معتمدة',
     pointsIssued: 'نقاط إحالات مُنحت', approve: 'اعتماد ومنح النقاط', referrer: 'المُحيل', invitee: 'المدعو',
@@ -39,7 +39,7 @@ const STR = {
     badgeNotCreated: 'لم تُنشأ الشارة بعد من الإدارة.', badgePrice: 'سعر السك',
     badgeFree: 'مجاني', badgeRemaining: 'المتبقي', badgeSoulbound: 'شارة غير قابلة للنقل: مرتبطة بمحفظتك ولا يمكن نقلها أو بيعها أبدًا.', codeActivate: 'فعّل رمزك القصير (معاملة واحدة)', codeActive: '✓ رمزك القصير مفعّل', codeActivating: 'جارٍ التفعيل…', badgeAdminTitle: 'شارات الإحالات (أدمن)',
     badgeCreate: 'إنشاء شارة', badgeWhitelist: 'اعتماد المستحقين للسك', badgeEligible: 'مستحقون',
-    badgeNote: 'عقد الشارات الحالي لا يعرف عدد الإحالات، لذلك تعتمد الشارة على القائمة البيضاء اليدوية: تنشئها الإدارة وتعتمد المستحقين، ويقوم المستخدم بسكها بنفسه عبر معاملة على Sepolia.',
+    badgeNote: 'عقد الشارات الحالي لا يعرف عدد الإحالات، لذلك تعتمد الشارة على القائمة البيضاء اليدوية: تنشئها الإدارة وتعتمد المستحقين، ويقوم المستخدم بسكها بنفسه عبر معاملة على شبكة اختبار Robinhood Chain.',
     settingsNote: 'الإعدادات محفوظة على هذا الجهاز وتُستخدم عند الاعتماد من هنا؛ المنح نفسه على السلسلة.',
   },
   en: {
@@ -48,7 +48,7 @@ const STR = {
     enter: 'Have an invite code? Paste it here', claim: 'Register referral', bound: 'Your referral is registered',
     pending: 'Waiting for admin approval', approved: 'Approved — points awarded',
     mine: 'My referrals', none: 'No referrals yet — share your link to start', count: 'Referrals', earned: 'Points earned from referrals',
-    youGet: 'Your points as referrer', theyGet: 'Invitee points', limit: 'Note: the current points contract has no referral entrypoint, so registration is a Sepolia transaction and approval/points are granted by the admin.',
+    youGet: 'Your points as referrer', theyGet: 'Invitee points', limit: 'Note: the current points contract has no referral entrypoint, so registration is a Robinhood Chain Testnet transaction and approval/points are granted by the admin.',
     invalid: 'Invalid referral code', self: 'You cannot refer yourself', already: 'Referral already registered',
     adminTitle: 'Invite-a-friend referrals', total: 'Total referrals', pend: 'Pending approval', appr: 'Approved',
     pointsIssued: 'Referral points issued', approve: 'Approve & award points', referrer: 'Referrer', invitee: 'Invitee',
@@ -60,7 +60,7 @@ const STR = {
     badgeNotCreated: 'Badge not created by admin yet', badgePrice: 'Mint price',
     badgeFree: 'Free', badgeRemaining: 'remaining', badgeSoulbound: 'Soulbound: tied to your wallet, can never be transferred or sold', codeActivate: 'Activate your short code (one transaction)', codeActive: '✓ Your short code is active', codeActivating: 'Activating…', badgeAdminTitle: 'Referral badges (admin)',
     badgeCreate: 'Create badge', badgeWhitelist: 'Approve eligible to mint', badgeEligible: 'eligible',
-    badgeNote: 'The deployed badges contract cannot count referrals, so badges are ManualWhitelist: admin creates them and approves eligible referrers; the user mints with a Sepolia transaction.',
+    badgeNote: 'The deployed badges contract cannot count referrals, so badges are ManualWhitelist: admin creates them and approves eligible referrers; the user mints with a Robinhood Chain Testnet transaction.',
     settingsNote: 'Settings are saved on this device and used when approving from here; the award itself is on-chain.',
   },
 } as const;
@@ -102,7 +102,7 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
     tx.confirm({
       title: L.codeActivate, rows: [[L.myCode, code]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       action: async () => {
         if (app.demoMode) { setCodeActive(true); return; }
         await app.doRegisterReferralCode();
@@ -136,7 +136,7 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
       title: L.title, to: referrer,
       rows: [[L.referrer, shortAddr(referrer)], [L.invPts, `+${invPts}`], [L.refPts, `+${refPts}`]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       action: async () => { await app.doClaimReferral(referrer); },
       after: () => { setInput(''); void AsyncStorage.removeItem(PENDING_REF_KEY); void load(); },
     });
@@ -148,7 +148,15 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
       <Row><Text style={s.label}>{L.youGet}</Text><Text style={{ color: colors.gold, fontWeight: '900' }}>+{refPts}</Text></Row>
       <Row><Text style={s.label}>{L.theyGet}</Text><Text style={{ color: colors.gold, fontWeight: '900' }}>+{invPts}</Text></Row>
       <Text style={s.label}>{L.myCode}</Text>
-      <Text selectable style={{ color: colors.gold, fontWeight: '900', fontSize: 28, letterSpacing: 2, writingDirection: 'ltr', textAlign: 'left' }}>{code || '—'}</Text>
+      <Pressable disabled={!code} onPress={() => copy(code)}
+        accessibilityRole="button" accessibilityLabel={`${L.copy} · ${L.myCode}`}
+        style={({ pressed }) => ({
+          flexDirection: 'row', alignItems: 'center', gap: 10,
+          opacity: pressed ? 0.7 : 1, minHeight: 48,
+        })}>
+        <Text style={{ color: colors.gold, fontWeight: '900', fontSize: 28, letterSpacing: 2, writingDirection: 'ltr', textAlign: 'left', flexShrink: 1 }}>{code || '—'}</Text>
+        {!!code && <Text style={{ color: colors.gold, fontSize: 24, fontWeight: '900' }}>⧉</Text>}
+      </Pressable>
       {codeActive === true
         ? <Sub>{L.codeActive}</Sub>
         : codeActive === false && (
@@ -225,7 +233,7 @@ export function ReferralAdmin() {
       title: L.approve, to: r.invitee,
       rows: [[L.referrer, r.referrer], [L.invitee, r.invitee], [L.refPts, `+${rp}`], [L.invPts, `+${ip}`]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       action: async () => { await app.doApproveReferral(r); },
       after: () => void load(),
     });
@@ -285,7 +293,7 @@ function useChainBadges() {
 }
 
 const badgePriceText = (wei: bigint, free: string): string =>
-  wei === 0n ? free : `${Number(wei) / 1e18} Sepolia ETH`;
+  wei === 0n ? free : `${Number(wei) / 1e18} ETH`;
 
 /** One badge tier row, laid out exactly like the website's `.list-item`
  *  (apps/web Referral.tsx): 144×144 square artwork, `contain` on #160b2e,
@@ -373,7 +381,7 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
       rows: [[L.badgeProgress, `${approvedCount} / ${threshold}`],
         [L.badgePrice, badgePriceText(b.claimPriceWei, L.badgeFree)]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       total: badgePriceText(b.claimPriceWei, L.badgeFree),
       action: async () => { await app.doClaimBadge(b.id, b.claimPriceWei); },
       after: () => void load(),
@@ -432,7 +440,7 @@ export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
       title: `${L.badgeCreate} — ${threshold}`,
       rows: [[L.badgeProgress, String(threshold)], [L.badgePrice, L.badgeFree]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       action: async () => {
         await app.doCreateBadge({
           name: referralBadgeName(threshold), description: referralBadgeDescription(threshold),
@@ -448,7 +456,7 @@ export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
       title: `${L.badgeWhitelist} — ${threshold}`,
       rows: [[L.badgeEligible, String(users.length)]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       action: async () => { await app.doSetBadgeWhitelist(b.id, users as never, true); },
       after: () => void load(),
     });
@@ -496,7 +504,7 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
       rows: [[L.checkinStreak, `${streak} / ${threshold}`],
         [L.badgePrice, badgePriceText(b.claimPriceWei, L.badgeFree)]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       total: badgePriceText(b.claimPriceWei, L.badgeFree),
       action: async () => { await app.doClaimBadge(b.id, b.claimPriceWei); },
       after: () => void load(),

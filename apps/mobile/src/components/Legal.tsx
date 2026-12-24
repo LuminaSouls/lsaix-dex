@@ -6,7 +6,7 @@ import { GhostButton } from './ui';
 import { colors } from '../theme';
 
 const TERMS_EN = [
-  'LuminaSouls DEX is currently in its testnet phase on Ethereum Sepolia. All tokens, balances, points and rewards are test assets with no real monetary value.',
+  'LuminaSouls DEX is currently in its testnet phase on Robinhood Chain Testnet. All tokens, balances, points and rewards are test assets with no real monetary value.',
   'There is no Google sign-in and no account with us. You create a test wallet on your device or recover it with its recovery phrase (or private key). You are responsible for your device and for keeping your recovery phrase safe: whoever holds it owns the wallet. We cannot recover a lost wallet or phrase. An optional encrypted Google Drive backup may be kept with a password you choose; it is not a sign-in and Google cannot read it.',
   'Trading, staking, presales and points during Season 0 are for testing and community rewards (leaderboard tiers). Prices are set by test liquidity and can move sharply. The futures section is a labeled local test simulation (no futures contract is deployed on-chain yet; positions, test USDT balance, faucet, history and volume points stay on your device, isolated per wallet, and prices are simulated reference prices). Nothing here is financial advice or an offer of securities.',
   'Do not abuse the faucet, points, codes or presales (Sybil farming, bots, exploits). The project may warn, ban, and hold platform-held points/assets in escrow pending an appeal, as described in the app.',
@@ -14,7 +14,7 @@ const TERMS_EN = [
   'Support: support@luminasouls.xyz',
 ];
 const TERMS_AR = [
-  'منصة LuminaSouls DEX في مرحلة الشبكة التجريبية (Ethereum Sepolia). كل العملات والأرصدة والنقاط والمكافآت أصول اختبار بلا قيمة مالية حقيقية.',
+  'منصة LuminaSouls DEX في مرحلة الشبكة التجريبية (Robinhood Chain Testnet). كل العملات والأرصدة والنقاط والمكافآت أصول اختبار بلا قيمة مالية حقيقية.',
   'لا يوجد تسجيل دخول بجوجل ولا حساب لدينا. تنشئ محفظة اختبار على جهازك أو تستردها بعبارة الاسترداد (أو بالمفتاح الخاص). أنت مسؤول عن جهازك وعن حفظ عبارة الاسترداد بأمان: من يملكها يملك المحفظة. لا نستطيع استرداد محفظة أو عبارة ضائعة. يمكنك اختياريًا حفظ نسخة احتياطية مشفرة على Google Drive بكلمة سر تختارها؛ ليست تسجيل دخول ولا يستطيع جوجل قراءتها.',
   'التداول والتخزين والبيع المسبق والنقاط في Season 0 للاختبار ومكافآت المجتمع (فئات المتصدرين). الأسعار تحددها سيولة اختبارية وقد تتحرك بحدة. قسم العقود الآجلة محاكاة اختبار محلية موسومة (لا يوجد عقد عقود آجلة منشور على السلسلة بعد؛ المراكز ورصيد USDT التجريبي والصنبور والسجل ونقاط الحجم على جهازك ومعزولة لكل محفظة والأسعار مرجعية محاكاة). لا شيء هنا نصيحة مالية.',
   'يُمنع إساءة استخدام الصنبور والنقاط والرموز والبيع المسبق (حسابات وهمية، حسابات آلية، استغلال ثغرات). قد ينبّه المشروع أو يحظر ويحتجز النقاط/الأصول داخل المنصة في حساب الاحتجاز لحين الاستئناف كما هو موضح في التطبيق.',
@@ -24,14 +24,14 @@ const TERMS_AR = [
 const PRIVACY_EN = [
   'Your wallet keys and recovery phrase are generated and stored encrypted on your device only. They are never sent to us, and never sent to Google in readable form.',
   'There is no Google sign-in: the app does not receive your Google name, email or picture, and admin access is by the owner wallet only. Only if you explicitly choose the optional Drive backup does Google grant the app access to its private Drive folder; the backup is encrypted on your device with your password before upload.',
-  'Blockchain activity on Sepolia is public by nature (wallet address, transactions, points events).',
+  'Blockchain activity on Robinhood Chain Testnet is public by nature (wallet address, transactions, points events).',
   'App preferences (language, platform settings), your encrypted local wallet, its per-wallet history and the local futures test state are stored on your device. There is no external-wallet connection.',
   'We do not sell personal data. For questions or deletion requests: support@luminasouls.xyz',
 ];
 const PRIVACY_AR = [
   'مفاتيح محفظتك وعبارة الاسترداد تُنشأ وتُحفظ مشفرة على جهازك فقط، ولا تُرسل إلينا أبدًا ولا إلى جوجل بصورة مقروءة.',
   'لا يوجد تسجيل دخول بجوجل: التطبيق لا يستلم اسمك أو بريدك أو صورتك من جوجل، وصلاحية الإدارة لمحفظة المالك فقط. فقط إن اخترت صراحة نسخة Drive الاحتياطية الاختيارية يمنح جوجل التطبيق الوصول إلى مجلده الخاص في Drive؛ والنسخة مشفرة على جهازك بكلمة سرك قبل الرفع.',
-  'نشاط سلسلة الكتل على Sepolia عام بطبيعته (عنوان المحفظة والمعاملات وأحداث النقاط).',
+  'نشاط سلسلة الكتل على شبكة اختبار Robinhood Chain عام بطبيعته (عنوان المحفظة والمعاملات وأحداث النقاط).',
   'تفضيلات التطبيق (اللغة، إعدادات المنصة) ومحفظتك المحلية المشفرة وسجلها وحالة العقود الآجلة التجريبية المحلية محفوظة على جهازك. لا يوجد ربط بمحفظة خارجية.',
   'لا نبيع بيانات شخصية. للأسئلة أو طلبات الحذف: support@luminasouls.xyz',
 ];
