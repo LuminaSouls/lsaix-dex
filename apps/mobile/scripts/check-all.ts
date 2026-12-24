@@ -40,6 +40,9 @@ import {
 import { loadFuturesState, saveFuturesState } from '../src/futures/store';
 import { demoKeyFor, loadDemo, saveDemo } from '../src/chain/demo';
 import { addressFromUid, isUidLike, uidForAddress } from '../src/wallet/uid';
+import {
+  hasWalletPassword, setWalletPassword, verifyWalletPassword, walletPasswordError,
+} from '../src/wallet/password';
 import { fetchMarketSnapshot } from '../src/futures/marketData';
 import { MAX_LEVERAGE } from '../src/futures/engine';
 
@@ -669,6 +672,27 @@ async function freshInstallChecks() {
     let threw = false;
     try { await decryptPasswordBackup(payload, 'wrong-password'); } catch { threw = true; }
     assert(threw, 'wrong backup password must fail');
+  });
+  await checkAsync('wallet password/PIN: bound to its wallet address, wrong rejected', async () => {
+    secure?.clear();
+    const addrA = accountFromSecret('mnemonic', newMnemonic()).address;
+    const addrB = accountFromSecret('mnemonic', newMnemonic()).address;
+    assert(walletPasswordError('short') !== null, 'short password rejected');
+    assert(walletPasswordError('123456') !== null, 'weak PIN rejected');
+    assert(walletPasswordError('482916') === null, 'numeric PIN accepted');
+    assert(walletPasswordError('correct horse') === null, 'password accepted');
+    await setWalletPassword(addrA, '482916');
+    assert(await hasWalletPassword(addrA));
+    assert(!(await hasWalletPassword(addrB)), 'each wallet has its own password');
+    assert(await verifyWalletPassword(addrA, '482916'));
+    assert(!(await verifyWalletPassword(addrA, '482917')), 'wrong PIN rejected');
+    assert(!(await verifyWalletPassword(addrB, '482916')),
+      'password of wallet A must not verify for wallet B');
+    const stored = [...(secure?.values() ?? [])].join(' ');
+    assert(!stored.includes('482916'), 'password stored in plaintext');
+    // UID of the created wallet is bound to its address and unique.
+    assert(uidForAddress(addrA) !== uidForAddress(addrB));
+    assert(addressFromUid(uidForAddress(addrA)!) === addrA.toLowerCase());
   });
   await checkAsync('wallet isolation: futures/demo/history never leak across wallets', async () => {
     const t0 = 1_700_000_000_000;

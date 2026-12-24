@@ -12,6 +12,9 @@ import { TermsCheckbox } from '../components/Legal';
 import { accountFromSecret, newMnemonic } from '../wallet/storage';
 import { isChallengeCorrect, makePhraseChallenge, type PhraseChallenge } from '../wallet/challenge';
 import { copySensitive } from '../utils/security';
+import { walletPasswordError } from '../wallet/password';
+import { biometricGate } from '../wallet/biometric';
+import { uidForAddress } from '../wallet/uid';
 import { colors, glow, radius } from '../theme';
 
 const logoImg = require('../../assets/logo.webp');
@@ -50,6 +53,8 @@ export default function Onboarding() {
   const [restoreText, setRestoreText] = useState('');
   const [backupPassword, setBackupPassword] = useState('');
   const [copied, setCopied] = useState(false);
+  const [walletPassword, setWalletPassword] = useState('');
+  const [walletPassword2, setWalletPassword2] = useState('');
 
   const run = (fn: () => Promise<void>) => {
     setBusy(true); setErr(null);
@@ -68,6 +73,7 @@ export default function Onboarding() {
   };
 
   const startCreate = () => {
+    setWalletPassword(''); setWalletPassword2('');
     setPhrase(newMnemonic());
     setChallenge(null); setPicked([]); setVerifyErr(null); setCopied(false);
     setErr(null); setMode('create');
@@ -259,14 +265,48 @@ export default function Onboarding() {
               })}
             </View>
             <ErrorText text={verifyErr} />
+            <Title>{t.walletPasswordTitle}</Title>
+            <Sub>{t.walletPasswordNote}</Sub>
+            <Sub>{t.walletFingerprintNote}</Sub>
+            <Field value={walletPassword} onChangeText={setWalletPassword}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+              placeholder={t.walletPasswordLabel} />
+            <Field value={walletPassword2} onChangeText={setWalletPassword2}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+              placeholder={t.walletPasswordConfirm} />
+            {!!walletPassword && walletPasswordError(walletPassword) && (
+              <ErrorText text={walletPasswordError(walletPassword) === 'WALLET_PASSWORD_TOO_WEAK'
+                ? t.walletPasswordWeak : t.walletPasswordShort} />)}
+            {!!walletPassword2 && walletPassword !== walletPassword2 && (
+              <ErrorText text={t.walletPasswordMismatch} />)}
+            {(() => {
+              try {
+                const addr = accountFromSecret('mnemonic', phrase).address;
+                return (<>
+                  <Sub>{t.derivedAddress}: {addr}</Sub>
+                  <Sub>{t.walletUidLabel}: {uidForAddress(addr)}</Sub>
+                  <Sub>{t.walletUidNote}</Sub>
+                </>);
+              } catch { return null; }
+            })()}
             {picked.length > 0 && !verifyCorrect && (
               <GhostButton label={t.refresh} onPress={() => { setPicked([]); setVerifyErr(null); }} />
             )}
             <GoldButton label={verifyCorrect ? t.verifyDone : t.finishCreate}
-              busy={busy} disabled={!verifyCorrect}
+              busy={busy}
+              disabled={!verifyCorrect || !!walletPasswordError(walletPassword)
+                || walletPassword !== walletPassword2}
               onPress={() => confirmReplace(
                 accountFromSecret('mnemonic', phrase).address,
-                () => run(async () => { await app.saveAndOpenWallet('mnemonic', phrase); }),
+                () => run(async () => {
+                  // Phone fingerprint confirms creation when enrolled
+                  // (biometricGate passes through when unavailable).
+                  if (!(await biometricGate(t.walletPasswordTitle))) {
+                    throw new Error('WALLET_PASSWORD_WRONG');
+                  }
+                  await app.saveAndOpenWallet('mnemonic', phrase, walletPassword);
+                  setWalletPassword(''); setWalletPassword2('');
+                }),
               )} />
             <GhostButton label={t.back} onPress={() => setMode('create')} />
           </>)}

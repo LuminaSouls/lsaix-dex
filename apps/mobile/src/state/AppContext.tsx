@@ -13,6 +13,10 @@ import {
   type WalletMeta, type SecretKind, type WalletRecord,
 } from '../wallet/storage';
 import {
+  clearWalletPassword, hasWalletPassword, setWalletPassword,
+  verifyWalletPassword,
+} from '../wallet/password';
+import {
   loadDemo, saveDemo, resetDemo, demoSwap, demoAddLiquidity, demoRemoveLiquidity, demoFaucet, demoSend,
   demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints, demoCheckIn, demoSubmitSocial,
   demoReviewSocial, demoCreateCode, demoDeactivateCode, demoRedeemCode, demoAwardManual, demoClaimReferral, codeHashOf,
@@ -87,11 +91,13 @@ interface Ctx {
   /** Open the saved local wallet (after lock/exit). */
   unlock: () => Promise<void>; lock: () => void;
   /** Save a created/restored secret as the local wallet and open it. */
-  saveAndOpenWallet: (kind: SecretKind, secret: string) => Promise<WalletRecord>;
+  saveAndOpenWallet: (kind: SecretKind, secret: string, password?: string) => Promise<WalletRecord>;
   removeWallet: () => Promise<void>;
-  revealSecret: (pin?: string) => Promise<string>;
+  /** Reveal phrase/key: requires the wallet password set at creation
+   *  for this address (Settings also asks the phone fingerprint). */
+  revealSecret: (password?: string) => Promise<string>;
   /** Private key derived on-device from the stored secret; never persisted or sent anywhere. */
-  revealPrivateKey: () => Promise<string>;
+  revealPrivateKey: (password?: string) => Promise<string>;
   doSwap: (from: TokenSymbol, to: TokenSymbol, amountIn: bigint, minOut: bigint, route?: TokenSymbol[], deadlineMin?: number) => Promise<void>;
   doAdd: (a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint) => Promise<void>;
   doRemove: (a: TokenSymbol, b: TokenSymbol, pct: number) => Promise<void>;
@@ -541,12 +547,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAccount(null); setSecretKind(null); setError(null);
       await clearDriveAccess().catch(() => undefined);
     },
-    saveAndOpenWallet: async (kind, secret) => {
+    saveAndOpenWallet: async (kind, secret, password) => {
       const w = await saveLocalWalletSecret(kind, secret);
+      // Creation by phrase always passes a password/PIN, bound to
+      // this wallet's address (each wallet, its own password).
+      if (password) await setWalletPassword(w.meta.address, password);
       openWalletRecord(w);
       return w;
     },
     removeWallet: async () => {
+      if (meta?.address) await clearWalletPassword(meta.address);
       await deleteLocalWallet();
       // Also remove any legacy Google-keyed copy + stored profile so an
       // explicit delete really deletes this device's wallet copies.
@@ -563,14 +573,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setMeta(null); setAccount(null); setSecretKind(null); setError(null);
       await clearDriveAccess().catch(() => undefined);
     },
-    revealSecret: async () => {
+    revealSecret: async (password) => {
+      if (meta?.address && await hasWalletPassword(meta.address)
+        && !(password && await verifyWalletPassword(meta.address, password))) {
+        throw new Error('WALLET_PASSWORD_WRONG');
+      }
       if (secretRef.current) return secretRef.current;
       const w = await readLocalWallet();
       if (!w) throw new Error('NO_WALLET');
       secretRef.current = w.secret;
       return w.secret;
     },
-    revealPrivateKey: async () => {
+    revealPrivateKey: async (password) => {
+      if (meta?.address && await hasWalletPassword(meta.address)
+        && !(password && await verifyWalletPassword(meta.address, password))) {
+        throw new Error('WALLET_PASSWORD_WRONG');
+      }
       // Derived in memory only, on explicit user request from Settings
       // (behind biometric/device lock + warning). Never stored, logged,
       // or transmitted.

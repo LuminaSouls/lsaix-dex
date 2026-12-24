@@ -4,10 +4,11 @@ import { useApp } from '../state/AppContext';
 import { LegalLinks } from './Legal';
 import { TestnetBadge } from './ui';
 import {
-  accountFromSecret, checkPhraseSelection, generatePhrase, isValidMnemonic,
-  isValidPrivateKey, makePhraseCheck, normalizePhrase, type PhraseCheck,
-  type SecretKind,
+  accountFromSecret, checkPhraseSelection, generatePhrase, hasWalletPassword,
+  isValidMnemonic, isValidPrivateKey, makePhraseCheck, normalizePhrase,
+  walletPasswordError, type PhraseCheck, type SecretKind,
 } from '../lib/localWallet';
+import { uidForAddress } from '../lib/uid';
 import {
   decryptDriveBackup, deleteDriveBackup, downloadDriveBackup,
   encryptDriveBackup, uploadDriveBackup, type DriveBackupPayload,
@@ -45,6 +46,9 @@ export function WalletStartCard({ gate = false, onDone }: {
   const [selectedIdx, setSelectedIdx] = useState<number[]>([]);
   const [verifyError, setVerifyError] = useState(false);
   const [verifyOk, setVerifyOk] = useState(false);
+  // Wallet password/PIN set at creation (required) + gate for Drive upload
+  const [walletPassword, setWalletPassword] = useState('');
+  const [walletPassword2, setWalletPassword2] = useState('');
   // Recover flow
   const [phraseInput, setPhraseInput] = useState('');
   const [keyInput, setKeyInput] = useState('');
@@ -63,6 +67,7 @@ export function WalletStartCard({ gate = false, onDone }: {
 
   const startCreate = () => {
     setPhrase(generatePhrase());
+    setWalletPassword(''); setWalletPassword2('');
     setSavedCheck(false);
     setCheck(null); setSelectedIdx([]); setVerifyError(false); setVerifyOk(false);
     setMode('phrase');
@@ -117,7 +122,10 @@ export function WalletStartCard({ gate = false, onDone }: {
   });
   const driveUpload = () => run(async () => {
     if (drivePassword.length < 8) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
-    const secret = await app.revealSecret();
+    // Uploading a backup exports the secret (encrypted), so it needs
+    // the wallet password too, not only the Drive backup password.
+    const secret = await app.revealSecret(walletPassword);
+    setWalletPassword('');
     const payload = await encryptDriveBackup(
       { ...secret, address: address as string, createdAt: Date.now() }, drivePassword);
     await uploadDriveBackup(payload);
@@ -137,6 +145,17 @@ export function WalletStartCard({ gate = false, onDone }: {
           <span className="v mono small" dir="ltr" title={address}>{shortAddr(address)}</span>
         </div>
         <p className="mono small" dir="ltr" style={{ overflowWrap: 'anywhere' }}>{address}</p>
+        {uidForAddress(address) && (<>
+          <div className="kv">
+            <span className="k">{t('walletUidLabel')}</span>
+            <span className="v mono small" dir="ltr">{uidForAddress(address)}</span>
+          </div>
+          <p className="xs muted">{t('walletUidNote')}</p>
+          <button className="btn" onClick={() => {
+            void navigator.clipboard?.writeText(uidForAddress(address)!);
+            toast(t('copied'), 'ok');
+          }}>UID · {t('copyAddress')}</button>
+        </>)}
         <div className="row wrap" style={{ justifyContent: 'center' }}>
           <button className="btn" onClick={() => {
             void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok');
@@ -148,11 +167,20 @@ export function WalletStartCard({ gate = false, onDone }: {
 
         <h3 style={{ marginTop: 18 }}>{t('driveTitle')} <span className="badge demo">{t('driveOptional')}</span></h3>
         <p className="small muted">{t('driveNote')}</p>
+        {hasWalletPassword(address) && (
+          <label className="field"><span>{t('walletPasswordEnter')}</span>
+            <input className="input" type="password" maxLength={128}
+              placeholder={t('walletPasswordLabel')} aria-label={t('walletPasswordLabel')}
+              value={walletPassword} autoComplete="current-password"
+              onChange={(e) => setWalletPassword(e.target.value)} /></label>
+        )}
         <div className="row wrap" style={{ justifyContent: 'center' }}>
           <input className="input" type="password" maxLength={128} placeholder={t('drivePassword')}
             aria-label={t('drivePassword')} value={drivePassword}
             onChange={(e) => setDrivePassword(e.target.value)} style={{ maxWidth: 260 }} />
-          <button className="btn" disabled={busy || drivePassword.length < 8}
+          <button className="btn"
+            disabled={busy || drivePassword.length < 8
+              || (hasWalletPassword(address) && !walletPassword)}
             onClick={() => void driveUpload()}>{t('driveUpload')}</button>
           <button className="btn danger" disabled={busy} onClick={() => void run(async () => {
             const deleted = await deleteDriveBackup();
@@ -327,6 +355,40 @@ export function WalletStartCard({ gate = false, onDone }: {
             ))}
           </div>
           {verifyError && <p className="small danger">{t('verifyWrong')}</p>}
+          <h3 style={{ marginTop: 16 }}>{t('walletPasswordTitle')}</h3>
+          <p className="small muted">{t('walletPasswordNote')}</p>
+          <label className="field"><span>{t('walletPasswordLabel')}</span>
+            <input className="input" type="password" maxLength={128}
+              placeholder={t('walletPasswordLabel')} aria-label={t('walletPasswordLabel')}
+              value={walletPassword} autoComplete="new-password"
+              onChange={(e) => setWalletPassword(e.target.value)} /></label>
+          <label className="field"><span>{t('walletPasswordConfirm')}</span>
+            <input className="input" type="password" maxLength={128}
+              placeholder={t('walletPasswordConfirm')} aria-label={t('walletPasswordConfirm')}
+              value={walletPassword2} autoComplete="new-password"
+              onChange={(e) => setWalletPassword2(e.target.value)} /></label>
+          {!!walletPassword && walletPasswordError(walletPassword) && (
+            <p className="small danger">
+              {t(walletPasswordError(walletPassword) === 'WALLET_PASSWORD_TOO_WEAK'
+                ? 'walletPasswordWeak' : 'walletPasswordShort')}</p>)}
+          {!!walletPassword2 && walletPassword !== walletPassword2 && (
+            <p className="small danger">{t('walletPasswordMismatch')}</p>)}
+          {(() => {
+            try {
+              const addr = accountFromSecret('mnemonic', phrase).address;
+              return (<>
+                <div className="kv">
+                  <span className="k">{t('addressLabel')}</span>
+                  <span className="v mono small" dir="ltr">{shortAddr(addr)}</span>
+                </div>
+                <div className="kv">
+                  <span className="k">{t('walletUidLabel')}</span>
+                  <span className="v mono small" dir="ltr">{uidForAddress(addr)}</span>
+                </div>
+                <p className="xs muted">{t('walletUidNote')}</p>
+              </>);
+            } catch { return null; }
+          })()}
           {verifyOk && <p className="small" style={{ color: 'var(--success)' }}>✓ {t('success')}</p>}
           <div className="row wrap" style={{ justifyContent: 'center', marginTop: 10 }}>
             <button className="btn ghost" disabled={verifyOk}
@@ -336,10 +398,11 @@ export function WalletStartCard({ gate = false, onDone }: {
               {t('backToPhrase')}</button>
           </div>
           <button className="btn primary big block" style={{ marginTop: 12 }}
-            disabled={!verifyOk || busy}
+            disabled={!verifyOk || busy || !!walletPasswordError(walletPassword)
+              || walletPassword !== walletPassword2}
             onClick={() => void run(async () => {
-              await app.saveWallet('mnemonic', phrase);
-              setPhrase('');
+              await app.saveWallet('mnemonic', phrase, walletPassword);
+              setPhrase(''); setWalletPassword(''); setWalletPassword2('');
               finish(t('walletCreated'));
             })}>{t('finishCreate')}</button>
         </>

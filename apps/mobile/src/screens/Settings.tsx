@@ -10,6 +10,10 @@ import { biometricGate } from '../wallet/biometric';
 import { colors } from '../theme';
 import { ProfileEditor } from '../components/ProfileEditor';
 import { accountFromSecret } from '../wallet/storage';
+import {
+  hasWalletPassword, setWalletPassword, verifyWalletPassword, walletPasswordError,
+} from '../wallet/password';
+import { uidForAddress } from '../wallet/uid';
 
 export default function Settings() {
   const app = useApp(); const { t } = app;
@@ -19,6 +23,14 @@ export default function Settings() {
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [walletPassword, setWalletPasswordInput] = useState('');
+  const [walletPassword2, setWalletPassword2] = useState('');
+  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void hasWalletPassword(app.address).then((v) => { if (live) setHasPassword(v); });
+    return () => { live = false; };
+  }, [app.address]);
   const [restoreMode, setRestoreMode] = useState<'mnemonic' | 'privateKey' | null>(null);
   const [restoreText, setRestoreText] = useState('');
   const restorePreview = (() => {
@@ -59,6 +71,16 @@ export default function Settings() {
             <Text selectable style={{ color: colors.text, fontSize: 12 }}>{app.address}</Text>
             <GhostButton label={t.copyAddress} disabled={!app.address}
               onPress={() => run(async () => { await copySensitive(app.address ?? ''); })} />
+            {!!app.address && !!uidForAddress(app.address) && (<>
+              <Text style={[s.value, { flex: 1 }]}>{t.walletUidLabel}</Text>
+              <Text selectable style={{ color: colors.gold, fontSize: 13, fontWeight: '800' }}>
+                {uidForAddress(app.address)}</Text>
+              <Sub>{t.walletUidNote}</Sub>
+              <GhostButton label={`UID · ${t.copyAddress}`}
+                onPress={() => run(async () => {
+                  await copySensitive(uidForAddress(app.address)!);
+                })} />
+            </>)}
           </View>
           <Sub>{t.walletLocalNote}</Sub>
           <GhostButton label={t.signOut} disabled={busy} onPress={() => {
@@ -140,11 +162,28 @@ export default function Settings() {
             secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
             placeholder={t.backupPassword} />
           <Sub>{t.backupPasswordNote}</Sub>
+          {hasPassword && (<>
+            <Sub>{t.walletPasswordEnter}</Sub>
+            <Field value={walletPassword} onChangeText={setWalletPasswordInput}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+              placeholder={t.walletPasswordLabel} />
+          </>)}
           {!!backupMsg && <Sub>{backupMsg}</Sub>}
           <GoldButton label={t.cloudBackupUpload} busy={busy}
-            disabled={backupPassword.length < 6 || !app.meta}
+            disabled={backupPassword.length < 8 || !app.meta
+              || (!!hasPassword && !walletPassword)}
             onPress={() => run(async () => {
+              // Uploading exports the secret (encrypted): wallet
+              // password + phone fingerprint gate it first.
+              if (hasPassword && app.address
+                && !(await verifyWalletPassword(app.address, walletPassword))) {
+                throw new Error('WALLET_PASSWORD_WRONG');
+              }
+              if (!(await biometricGate(t.cloudBackup))) {
+                throw new Error('WALLET_PASSWORD_WRONG');
+              }
               await app.cloudBackupUpload(backupPassword);
+              setWalletPasswordInput('');
               setBackupMsg(t.cloudBackupDone);
             })} />
           <GhostButton label={t.cloudBackupRestore} disabled={busy || backupPassword.length < 6}
@@ -197,13 +236,48 @@ export default function Settings() {
               })} />
           </Row>
           <Sub>🔒 {t.walletStaysOnDevice}</Sub>
-          <GhostButton label={seed ? t.hide : t.viewSeed} disabled={!app.meta} onPress={() => {
+          <Title>{t.walletPasswordTitle}</Title>
+          {hasPassword === false && !!app.address && (<>
+            <Sub>{t.walletPasswordNote}</Sub>
+            <Field value={walletPassword} onChangeText={setWalletPasswordInput}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+              placeholder={t.walletPasswordLabel} />
+            <Field value={walletPassword2} onChangeText={setWalletPassword2}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+              placeholder={t.walletPasswordConfirm} />
+            {!!walletPassword && walletPasswordError(walletPassword) && (
+              <ErrorText text={walletPasswordError(walletPassword) === 'WALLET_PASSWORD_TOO_WEAK'
+                ? t.walletPasswordWeak : t.walletPasswordShort} />)}
+            {!!walletPassword2 && walletPassword !== walletPassword2 && (
+              <ErrorText text={t.walletPasswordMismatch} />)}
+            <GoldButton label={t.walletPasswordSet} busy={busy}
+              disabled={!!walletPasswordError(walletPassword)
+                || walletPassword !== walletPassword2}
+              onPress={() => run(async () => {
+                if (!(await biometricGate(t.walletPasswordTitle))) {
+                  throw new Error('WALLET_PASSWORD_WRONG');
+                }
+                await setWalletPassword(app.address!, walletPassword);
+                setHasPassword(true);
+                setWalletPassword2('');
+                setBackupMsg(t.walletPasswordSaved);
+              })} />
+          </>)}
+          {hasPassword && (<>
+            <Sub>{t.walletPasswordEnter}</Sub>
+            <Field value={walletPassword} onChangeText={setWalletPasswordInput}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+              placeholder={t.walletPasswordLabel} />
+          </>)}
+          <GhostButton label={seed ? t.hide : t.viewSeed}
+            disabled={!app.meta || (!!hasPassword && !walletPassword)} onPress={() => {
             if (seed) return setSeed(null);
             Alert.alert(t.viewSeed, t.privateKeyWarn, [
               { text: t.cancel, style: 'cancel' },
               { text: t.privateKeyConfirm, style: 'destructive', onPress: () => run(async () => {
                 if (!(await biometricGate(t.viewSeed))) throw new Error(t.authRequired);
-                setSeed(await app.revealSecret());
+                setSeed(await app.revealSecret(walletPassword));
+                setWalletPasswordInput('');
               }) },
             ]);
           }} />
@@ -214,13 +288,15 @@ export default function Settings() {
               await copySensitive(seed); Alert.alert(t.clipboardWarn);
             })} />
           </>}
-          <GhostButton label={privKey ? t.hide : t.exportPrivateKey} disabled={!app.meta} onPress={() => {
+          <GhostButton label={privKey ? t.hide : t.exportPrivateKey}
+            disabled={!app.meta || (!!hasPassword && !walletPassword)} onPress={() => {
             if (privKey) return setPrivKey(null);
             Alert.alert(t.exportPrivateKey, t.privateKeyWarn, [
               { text: t.cancel, style: 'cancel' },
               { text: t.privateKeyConfirm, style: 'destructive', onPress: () => run(async () => {
                 if (!(await biometricGate(t.exportPrivateKey))) throw new Error(t.authRequired);
-                setPrivKey(await app.revealPrivateKey());
+                setPrivKey(await app.revealPrivateKey(walletPassword));
+                setWalletPasswordInput('');
               }) },
             ]);
           }} />

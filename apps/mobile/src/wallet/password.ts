@@ -1,0 +1,91 @@
+/**
+ * Wallet password / PIN — set while creating a wallet by recovery
+ * phrase (with the phone fingerprint as a second confirmation when
+ * available), and required in Settings before the recovery phrase or
+ * private key is shown. Only a PBKDF2-HMAC-SHA256 verifier (random
+ * salt, 210k iterations) is kept in SecureStore, keyed by — and bound
+ * to — that wallet's address: every wallet has its own password, and
+ * a verifier copied to another address never verifies. It is NOT the
+ * Google Drive backup password (separate field in Settings) and we
+ * cannot reset it; the recovery phrase remains the way back.
+ */
+import * as SecureStore from 'expo-secure-store';
+import { getRandomBytesAsync } from 'expo-crypto';
+import { pbkdf2 } from '@noble/hashes/pbkdf2';
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToB64, b64ToBytes } from './crypto';
+import { pinPolicyError } from './storage';
+
+const STORE_OPTS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
+const ITERATIONS = 210_000;
+const keyFor = (address: string): string =>
+  `lsaix.walletPassword.v1.${address.toLowerCase()}`;
+const WEAK_PASSWORDS = new Set(['password', 'password1', 'qwerty123',
+  '12345678', '123456789', '87654321', '11111111', '00000000']);
+
+/** Password: 8+ chars. Numeric PIN: the existing 6–12 digit PIN policy. */
+export function walletPasswordError(password: string): string | null {
+  if (/^\d+$/.test(password)) {
+    const err = pinPolicyError(password);
+    return err === 'PIN_TOO_WEAK' ? 'WALLET_PASSWORD_TOO_WEAK'
+      : err ? 'WALLET_PASSWORD_TOO_SHORT' : null;
+  }
+  if (password.length < 8) return 'WALLET_PASSWORD_TOO_SHORT';
+  if (WEAK_PASSWORDS.has(password.toLowerCase())) return 'WALLET_PASSWORD_TOO_WEAK';
+  return null;
+}
+
+const hashOf = (password: string, address: string, salt: Uint8Array, iterations: number) =>
+  pbkdf2(sha256, new TextEncoder().encode(`${address.toLowerCase()}:${password}`),
+    salt, { c: iterations, dkLen: 32 });
+
+export async function setWalletPassword(
+  address: string, password: string,
+): Promise<void> {
+  const err = walletPasswordError(password);
+  if (err) throw new Error(err);
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error('NO_WALLET');
+  const salt = await getRandomBytesAsync(16);
+  await SecureStore.setItemAsync(keyFor(address), JSON.stringify({
+    v: 1, address: address.toLowerCase(), iterations: ITERATIONS,
+    salt: bytesToB64(salt),
+    hash: bytesToB64(hashOf(password, address, salt, ITERATIONS)),
+  }), STORE_OPTS);
+}
+
+export async function hasWalletPassword(
+  address: string | null | undefined,
+): Promise<boolean> {
+  if (!address) return false;
+  try { return !!(await SecureStore.getItemAsync(keyFor(address))); }
+  catch { return false; }
+}
+
+/** True only for the exact password set for THIS wallet address. */
+export async function verifyWalletPassword(
+  address: string, password: string,
+): Promise<boolean> {
+  try {
+    const raw = await SecureStore.getItemAsync(keyFor(address));
+    if (!raw || !password) return false;
+    const rec = JSON.parse(raw) as {
+      v?: number; address?: string; iterations?: number; salt?: string; hash?: string;
+    };
+    if (rec.v !== 1 || rec.address !== address.toLowerCase()
+      || !Number.isInteger(rec.iterations)
+      || (rec.iterations as number) < 100_000
+      || (rec.iterations as number) > 2_000_000 || !rec.salt || !rec.hash) return false;
+    const hash = hashOf(password, address, b64ToBytes(rec.salt), rec.iterations as number);
+    const expected = b64ToBytes(rec.hash);
+    if (hash.length !== expected.length) return false;
+    let diff = 0;
+    for (let i = 0; i < hash.length; i++) diff |= (hash[i] as number) ^ (expected[i] as number);
+    return diff === 0;
+  } catch { return false; }
+}
+
+export async function clearWalletPassword(address: string): Promise<void> {
+  try { await SecureStore.deleteItemAsync(keyFor(address)); } catch { /* ignore */ }
+}
