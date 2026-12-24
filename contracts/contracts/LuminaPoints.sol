@@ -20,12 +20,16 @@ import {IConfiscationEscrow} from "./interfaces/IConfiscationEscrow.sol";
 ///         - Social: a user submits their X handle once; the owner verifies
 ///           the follow off-chain and approves for `socialPoints` (default
 ///           50). Handles are unique case-insensitively.
+///         - Discord: independently, a user joins the official Discord and
+///           submits their Discord username/ID once; the owner verifies
+///           membership off-chain and approves for `discordPoints`
+///           (default 50). Identifiers are unique case-insensitively.
 ///         - Promo codes: the owner creates codes by hash; users redeem the
 ///           plaintext code for points, subject to a redemption cap/expiry.
 ///         - Minters (staking, daily check-in) and the owner can award points
 ///           directly via `awardPoints`.
 ///
-///         Canonical `reason` strings: "trade", "social", "staking",
+///         Canonical `reason` strings: "trade", "social", "discord", "staking",
 ///         "promo", "checkin", "admin".
 ///
 ///         Moderation/confiscation: banned users (see Moderation) cannot
@@ -76,6 +80,10 @@ contract LuminaPoints is Ownable, Pausable, ReentrancyGuard {
     event SocialClaimSubmitted(address indexed user, string handle);
     event SocialClaimApproved(address indexed user, uint256 points);
     event SocialClaimRejected(address indexed user);
+    event DiscordPointsUpdated(uint256 discordPoints);
+    event DiscordClaimSubmitted(address indexed user, string discordId);
+    event DiscordClaimApproved(address indexed user, uint256 points);
+    event DiscordClaimRejected(address indexed user);
     event CodeCreated(bytes32 indexed codeHash, uint256 points, uint256 maxRedemptions, uint256 expiry);
     event CodeDeactivated(bytes32 indexed codeHash);
     event CodeRedeemed(address indexed user, bytes32 indexed codeHash, uint256 points);
@@ -149,6 +157,16 @@ contract LuminaPoints is Ownable, Pausable, ReentrancyGuard {
     address[] private _pendingSocialClaims;
     /// @dev index+1 into _pendingSocialClaims, 0 = not pending.
     mapping(address => uint256) private _pendingIndex;
+
+    // Discord join claims: fully independent of the X social claim, so a
+    // user can earn both. Same state codes (SOCIAL_NONE/PENDING/APPROVED).
+    uint256 public discordPoints = 50;
+    mapping(address => uint8) private _discordState;
+    mapping(address => string) private _discordId;
+    /// @dev keccak256(lowercase discord id) => claimant (pending/approved).
+    mapping(bytes32 => address) private _discordIdOwner;
+    address[] private _pendingDiscordClaims;
+    mapping(address => uint256) private _pendingDiscordIndex;
 
     // ------------------------------------------------------------------
     // Promo codes
@@ -279,6 +297,11 @@ contract LuminaPoints is Ownable, Pausable, ReentrancyGuard {
     function setSocialPoints(uint256 points_) external onlyOwner {
         socialPoints = points_;
         emit SocialPointsUpdated(points_);
+    }
+
+    function setDiscordPoints(uint256 points_) external onlyOwner {
+        discordPoints = points_;
+        emit DiscordPointsUpdated(points_);
     }
 
     function pause() external onlyOwner {
@@ -415,6 +438,83 @@ contract LuminaPoints is Ownable, Pausable, ReentrancyGuard {
         _socialState[user] = SOCIAL_NONE;
         _removePending(user);
         emit SocialClaimRejected(user);
+    }
+
+    // ------------------------------------------------------------------
+    // Discord join claims
+    // ------------------------------------------------------------------
+
+    /// @notice 0 = none, 1 = pending, 2 = approved.
+    function discordClaimState(address user) external view returns (uint8) {
+        return _discordState[user];
+    }
+
+    /// @notice The Discord username/ID submitted (empty if none/rejected).
+    function discordId(address user) external view returns (string memory) {
+        return _discordId[user];
+    }
+
+    /// @notice All addresses with a pending Discord claim (admin review).
+    function pendingDiscordClaims() external view returns (address[] memory) {
+        return _pendingDiscordClaims;
+    }
+
+    /// @notice Submit a Discord username/ID for the join reward after
+    ///         joining the official server. One claim per address ever
+    ///         (pending or approved); an identifier can be claimed by only
+    ///         one address, compared case-insensitively. The owner
+    ///         verifies server membership off-chain, then approves/rejects.
+    ///         Independent of the X social claim.
+    function submitDiscordClaim(string calldata discordId_) external whenNotPaused {
+        _checkNotBanned();
+        uint256 len = bytes(discordId_).length;
+        if (len == 0) revert EmptyHandle();
+        if (len > 64) revert HandleTooLong();
+        if (_discordState[msg.sender] != SOCIAL_NONE) revert ClaimAlreadyExists();
+        bytes32 idHash = _lowercaseHash(discordId_);
+        if (_discordIdOwner[idHash] != address(0)) revert HandleTaken();
+
+        _discordState[msg.sender] = SOCIAL_PENDING;
+        _discordId[msg.sender] = discordId_;
+        _discordIdOwner[idHash] = msg.sender;
+        _pendingDiscordClaims.push(msg.sender);
+        _pendingDiscordIndex[msg.sender] = _pendingDiscordClaims.length;
+        emit DiscordClaimSubmitted(msg.sender, discordId_);
+    }
+
+    function _removePendingDiscord(address user) internal {
+        uint256 idxPlusOne = _pendingDiscordIndex[user];
+        if (idxPlusOne == 0) return;
+        uint256 idx = idxPlusOne - 1;
+        uint256 lastIdx = _pendingDiscordClaims.length - 1;
+        if (idx != lastIdx) {
+            address moved = _pendingDiscordClaims[lastIdx];
+            _pendingDiscordClaims[idx] = moved;
+            _pendingDiscordIndex[moved] = idx + 1;
+        }
+        _pendingDiscordClaims.pop();
+        delete _pendingDiscordIndex[user];
+    }
+
+    /// @notice Approve a pending Discord claim, award `discordPoints` once.
+    function approveDiscordClaim(address user) external onlyOwner whenNotPaused {
+        if (_discordState[user] != SOCIAL_PENDING) revert NoPendingClaim();
+        _discordState[user] = SOCIAL_APPROVED;
+        _removePendingDiscord(user);
+        emit DiscordClaimApproved(user, discordPoints);
+        if (discordPoints > 0) _award(user, discordPoints, "discord");
+    }
+
+    /// @notice Reject a pending Discord claim: frees the identifier for
+    ///         anyone and lets the user submit again.
+    function rejectDiscordClaim(address user) external onlyOwner {
+        if (_discordState[user] != SOCIAL_PENDING) revert NoPendingClaim();
+        bytes32 idHash = _lowercaseHash(_discordId[user]);
+        delete _discordIdOwner[idHash];
+        delete _discordId[user];
+        _discordState[user] = SOCIAL_NONE;
+        _removePendingDiscord(user);
+        emit DiscordClaimRejected(user);
     }
 
     // ------------------------------------------------------------------

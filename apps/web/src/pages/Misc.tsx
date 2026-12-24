@@ -24,7 +24,7 @@ import { DemoBadge, Empty, NavIcon, Stat, TestnetBadge, TokenIcon } from '../com
 import { WalletStartCard } from '../components/WalletStart';
 import {
   FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH, demoAwardManual, demoCreateCode, demoDeactivateCode,
-  demoFaucet, demoReviewSocial, demoValueTusdc,
+  demoFaucet, demoReviewDiscord, demoReviewSocial, demoValueTusdc,
 } from '../lib/demo';
 import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, parseAmount, shortAddr, timeAgo } from '../lib/format';
 import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, registerReferralCodeOnchain, resolveUidOnchain, sendOnchain, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
@@ -615,6 +615,10 @@ export function AboutPage() {
         </a>
         <div className="card"><div style={{ fontSize: 30 }}>⇄</div><h3>{t('aboutDex')}</h3><p className="muted">{t('aboutDexText')}</p></div>
       </div>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div style={{ fontSize: 30 }}>♛</div><h3>{t('aboutMainnet')}</h3>
+        <p className="muted">{t('aboutMainnetText')}</p>
+      </div>
       <div className="grid cols-2">
         <div className="card">
           <h2>{t('officialLinks')}</h2>
@@ -1016,6 +1020,20 @@ export function AdminPage() {
                   })}>{t('rejectClaim')}</button>
                   <button className="btn primary" disabled={busy || deployed} onClick={() => run(() => {
                     setDemo(demoReviewSocial(demo, true)); toast(t('success'), 'ok');
+                  })}>{t('approveClaim')}</button>
+                </div>
+              </div>
+            ) : <Empty text={t('empty')} />}
+            <h3 style={{ marginTop: 16 }}>{t('discordClaim')}</h3>
+            {demo.rewards.discord?.state === 1 ? (
+              <div>
+                <span className="mono" dir="ltr">{demo.rewards.discord.handle}</span>
+                <div className="confirm-actions">
+                  <button className="btn ghost" disabled={busy || deployed} onClick={() => run(() => {
+                    setDemo(demoReviewDiscord(demo, false)); toast(t('success'), 'ok');
+                  })}>{t('rejectClaim')}</button>
+                  <button className="btn primary" disabled={busy || deployed} onClick={() => run(() => {
+                    setDemo(demoReviewDiscord(demo, true)); toast(t('success'), 'ok');
                   })}>{t('approveClaim')}</button>
                 </div>
               </div>

@@ -7,11 +7,11 @@ import {
   POINTS_PER_THRESHOLD, VOLUME_THRESHOLD_TUSDC, cycleDayOfStreak,
   demoCancelPresale, demoCheckIn, demoClaimPresale, demoContribute, demoCreatePresale,
   demoCreateToken, demoFinalizePresale, demoRedeemCode, demoRecordInvalidCode,
-  demoRefundPresale, demoSubmitSocial,
+  demoRefundPresale, demoSubmitDiscord, demoSubmitSocial,
   pointsForCycleDay, presaleStatus, utcDay, type DemoPresale, type PresaleStatus,
 } from '../lib/demo';
 import {
-  isPlausibleHandle, isPlausiblePromoCode, normalizePromoCode, safeHttpsUrl,
+  isPlausibleDiscordId, isPlausibleHandle, isPlausiblePromoCode, normalizePromoCode, safeHttpsUrl,
   sanitizeSymbol, sanitizeText,
 } from '../lib/security';
 import {
@@ -23,7 +23,7 @@ import { fmtCompact, fmtDate, fmtNum, fmtRaw, parseAmount, shortAddr, timeAgo } 
 import {
   checkInOnchain, claimPresaleOnchain, contributeOnchain, createPresaleOnchain, createTokenOnchain,
   finalizePresaleOnchain, readCheckin, readPoints, redeemCodeOnchain,
-  refundPresaleOnchain, submitSocialOnchain, waitForTx,
+  refundPresaleOnchain, submitDiscordOnchain, submitSocialOnchain, waitForTx,
 } from '../lib/onchain';
 import type { Address } from 'viem';
 import { BadgesGallery } from '../components/Badges';
@@ -304,6 +304,7 @@ export function RewardsPage() {
   const { t, demo, setDemo, deployed, address, connect, toast, errText, addTx, lang, onchainPoints, onchainBalances, refreshOnchain, go } = app;
   const tx = useTxConfirm();
   const [handle, setHandle] = useState('');
+  const [discordId, setDiscordId] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [chainStreak, setChainStreak] = useState<{ streak: bigint; can: boolean } | null>(null);
@@ -385,7 +386,7 @@ export function RewardsPage() {
     <>
       <div className="page-head">
         <div className="row wrap"><h1 style={{ margin: 0 }}>{t('rewards')}</h1><TestnetBadge /><DemoBadge /></div>
-        <p>{t('every10k')} · {t('socialClaim')}</p>
+        <p>{t('every10k')} · {t('socialClaim')} · {t('discordClaim')}</p>
       </div>
       <div className="grid cols-3 stats" style={{ marginBottom: 16 }}>
         <Stat k={t('myPoints')} v={points >= 100000 ? fmtCompact(points) : fmtNum(points, 0)} />
@@ -473,6 +474,28 @@ export function RewardsPage() {
                   setDemo(demoSubmitSocial(demo, clean)); toast(t('claimPending'), 'ok');
                 }
               })}>{t('submitClaim')}</button>
+            </div>
+          </div>
+          <div className="card">
+            <h3>{t('discordClaim')}</h3>
+            <p className="small muted">{t('discordJoinFirst')}{' '}
+              <a href={OFFICIAL_LINKS.discord} target="_blank" rel="noreferrer">{t('joinDiscord')} ↗</a></p>
+            {!deployed && r.discord?.state === 1 && <div className="notice info">{t('claimPending')}: {r.discord.handle}</div>}
+            {!deployed && r.discord?.state === 2 && <div className="notice ok">✓ {t('discordClaimApproved')}</div>}
+            {!deployed && r.discord?.state === 3 && <div className="notice danger">{t('claimRejected')}</div>}
+            <div className="row wrap">
+              <input className="input grow" dir="ltr" placeholder="username / ID" value={discordId}
+                onChange={(e) => setDiscordId(e.target.value)} aria-label={t('discordId')} />
+              <button className="btn violet" disabled={busy || !discordId.trim()} onClick={() => run(t('discordClaim'), [[t('discordId'), discordId.trim()]], async () => {
+                if (!isPlausibleDiscordId(discordId)) throw new Error('INVALID_HANDLE');
+                const clean = discordId.trim().replace(/^@/, '');
+                if (deployed) {
+                  if (!address) { await connect(); return; }
+                  const h = await submitDiscordOnchain(clean); addTx(t('submitDiscordClaim'), h); toast(t('txSent'), 'ok');
+                } else {
+                  setDemo(demoSubmitDiscord(demo, clean)); toast(t('claimPending'), 'ok');
+                }
+              })}>{t('submitDiscordClaim')}</button>
             </div>
           </div>
           <div className="card" id="sec-promo">

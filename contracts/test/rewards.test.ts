@@ -298,6 +298,51 @@ describe("LuminaPoints: social claims", () => {
   });
 });
 
+describe("LuminaPoints: discord join claims", () => {
+  it("submit ID -> approve awards 50 once, independent of the X claim", async () => {
+    const { alice, bob, points } = await loadFixture(rewardsFixture);
+    expect(await points.discordPoints()).to.equal(50);
+    expect(await points.discordClaimState(alice.address)).to.equal(0);
+    // Same user can do BOTH tasks.
+    await points.connect(alice).submitSocialClaim("alice_x");
+    await expect(points.connect(alice).submitDiscordClaim("Alice.Discord"))
+      .to.emit(points, "DiscordClaimSubmitted")
+      .withArgs(alice.address, "Alice.Discord");
+    await points.connect(bob).submitDiscordClaim("123456789012345678");
+    expect(await points.discordClaimState(alice.address)).to.equal(1);
+    expect(await points.discordId(alice.address)).to.equal("Alice.Discord");
+    expect([...(await points.pendingDiscordClaims())]).to.have.members([alice.address, bob.address]);
+    await expect(points.connect(alice).submitDiscordClaim("other")).to.be.revertedWithCustomError(
+      points, "ClaimAlreadyExists"
+    );
+    await expect(points.approveDiscordClaim(alice.address))
+      .to.emit(points, "DiscordClaimApproved").withArgs(alice.address, 50)
+      .and.to.emit(points, "PointsAwarded").withArgs(alice.address, 50, "discord");
+    expect(await points.points(alice.address)).to.equal(50);
+    expect(await points.discordClaimState(alice.address)).to.equal(2);
+    expect(await points.pendingDiscordClaims()).to.deep.equal([bob.address]);
+    // X claim still pending and separately approvable.
+    await points.approveSocialClaim(alice.address);
+    expect(await points.points(alice.address)).to.equal(100);
+    await expect(points.approveDiscordClaim(alice.address)).to.be.revertedWithCustomError(points, "NoPendingClaim");
+  });
+
+  it("discord IDs unique case-insensitively; reject frees ID; owner-only review/config", async () => {
+    const { alice, bob, points } = await loadFixture(rewardsFixture);
+    await points.connect(alice).submitDiscordClaim("AliceDiscord");
+    await expect(points.connect(bob).submitDiscordClaim("alicediscord")).to.be.revertedWithCustomError(points, "HandleTaken");
+    await expect(points.connect(alice).approveDiscordClaim(alice.address)).to.be.revertedWithCustomError(points, "OwnableUnauthorizedAccount");
+    await expect(points.connect(alice).setDiscordPoints(75)).to.be.revertedWithCustomError(points, "OwnableUnauthorizedAccount");
+    await expect(points.rejectDiscordClaim(alice.address)).to.emit(points, "DiscordClaimRejected").withArgs(alice.address);
+    expect(await points.discordClaimState(alice.address)).to.equal(0);
+    expect(await points.pendingDiscordClaims()).to.deep.equal([]);
+    await points.connect(bob).submitDiscordClaim("alicediscord"); // ID freed
+    await points.setDiscordPoints(75);
+    await points.approveDiscordClaim(bob.address);
+    expect(await points.points(bob.address)).to.equal(75);
+  });
+});
+
 describe("LuminaPoints: promo codes", () => {
   it("create/redeem, one per user, max redemptions, counters and views", async () => {
     const { alice, bob, carol, points } = await loadFixture(rewardsFixture);
