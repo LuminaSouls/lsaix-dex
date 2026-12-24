@@ -76,11 +76,11 @@ npx expo export --platform android   # bundle smoke test
 npm run assets            # regenerate icon/splash PNGs (scripts/generate-assets.js)
 ```
 
-Copy `.env.example` to `.env` to set `EXPO_PUBLIC_ROBINHOOD_RPC_URL` (defaults to the
-official Robinhood Chain Testnet RPC, chainId 46630) and, after deployment, the
-contract addresses. Contracts are **not deployed on Robinhood Chain Testnet yet**:
-all `EXPO_PUBLIC_*_ADDRESS` defaults are empty, so the app runs the labeled
-simulation until the Robinhood deployment addresses are filled in. Gas ETH comes
+Copy `.env.example` to `.env` only to override `EXPO_PUBLIC_ROBINHOOD_RPC_URL`
+(defaults to the official Robinhood Chain Testnet RPC, chainId 46630) or the
+contract addresses. Contracts are **deployed on Robinhood Chain Testnet**
+(deployment block 168414804); their public addresses are the baked-in defaults
+in `src/config/contracts.ts`. Gas ETH comes
 from the official faucet: https://faucet.testnet.chain.robinhood.com
 
 ## EAS builds (APK / AAB)

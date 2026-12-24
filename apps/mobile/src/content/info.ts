@@ -52,7 +52,7 @@ const ar: InfoSectionContent[] = [
         'صنبور العقود الآجلة يعطي 1000 USDT تجريبي كل 24 ساعة لكل محفظة مع عدّاد للمطالبة التالية.',
         'نقاط حجم العقود الآجلة: كل 50,000 USDT من حجم التداول التراكمي (قيمة فتح المركز + قيمة إغلاقه) تمنح 10 نقاط مرة واحدة عند عبور كل عتبة دون ازدواج، ويظهر تقدمك نحو النقاط التالية في شاشة العقود الآجلة وشاشة النقاط.',
         'عزل المحافظ: مراكز العقود الآجلة وسجلها ونقاطها وصنبورها وحجمها منفصلة لكل محفظة، كما أن معاملات كل محفظة وسجلها ونقاطها منفصلة عن أي محفظة أخرى؛ تبديل المحفظة لا يُظهر شيئًا من محفظة أخرى.',
-        'تنبيه صريح: لا يوجد عقد عقود آجلة منشور على السلسلة بعد، فهذا القسم حالة محلية موسومة كاختبار على جهازك فقط: المراكز والرصيد والصنبور لا تُرسل إلى السلسلة، والأسعار مرجعية محلية محاكاة وليست أسعار سوق حية، ولا أموال حقيقية. فتح المركز وإغلاقه يمران بنموذج تأكيد يعرض الرسوم (0.05% من قيمة المركز) والهامش والرافعة وسعر التصفية قبل التأكيد أو الرفض.',
+        'تنبيه صريح: عقد العقود الآجلة منشور على شبكة Robinhood Chain التجريبية؛ الصنبور والمراكز والرصيد على سلسلة الكتل لكل محفظة، والأسعار المرجعية للتنفيذ من العقد بينما الرسم البياني ودفتر الأوامر بيانات سوق مرجعية حية، ولا أموال حقيقية. فتح المركز وإغلاقه يمران بنموذج تأكيد يعرض الرسوم (0.05% من قيمة المركز) والهامش والرافعة وسعر التصفية قبل التأكيد أو الرفض.',
       ] },
       { h: '٩) النقاط والتسجيل اليومي والرموز', lines: [
         'كل 10,000 tUSDC حجم تداول = 10 نقاط، ومتابعة @LuminaSoulsNFT على X (بعد الاعتماد) = 50 نقطة، ودخول خادم ديسكورد الرسمي وإرسال اسم حسابك أو معرّفك (بعد الاعتماد) = 50 نقطة، والتخزين يمنح نقاطًا يومية.',
@@ -98,7 +98,7 @@ const ar: InfoSectionContent[] = [
       { h: 'الشبكة والوضع التجريبي', lines: [
         'التداول على Robinhood Chain Testnet فقط؛ الشبكة الرئيسية مقفلة للقراءة فقط ولا يمكن نقل قيمة عليها من هذا التطبيق.',
         'يُبنى مشروع LuminaSouls ومنصته ليُطلقا على الشبكة الرئيسية لشبكة Robinhood Chain: النسخة الحالية على شبكة الاختبار للتجربة والتحقق، وعند الإطلاق الرسمي سيتم النشر والتداول على الشبكة الرئيسية.',
-        'العقود لم تُنشر بعد على شبكة اختبار Robinhood Chain؛ حتى النشر يعمل التطبيق في وضع محاكاة موسوم بوضوح، وكل الأصول تجريبية بلا قيمة حقيقية.',
+        'العقود منشورة على شبكة اختبار Robinhood Chain وعناوينها مضبوطة في التطبيق؛ المعاملات معاملات اختبار على سلسلة الكتل، وكل الأصول تجريبية بلا قيمة حقيقية.',
       ] },
     ],
   },
@@ -182,7 +182,7 @@ const en: InfoSectionContent[] = [
         'The futures faucet gives 1000 test USDT every 24 hours per wallet, with a countdown to the next claim.',
         'Futures volume points: every 50,000 USDT of cumulative futures trading volume (open position value + close position value) grants 10 points once per threshold crossed, never twice, with progress to the next points shown in the Futures screen and the Points screen.',
         'Wallet isolation: futures positions, history, points, faucet and volume are separate per wallet, and the transactions of every wallet, history and points are separate from any other wallet; switching wallets shows nothing from another wallet.',
-        'Explicit limit: no futures contract is deployed on-chain yet, so this section is labeled local test state on your device only — positions, balance and faucet are not sent on-chain, prices are simulated local reference prices (not live market prices), and there are no real funds. Opening and closing a position go through a confirmation form showing the fee (0.05% of position value), margin, leverage and liquidation price before you confirm or reject.',
+        'Explicit limit: the Futures contract is deployed on the Robinhood Chain Testnet — positions, balance and faucet are on-chain per wallet, execution reference prices come from the contract while the chart and order book are live reference market data, and there are no real funds. Opening and closing a position go through a confirmation form showing the fee (0.05% of position value), margin, leverage and liquidation price before you confirm or reject.',
       ] },
       { h: '9) Points, daily check-in & codes', lines: [
         'Every 10,000 tUSDC of trading volume = 10 points, following @LuminaSoulsNFT on X (after approval) = 50 points, joining the official Discord server and submitting your username or ID (after approval) = 50 points, and staking earns daily points.',
@@ -227,7 +227,7 @@ const en: InfoSectionContent[] = [
       { h: 'Network & demo mode', lines: [
         'Trading is Robinhood Chain Testnet only; mainnet is locked read-only and no value can move on it from this app.',
         'The LuminaSouls project and its platform are being built to launch on the Robinhood Chain mainnet: the current version runs on the testnet for testing and verification, and at the official launch, deployment and trading will take place on mainnet.',
-        'Contracts are not deployed on Robinhood Chain Testnet yet; until deployment the app runs in a clearly labeled simulation, and all assets are test assets with no real value.',
+        'Contracts are deployed on Robinhood Chain Testnet and their addresses are configured in the app; transactions are testnet transactions on-chain, and all assets are test assets with no real value.',
       ] },
     ],
   },

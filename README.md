@@ -2,10 +2,10 @@
 
 منصة تداول لامركزية كاملة لمشروع **LuminaSouls** — تطبيق موبايل حقيقي
 (Android/iOS) بعقود AMM وسيولة ومحفظة تجريبية مدمجة مع الاسترداد، تعمل على
-شبكة **Ethereum Sepolia** التجريبية. الهوية بنفسجية داكنة وذهبية مضيئة مطابقة لهوية LS AI X وموقع
+شبكة **Robinhood Chain testnet** التجريبية. الهوية بنفسجية داكنة وذهبية مضيئة مطابقة لهوية LS AI X وموقع
 [luminasouls.xyz](https://luminasouls.xyz).
 
-![LuminaSouls DEX — Sepolia Testnet](assets/luminasouls-dex-sepolia-testnet.webp)
+![LuminaSouls DEX — Robinhood Chain testnet Testnet](assets/luminasouls-dex-robinhoodTestnet-testnet.webp)
 
 > ⚠️ نسخة تجريبية على شبكة اختبار. التوكنات هنا بلا قيمة مالية، والتداول
 > على الشبكة الرئيسية مقفول حتى تدقيق أمني مستقل.
@@ -18,17 +18,17 @@
 - **رسوم منصة 2.5% بـSOUL دائمًا** تذهب لمحفظة المشروع بـSOUL: بيع SOUL
   يخصمها من الإدخال، وشراء SOUL من الناتج، وأي زوج آخر يخصمها من رصيد
   SOUL فوق قيمة الصفقة (المعاملة تقف لو الرصيد مش كفاية). تظهر في شاشة
-  تأكيد المعاملة بسطر مستقل عن رسوم شبكة Sepolia ETH. قابلة للضبط من
+  تأكيد المعاملة بسطر مستقل عن رسوم شبكة Robinhood Chain testnet ETH. قابلة للضبط من
   الأدمن بحد أقصى 5%.
-- **سعر SOUL الابتدائي 1 SOUL = 1 Sepolia ETH** (نسبة بذرة المجمع؛ مرجع
+- **سعر SOUL الابتدائي 1 SOUL = 1 Robinhood Chain testnet ETH** (نسبة بذرة المجمع؛ مرجع
   1 ETH = 3,000 tUSDC فيكون 1 SOUL = 3,000 tUSDC)، والسعر يتحرك مع التداول. سيولة
-  جانب WETH ضحلة لأن ميزانية النشر 0.2 Sepolia ETH، فتأثير السعر كبير
+  جانب WETH ضحلة لأن ميزانية النشر 0.2 Robinhood Chain testnet ETH، فتأثير السعر كبير
   حتى تُعمَّق السيولة.
 - **سيولة (Pools)**: إنشاء مجمعات، إضافة/سحب سيولة، حصص LP وأرباح الرسوم.
 - **محفظة تجريبية مدمجة**: إنشاء بعبارة استرداد، استيراد واسترداد، تشفير
   على الجهاز برمز PIN وبصمة، نسخة احتياطية مشفرة، إرسال واستقبال (QR)،
   وسجل نشاط.
-- **صنبور (Faucet)**: ‏0.01 SOUL كل 24 ساعة لكل محفظة، ورسوم المعاملة بـSepolia ETH (روابط صنابير Sepolia الرسمية داخل التطبيق). السواب يدعم Sepolia ETH الأصلي شراءً وبيعًا عبر WETH.
+- **صنبور (Faucet)**: ‏0.01 SOUL كل 24 ساعة لكل محفظة، ورسوم المعاملة بـRobinhood Chain testnet ETH (روابط صنابير Robinhood Chain testnet الرسمية داخل التطبيق). السواب يدعم Robinhood Chain testnet ETH الأصلي شراءً وبيعًا عبر WETH.
 - **نقاط ومكافآت**: 10 نقاط لكل 10,000 حجم تداول، 50 نقطة لمتابعة X
   (باعتماد الأدمن)، نقاط ستيك، أكواد نقاط ينشئها الأدمن، وتسجيل يومي
   بسلسلة 30 يومًا (10/50/100 نقطة) — تفاصيلها في
@@ -40,9 +40,9 @@
 - **منصة إطلاق (Launchpad)**: إنشاء عملات جديدة وبيع مسبق بإدراج وسيولة
   مقفلة تلقائيًا، ورسم بياني وبحث ومفضلة وآخر الصفقات ومحفظة شاملة —
   [التفاصيل](docs/launchpad.md).
-- **تبديل شبكات**: Sepolia للتداول التجريبي، وEthereum ظاهرة لكن مقفولة
+- **تبديل شبكات**: Robinhood Chain testnet للتداول التجريبي، وEthereum ظاهرة لكن مقفولة
   للتداول حتى التدقيق.
-- **حي على Sepolia**: العقود منشورة (بلوك 12391590) والتطبيق يعمل على الشبكة فعليًا.
+- **حي على Robinhood Chain testnet**: العقود منشورة (بلوك 168414804) والتطبيق يعمل على الشبكة فعليًا.
 - واجهة عربية RTL مع تبديل للإنجليزية.
 
 ## هيكل المشروع
@@ -72,7 +72,7 @@ cd apps/web && npm install && npm run dev
 
 - [المعمارية](docs/architecture.md)
 - [محفظة المشروع: الملكية والرسوم](docs/project-wallet.md)
-- [النشر على Sepolia](docs/deployment-sepolia.md)
+- [النشر على Robinhood Chain testnet](docs/deployment-robinhood.md)
 - [بناء APK/AAB](docs/build-mobile.md)
 - [النقاط والستيك والأكواد والتسجيل اليومي](docs/rewards-staking.md)
 - [الأمان](docs/security.md)
@@ -80,7 +80,7 @@ cd apps/web && npm install && npm run dev
 ## الحالة
 
 - العقود والتطبيق مبنيان ومختبَران محليًا.
-- محفظة المشروع جاهزة ومموّلة بـ0.2 Sepolia ETH (`0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6`)؛ النشر بانتظار توقيع صاحب المشروع.
+- محفظة المشروع `0x42633262a611ca54ef0c1b984fe822cb9a3af38c` نشرت العقود على Robinhood Chain testnet (بلوك 168414804)، والويب والموبايل موصّلان بالعناوين المنشورة.
 - الدومين المستهدف: `dex.luminasouls.xyz` لنسخة الويب المتجاوبة وروابط
   تنزيل التطبيق. التصميم منسق للكمبيوتر (تنقل علوي وأعمدة متعددة)
   والتلفون (شريط تبويبات سفلي وعمود واحد) بهوية واحدة بنفسجية/ذهبية.
@@ -95,40 +95,45 @@ bash scripts/restore-assets.sh
 
 Image assets are also stored base64-encoded under `assets-b64/` (the initial upload channel was text-only). Run `bash scripts/restore-assets.sh` to restore them; the APK workflow does this automatically.
 
-## العقود المنشورة على Sepolia (حي)
+## العقود المنشورة على Robinhood Chain testnet (حي)
 
-نُشرت العقود على Ethereum Sepolia في 2026-12-22، بلوك النشر **12391590**،
-المالك ومستلم الرسوم محفظة المشروع `0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6`،
-رسوم المنصة 2.5% بـSOUL (250 bps). التطبيق والويب يعملان الآن في الوضع الحي على Sepolia.
+نُشرت العقود على Robinhood Chain testnet في 2026-12-24، بلوك النشر **168414804**،
+المالك ومستلم الرسوم محفظة المشروع `0x42633262a611ca54ef0c1b984fe822cb9a3af38c`،
+رسوم المنصة 2.5% بـSOUL (250 bps). التطبيق والويب موصّلان بهذه العناوين ويعملان
+في الوضع الحي على Robinhood Chain testnet. تم التحقق على السلسلة من وجود كود
+للعقود الـ22 والمسابح الـ7 كلها.
 
 | العقد | العنوان |
 |---|---|
-| ConfiscationEscrow | [0x4bc89c1daaebc71f1fe873221dfbd0b71ebc11c6](https://sepolia.etherscan.io/address/0x4bc89c1daaebc71f1fe873221dfbd0b71ebc11c6) |
-| DailyCheckIn | [0xb6586f11f522551c483c18d1b7c51fd5c3df9d86](https://sepolia.etherscan.io/address/0xb6586f11f522551c483c18d1b7c51fd5c3df9d86) |
-| Faucet | [0xae33da00b188cd4809558caf52566d4278b61bc7](https://sepolia.etherscan.io/address/0xae33da00b188cd4809558caf52566d4278b61bc7) |
-| Launchpad | [0x421fb94857da93592ec5fdfe790cad92d060894c](https://sepolia.etherscan.io/address/0x421fb94857da93592ec5fdfe790cad92d060894c) |
-| LpLocker | [0x1b9528ccb4c590fee8984a70f5df0f0b4df41977](https://sepolia.etherscan.io/address/0x1b9528ccb4c590fee8984a70f5df0f0b4df41977) |
-| LuminaBadges | [0xafd9feb6122ea93f0c730867db80a571e21f75b4](https://sepolia.etherscan.io/address/0xafd9feb6122ea93f0c730867db80a571e21f75b4) |
-| LuminaFactory | [0xcd1b0c2149b666ac0f3fe7d6d8691d567cd61f8a](https://sepolia.etherscan.io/address/0xcd1b0c2149b666ac0f3fe7d6d8691d567cd61f8a) |
-| LuminaPoints | [0x7dd620131e02c56b3d46a5c318d5df9f890d2d09](https://sepolia.etherscan.io/address/0x7dd620131e02c56b3d46a5c318d5df9f890d2d09) |
-| LuminaRouter | [0xa929cfec0bc4a4d99644c5b6d08536aecb2aebf5](https://sepolia.etherscan.io/address/0xa929cfec0bc4a4d99644c5b6d08536aecb2aebf5) |
-| LuminaStaking | [0xc566db31f9a89c91f5b7da4a52ec69c0f7617f47](https://sepolia.etherscan.io/address/0xc566db31f9a89c91f5b7da4a52ec69c0f7617f47) |
-| Moderation | [0x03bcac6e3204b9f7abd4d44830d959c902db6447](https://sepolia.etherscan.io/address/0x03bcac6e3204b9f7abd4d44830d959c902db6447) |
-| SoulToken | [0x1a0b384566ecfcca6b155e5485f8ea368dce333a](https://sepolia.etherscan.io/address/0x1a0b384566ecfcca6b155e5485f8ea368dce333a) |
-| TestDAI | [0x86c693c92b1f30991d214e734329da82ceac0b38](https://sepolia.etherscan.io/address/0x86c693c92b1f30991d214e734329da82ceac0b38) |
-| TestLINK | [0xd31fe3f33686bc202b244b64e5a11e1a8abda838](https://sepolia.etherscan.io/address/0xd31fe3f33686bc202b244b64e5a11e1a8abda838) |
-| TestUSDC | [0x097041a10d64af2e9ce726f5b4a07e4f73bd945b](https://sepolia.etherscan.io/address/0x097041a10d64af2e9ce726f5b4a07e4f73bd945b) |
-| TestUSDT | [0xa6a4ce50e5940ae45eadc2525d0243e198d00e34](https://sepolia.etherscan.io/address/0xa6a4ce50e5940ae45eadc2525d0243e198d00e34) |
-| TestWBTC | [0x671914a0f6d3376846edf93b628ae1b9d45067ab](https://sepolia.etherscan.io/address/0x671914a0f6d3376846edf93b628ae1b9d45067ab) |
-| TokenFactory | [0xd641ace8b8a4bbe47919b4e45756163f1fe544bb](https://sepolia.etherscan.io/address/0xd641ace8b8a4bbe47919b4e45756163f1fe544bb) |
-| WETH | [0x07ec1690f9caa59b525612dc23d8407e3b5db061](https://sepolia.etherscan.io/address/0x07ec1690f9caa59b525612dc23d8407e3b5db061) |
+| WETH | [0xe51d6f4c933fca9e68cde22c364f8ef0fda7b5e8](https://explorer.testnet.chain.robinhood.com/address/0xe51d6f4c933fca9e68cde22c364f8ef0fda7b5e8) |
+| SoulToken | [0x8e7f514b6184546bcafd5e71ec29ea3ccc9a15bb](https://explorer.testnet.chain.robinhood.com/address/0x8e7f514b6184546bcafd5e71ec29ea3ccc9a15bb) |
+| TestUSDC | [0xbd24806aeec0a85c7430dc7760b8bcdd29fbbf6e](https://explorer.testnet.chain.robinhood.com/address/0xbd24806aeec0a85c7430dc7760b8bcdd29fbbf6e) |
+| TestUSDT | [0x3e5d0c1a9bf84ab380f7f7fcbf9e1b471ae8e5ef](https://explorer.testnet.chain.robinhood.com/address/0x3e5d0c1a9bf84ab380f7f7fcbf9e1b471ae8e5ef) |
+| TestDAI | [0x248f2e7de84b47d8abb07796543712c115f31208](https://explorer.testnet.chain.robinhood.com/address/0x248f2e7de84b47d8abb07796543712c115f31208) |
+| TestWBTC | [0x521b88df8c2c73453f68519a32d46aa708848183](https://explorer.testnet.chain.robinhood.com/address/0x521b88df8c2c73453f68519a32d46aa708848183) |
+| TestLINK | [0xa68a78671dcaa43242a9748a4fca329b77482d07](https://explorer.testnet.chain.robinhood.com/address/0xa68a78671dcaa43242a9748a4fca329b77482d07) |
+| LuminaFactory | [0x05a825f522d25b81fa1103b0d83dccd0eff3316d](https://explorer.testnet.chain.robinhood.com/address/0x05a825f522d25b81fa1103b0d83dccd0eff3316d) |
+| LuminaRouter | [0x1539d8dcb05a591bc5e3378920db7b5fc86b5dcf](https://explorer.testnet.chain.robinhood.com/address/0x1539d8dcb05a591bc5e3378920db7b5fc86b5dcf) |
+| LuminaPoints | [0xfaa1198ba1260dc5832669f309be3ff30ee7d7ed](https://explorer.testnet.chain.robinhood.com/address/0xfaa1198ba1260dc5832669f309be3ff30ee7d7ed) |
+| LuminaStaking | [0xf9faad7bc8f1d184b6fe23d3587f4c64842b17f3](https://explorer.testnet.chain.robinhood.com/address/0xf9faad7bc8f1d184b6fe23d3587f4c64842b17f3) |
+| DailyCheckIn | [0x29ad95a0b464078994d7ef8a76289924ec89ded4](https://explorer.testnet.chain.robinhood.com/address/0x29ad95a0b464078994d7ef8a76289924ec89ded4) |
+| Faucet | [0x616e7d0b53f147051604bb2d84ba867b58847c65](https://explorer.testnet.chain.robinhood.com/address/0x616e7d0b53f147051604bb2d84ba867b58847c65) |
+| TokenFactory | [0x224a7a7f48928ed8b96e13569778fbf77ded9c74](https://explorer.testnet.chain.robinhood.com/address/0x224a7a7f48928ed8b96e13569778fbf77ded9c74) |
+| LpLocker | [0xef3a82f83375c5430c49cb759f9c65fb278e3eaf](https://explorer.testnet.chain.robinhood.com/address/0xef3a82f83375c5430c49cb759f9c65fb278e3eaf) |
+| Launchpad | [0x091e9a04aad767a7d89ddc667711a94352891981](https://explorer.testnet.chain.robinhood.com/address/0x091e9a04aad767a7d89ddc667711a94352891981) |
+| Moderation | [0xafd122e295cdb5057662e80c0a9b583b60ae593a](https://explorer.testnet.chain.robinhood.com/address/0xafd122e295cdb5057662e80c0a9b583b60ae593a) |
+| ConfiscationEscrow | [0x5328030dc0c4a7b23e3e868cd81cc3427a6c8987](https://explorer.testnet.chain.robinhood.com/address/0x5328030dc0c4a7b23e3e868cd81cc3427a6c8987) |
+| LuminaBadges | [0x2476a53e4ba803165b1c3d23dc9c10d510e7ebdb](https://explorer.testnet.chain.robinhood.com/address/0x2476a53e4ba803165b1c3d23dc9c10d510e7ebdb) |
+| FaucetV2 | [0x5c2ea80cd39c1f5d1964ac7bbd351d4a07430f53](https://explorer.testnet.chain.robinhood.com/address/0x5c2ea80cd39c1f5d1964ac7bbd351d4a07430f53) |
+| FuturesUSDT | [0xbab60ebf901a9ac8369404b11e3319891e8b8ae9](https://explorer.testnet.chain.robinhood.com/address/0xbab60ebf901a9ac8369404b11e3319891e8b8ae9) |
+| LuminaFutures | [0x285e0bc2f154a1b24ab347a64ff5a25888a0dd8f](https://explorer.testnet.chain.robinhood.com/address/0x285e0bc2f154a1b24ab347a64ff5a25888a0dd8f) |
 
 | المجمع | العنوان |
 |---|---|
-| SOUL/WETH | [0x838ceaad408c46c5e35c6adc106bc4481fbada78](https://sepolia.etherscan.io/address/0x838ceaad408c46c5e35c6adc106bc4481fbada78) |
-| SOUL/tLINK | [0x7775c56944e5fdf826e938ca6e8e8744d74049da](https://sepolia.etherscan.io/address/0x7775c56944e5fdf826e938ca6e8e8744d74049da) |
-| SOUL/tUSDC | [0x73f2259ad9a69e2d9bea60e5c3ec1694b6f1e000](https://sepolia.etherscan.io/address/0x73f2259ad9a69e2d9bea60e5c3ec1694b6f1e000) |
-| SOUL/tUSDT | [0x10f2877a0800c53122e7830e7f27af4f2907eb97](https://sepolia.etherscan.io/address/0x10f2877a0800c53122e7830e7f27af4f2907eb97) |
-| SOUL/tWBTC | [0xf49fa8126e41db912e6056eec8c4fe1ff5714444](https://sepolia.etherscan.io/address/0xf49fa8126e41db912e6056eec8c4fe1ff5714444) |
-| WETH/tUSDC | [0x57db32911b7f2e67b439d30139b142cd4b84a4d0](https://sepolia.etherscan.io/address/0x57db32911b7f2e67b439d30139b142cd4b84a4d0) |
-| tUSDC/tUSDT | [0xb59393a1586af1bba981afb606c7e35460ef1085](https://sepolia.etherscan.io/address/0xb59393a1586af1bba981afb606c7e35460ef1085) |
+| SOUL/WETH | [0x32387680e5f397589f81b04cb3c357dbad7b3b0c](https://explorer.testnet.chain.robinhood.com/address/0x32387680e5f397589f81b04cb3c357dbad7b3b0c) |
+| SOUL/tUSDC | [0xfc0ecebed20ab4fb28ce647c2b19150e833aabed](https://explorer.testnet.chain.robinhood.com/address/0xfc0ecebed20ab4fb28ce647c2b19150e833aabed) |
+| SOUL/tUSDT | [0xfc479ffc966cf66859b48c17962d0de53e237eb9](https://explorer.testnet.chain.robinhood.com/address/0xfc479ffc966cf66859b48c17962d0de53e237eb9) |
+| tUSDC/tUSDT | [0xf819e0dfcb3adc08d0fdb1d3eddca1cd27f23e82](https://explorer.testnet.chain.robinhood.com/address/0xf819e0dfcb3adc08d0fdb1d3eddca1cd27f23e82) |
+| WETH/tUSDC | [0xffd3183c606df48c36e25b105f55277197bba4e6](https://explorer.testnet.chain.robinhood.com/address/0xffd3183c606df48c36e25b105f55277197bba4e6) |
+| SOUL/tWBTC | [0xe9e664e6dc02138c607c3192e04906cc2bd2d395](https://explorer.testnet.chain.robinhood.com/address/0xe9e664e6dc02138c607c3192e04906cc2bd2d395) |
+| SOUL/tLINK | [0x09a2b171e96a1f5effe8fe52e2954390087fcd8d](https://explorer.testnet.chain.robinhood.com/address/0x09a2b171e96a1f5effe8fe52e2954390087fcd8d) |

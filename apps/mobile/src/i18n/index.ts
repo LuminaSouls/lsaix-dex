@@ -325,7 +325,7 @@ const drawerAr = {
   homeWelcome: 'أهلًا بك في LuminaSouls DEX', quickActions: 'إجراءات سريعة',
   homeNote: 'منصة تداول لامركزية على شبكة اختبار Robinhood Chain — كل الأموال تجريبية وبلا قيمة حقيقية، والشبكة الرئيسية مقفلة.',
   supportEmail: 'بريد الدعم', contractsOnExplorer: 'العقود على مستكشف الشبكة',
-  contractsAfterDeploy: 'ستظهر عناوين العقود هنا بعد النشر على شبكة اختبار Robinhood Chain؛ حتى ذلك الحين يعمل التطبيق في وضع محاكاة موسوم.',
+  contractsAfterDeploy: 'عناوين العقود المنشورة على شبكة اختبار Robinhood Chain مدرجة هنا.',
   repoLink: 'مستودع الرمز',
 };
 const drawerEn: typeof drawerAr = {
@@ -338,7 +338,7 @@ const drawerEn: typeof drawerAr = {
   homeWelcome: 'Welcome to LuminaSouls DEX', quickActions: 'Quick actions',
   homeNote: 'A decentralized exchange on the Robinhood Chain Testnet — all funds are test funds with no real value, and mainnet is locked.',
   supportEmail: 'Support email', contractsOnExplorer: 'Contracts on Robinhood Chain explorer',
-  contractsAfterDeploy: 'Contract addresses will appear here after Robinhood Chain Testnet deployment; until then the app runs in a clearly labeled simulation.',
+  contractsAfterDeploy: 'Deployed contract addresses on Robinhood Chain Testnet are listed here.',
   repoLink: 'Source repository (GitHub)',
 };
 export const isRTL = (lang: Lang) => lang === 'ar';
