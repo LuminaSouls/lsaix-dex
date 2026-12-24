@@ -7,7 +7,7 @@ import {
   FUTURES_COINS, FUTURES_FAUCET_USDT, FUTURES_MAX_LEVERAGE,
   FUTURES_VOLUME_POINTS_PER_THRESHOLD, FUTURES_VOLUME_POINTS_THRESHOLD_USDT,
   canClaimFaucet, coinOf, faucetReadyAt, feeOf,
-  futuresVolumeProgress, liquidationPrice,
+  futuresVolumeProgress, isPriceSynced, liquidationPrice,
   notionalOf, qtyOf, slTpError,
   type Direction, type PriceMap,
 } from '../lib/futures';
@@ -171,9 +171,16 @@ export function FuturesPage() {
   const price = prices[symbol] ?? coin.refPrice;
   const limitPrice = Number(limitInput) || 0;
   const isLimit = orderType === 'limit';
-  // Market order executes at the current price; a limit order is
-  // priced (qty, liquidation estimate, SL/TP validity) at its limit.
-  const entryPrice = isLimit && limitPrice > 0 ? limitPrice : price;
+  // Market order fills at the LIVE market price: the entry preview
+  // (qty, liquidation estimate, SL/TP validity) is priced off the
+  // live feed, and opening is blocked while the contract execution
+  // price has not synced to live (see isPriceSynced) so the fill
+  // can never be an old reference price. A limit order is priced
+  // at its limit.
+  const livePrice = marketPrices[symbol] ?? 0;
+  const priceSynced = isPriceSynced(livePrice, price);
+  const entryPrice = isLimit && limitPrice > 0 ? limitPrice
+    : livePrice > 0 ? livePrice : price;
   const margin = Math.max(0, Number(marginInput) || 0);
   const notional = notionalOf(margin, leverage);
   const openFee = feeOf(notional);
@@ -190,7 +197,7 @@ export function FuturesPage() {
     (a, o) => a + o.margin + feeOf(notionalOf(o.margin, o.leverage)), 0);
   const available = Math.max(0, balance - reserved);
   const canOpen = !!address && margin > 0 && margin + openFee <= available && !slTpErr
-    && (!isLimit || limitPrice > 0);
+    && (isLimit ? limitPrice > 0 : priceSynced);
 
   const livePositions = account?.positions ?? [];
   // PnL ticking with the 2s price poll between account reads:
@@ -236,7 +243,10 @@ export function FuturesPage() {
   };
 
   // Market order (form) or execution of a reached limit order: both
-  // open at the current contract price through the same confirm form.
+  // fill at the live market price. On-chain execution uses the
+  // contract price, which the oracle keeper syncs to live; if the
+  // two diverge the open is refused here (and re-checked fresh
+  // inside the confirm action) instead of filling at a stale price.
   const openPos = (order?: LimitOrder) => {
     if (!address) { go('settings'); return; }
     const oSymbol = order?.symbol ?? symbol;
@@ -246,7 +256,15 @@ export function FuturesPage() {
     const oLeverage = order?.leverage ?? leverage;
     const oSl = order ? order.stopLoss : sl;
     const oTp = order ? order.takeProfit : tp;
-    const oPrice = prices[oSymbol] ?? oCoin.refPrice;
+    const oContractPrice = prices[oSymbol] ?? oCoin.refPrice;
+    const oPrice = marketPrices[oSymbol] ?? 0;
+    if (!isPriceSynced(oPrice, oContractPrice)) {
+      toast(ar
+        ? `سعر العقد (${fmtPrice(oContractPrice, oCoin.decimals)} USDT) لسه ما اتزامنش مع السعر اللحظي (${oPrice > 0 ? fmtPrice(oPrice, oCoin.decimals) : '…'} USDT)، فالفتح واقف عشان ما تدخلش بسعر قديم. جرّب تاني بعد المزامنة.`
+        : `The contract price (${fmtPrice(oContractPrice, oCoin.decimals)} USDT) has not synced with the live price (${oPrice > 0 ? fmtPrice(oPrice, oCoin.decimals) : '…'} USDT) yet, so opening is paused rather than filling at a stale price. Try again after the sync.`, 'err');
+      void refreshLive();
+      return;
+    }
     const oNotional = notionalOf(oMargin, oLeverage);
     const oFee = feeOf(oNotional);
     const oQty = qtyOf(oMargin, oLeverage, oPrice);
@@ -269,7 +287,8 @@ export function FuturesPage() {
         ...(order ? [[ar ? 'السعر الحدي' : 'Limit price',
           `${fmtPrice(order.limitPrice, oCoin.decimals)} USDT`] as [string, string]] : []),
         [t('directionLabel'), dirLabel],
-        [t('entryPrice'), `${fmtPrice(oPrice, oCoin.decimals)} USDT`],
+        [ar ? 'السعر اللحظي (الدخول)' : 'Live price (entry)', `${fmtPrice(oPrice, oCoin.decimals)} USDT`],
+        [ar ? 'سعر تنفيذ العقد' : 'Contract execution price', `${fmtPrice(oContractPrice, oCoin.decimals)} USDT`],
         [t('leverage'), `${oLeverage}x`],
         [t('marginLabel'), fmtUsdt(oMargin)],
         [t('notional'), fmtUsdt(oNotional)],
@@ -285,6 +304,19 @@ export function FuturesPage() {
       total: fmtUsdt(oMargin + oFee),
       after: () => { void refreshLive(); },
       action: async () => {
+        // Re-check fresh at send time: the fill must still be the
+        // live price the user just confirmed, not a drifted one.
+        const [freshLive, freshMarkets] = await Promise.all([
+          fetchLivePrices([oSymbol]).catch(() => ({} as PriceMap)),
+          fetchFuturesMarkets().catch(() => []),
+        ]);
+        const freshContract = freshMarkets.find((m) => m.symbol === oSymbol)?.price
+          ?? oContractPrice;
+        if (!isPriceSynced(freshLive[oSymbol] ?? 0, freshContract)) {
+          throw new Error(ar
+            ? 'السعر اتحرك أو سعر العقد لسه ما اتزامنش مع اللحظي، فالمعاملة ما اتبعتتش. حدّث وجرّب تاني.'
+            : 'The price moved or the contract price has not synced with the live price, so the transaction was not sent. Refresh and try again.');
+        }
         const h = await openFuturesPositionOnchain({
           symbol: oSymbol, isLong: oDirection === 'long', margin: oMargin,
           leverage: oLeverage, stopLoss: oSl, takeProfit: oTp,
@@ -340,6 +372,9 @@ export function FuturesPage() {
         [t('directionLabel'), dirLabel],
         [t('entryPrice'), `${fmtPrice(pos.entryPrice, c.decimals)} USDT`],
         [t('markPrice'), `${fmtPrice(mark, c.decimals)} USDT`],
+        ...(marketPrices[pos.symbol]
+          ? [[ar ? 'السعر اللحظي' : 'Live price', `${fmtPrice(marketPrices[pos.symbol]!, c.decimals)} USDT`] as [string, string]]
+          : []),
         [t('marginLabel'), fmtUsdt(pos.margin)],
         [t('pnlLabel'), fmtUsdt(pnlNow)],
         [t('closeFee'), fmtUsdt(closeFee)],
@@ -377,6 +412,9 @@ export function FuturesPage() {
         [ar ? 'نسبة الإغلاق' : 'Close fraction', `${pct}%`],
         [t('entryPrice'), `${fmtPrice(pos.entryPrice, c.decimals)} USDT`],
         [t('markPrice'), `${fmtPrice(mark, c.decimals)} USDT`],
+        ...(marketPrices[pos.symbol]
+          ? [[ar ? 'السعر اللحظي' : 'Live price', `${fmtPrice(marketPrices[pos.symbol]!, c.decimals)} USDT`] as [string, string]]
+          : []),
         [ar ? 'هامش يُغلق' : 'Margin closed', fmtUsdt(marginClosed)],
         [ar ? 'هامش يتبقى' : 'Margin remaining', fmtUsdt(pos.margin - marginClosed)],
         [t('pnlLabel'), fmtUsdt(pnlSlice)],
@@ -411,6 +449,9 @@ export function FuturesPage() {
       rows: [
         [t('entryPrice'), `${fmtPrice(pos.entryPrice, c.decimals)} USDT`],
         [t('markPrice'), `${fmtPrice(mark, c.decimals)} USDT`],
+        ...(marketPrices[pos.symbol]
+          ? [[ar ? 'السعر اللحظي' : 'Live price', `${fmtPrice(marketPrices[pos.symbol]!, c.decimals)} USDT`] as [string, string]]
+          : []),
         [t('stopLoss'), `${fmtLeg(pos.stopLoss)} → ${fmtLeg(nextSl)}`],
         [t('takeProfit'), `${fmtLeg(pos.takeProfit)} → ${fmtLeg(nextTp)}`],
       ],
@@ -617,7 +658,9 @@ export function FuturesPage() {
               </h3>
               {limitOrders.map((o) => {
                 const oCoin = coinOf(o.symbol);
-                const oPrice = prices[o.symbol] ?? oCoin.refPrice;
+                // Reached is judged on the live market price; the
+                // execution itself is divergence-guarded in openPos.
+                const oPrice = marketPrices[o.symbol] ?? prices[o.symbol] ?? oCoin.refPrice;
                 const reached = limitReached(o, oPrice);
                 return (
                   <div key={o.id} className="card" style={{ marginBottom: 12 }}>
@@ -783,12 +826,12 @@ export function FuturesPage() {
                   value={limitInput} onChange={(e) => setLimitInput(e.target.value)}
                   aria-label={ar ? 'السعر الحدي' : 'Limit price'} />
                 <button type="button" className="btn sm"
-                  onClick={() => setLimitInput(String(price))}>
+                  onClick={() => setLimitInput(String(livePrice > 0 ? livePrice : price))}>
                   {ar ? 'السعر الآن' : 'Price now'}</button>
               </span>
               <span className="small muted">{ar
-                ? `السعر الآن ${fmtPrice(price, coin.decimals)} USDT. يُنفَّذ الطلب عندما ${direction === 'long' ? 'ينزل السعر إلى حدّك أو أقل' : 'يصعد السعر إلى حدّك أو أكثر'}، بتأكيد منك.`
-                : `Price now ${fmtPrice(price, coin.decimals)} USDT. The order executes when the price ${direction === 'long' ? 'falls to your limit or below' : 'rises to your limit or above'}, with your confirmation.`}</span>
+                ? `السعر اللحظي الآن ${fmtPrice(livePrice > 0 ? livePrice : price, coin.decimals)} USDT. يُنفَّذ الطلب عندما ${direction === 'long' ? 'ينزل السعر اللحظي إلى حدّك أو أقل' : 'يصعد السعر اللحظي إلى حدّك أو أكثر'}، بتأكيد منك.`
+                : `Live price now ${fmtPrice(livePrice > 0 ? livePrice : price, coin.decimals)} USDT. The order executes when the live price ${direction === 'long' ? 'falls to your limit or below' : 'rises to your limit or above'}, with your confirmation.`}</span>
             </label>
           )}
           <div className="grid cols-2">
@@ -805,6 +848,15 @@ export function FuturesPage() {
               : `Isolated margin · ${isLimit ? 'Limit order' : 'Market order'} · SL/TP editable on the position`}</span>
           </div>
           {slTpErr && <p className="small danger">{errText(new Error(slTpErr))}</p>}
+          {!isLimit && !priceSynced && (
+            <p className="small danger">{livePrice > 0
+              ? (ar
+                ? `طلب السوق بيلقط السعر اللحظي ${fmtPrice(livePrice, coin.decimals)} USDT، وسعر تنفيذ العقد ${fmtPrice(price, coin.decimals)} USDT لسه ما اتزامنش معاه، فالفتح واقف مؤقتًا عشان ما تدخلش بسعر قديم.`
+                : `A market order fills at the live price ${fmtPrice(livePrice, coin.decimals)} USDT; the contract execution price ${fmtPrice(price, coin.decimals)} USDT has not synced to it yet, so opening is paused rather than filling at a stale price.`)
+              : (ar
+                ? 'جاري جلب السعر اللحظي… طلب السوق بيفتح بس لما السعر الحي يوصل ويتزامن مع سعر العقد.'
+                : 'Fetching the live price… a market order opens only once the live price is in and synced with the contract price.')}</p>
+          )}
           <div className="kv"><span className="k">{t('notional')}</span>
             <span className="v num">{fmtUsdt(notional)}</span></div>
           <div className="kv"><span className="k">{t('sizeLabel')}</span>

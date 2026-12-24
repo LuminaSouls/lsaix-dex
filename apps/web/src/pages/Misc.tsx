@@ -22,7 +22,7 @@ import { useTxConfirm } from '../components/TxConfirm';
 import { Empty, NavIcon, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import { WalletStartCard } from '../components/WalletStart';
 import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, parseAmount, shortAddr, timeAgo } from '../lib/format';
-import { addAdminLiquidityOnchain, awardPointsOnchain, claimFaucetOnchain, estimateAddLiquidityFeeWei, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, registerReferralCodeOnchain, resolveUidOnchain, sendOnchain, readFeeBps, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
+import { addAdminLiquidityOnchain, awardPointsOnchain, claimFaucetOnchain, estimateAddLiquidityFeeWei, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, isUidActivatedOnchain, registerReferralCodeOnchain, resolveUidOnchain, sendOnchain, readFeeBps, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
 import { fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
 import {
   FUTURES_FAUCET_AMOUNT_USDT, claimFuturesFaucetOnchain,
@@ -58,6 +58,26 @@ export function WalletPage() {
   // on-chain zero — never claim "empty" from a failed read.
   const [soulFaucetEmpty, setSoulFaucetEmpty] = useState<boolean | null>(null);
   const ar = lang === 'ar';
+  // Activate-UID button: shown only until the UID resolves on-chain
+  // (activation is once, forever). null = still checking, hidden so
+  // it never flashes for an already-activated wallet. A local flag
+  // remembers a confirmed activation across visits.
+  const [uidActivated, setUidActivated] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!address) { setUidActivated(null); return undefined; }
+    const key = `lsaix.uidActivated.v1.${address.toLowerCase()}`;
+    try {
+      if (localStorage.getItem(key) === '1') { setUidActivated(true); return undefined; }
+    } catch { /* storage unavailable */ }
+    let live = true;
+    setUidActivated(null);
+    void isUidActivatedOnchain(address).then((on) => {
+      if (!live) return;
+      setUidActivated(on);
+      if (on) { try { localStorage.setItem(key, '1'); } catch { /* ignore */ } }
+    }).catch(() => { if (live) setUidActivated(false); });
+    return () => { live = false; };
+  }, [address]);
   // Refresh real balances every time the wallet page opens (and when the
   // account changes); until they land, balances are "loading".
   useEffect(() => { void refreshOnchain(); }, [refreshOnchain]);
@@ -290,6 +310,7 @@ export function WalletPage() {
             <button type="button" className="btn sm primary" onClick={() => {
               void navigator.clipboard?.writeText(uidForAddress(address)!); toast(t('copied'), 'ok');
             }}>{ar ? 'نسخ UID' : 'Copy UID'}</button>
+            {uidActivated === false && (
             <button type="button" className="btn sm" onClick={() => tx.confirm({
               title: ar ? 'تفعيل الإرسال عبر UID' : 'Activate send-by-UID',
               rows: [['UID', uidForAddress(address)!],
@@ -303,7 +324,15 @@ export function WalletPage() {
                 toast(t('success'), 'ok');
                 return h;
               },
+              after: () => {
+                setUidActivated(true);
+                try {
+                  localStorage.setItem(
+                    `lsaix.uidActivated.v1.${address.toLowerCase()}`, '1');
+                } catch { /* ignore */ }
+              },
             })}>{ar ? 'تفعيل UID' : 'Activate UID'}</button>
+            )}
           </div>
           <p className="xs muted" style={{ marginTop: 8 }}>{ar
             ? 'شارك الـUID ليستلم أي حساب داخل المنصة بإرسال عبر UID، بدل مشاركة عنوان المحفظة.'

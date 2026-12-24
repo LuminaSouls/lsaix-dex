@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { POOL_PAIRS, STAKE_TIERS, type TokenSymbol } from '../config';
 import { useApp } from '../state/AppContext';
 import { Empty, Progress, Stat, TestnetBadge, TokenIcon, TokenPicker, useBalance } from '../components/ui';
-import { fmtDate, fmtRaw, parseAmount } from '../lib/format';
+import { fmtDate, fmtRaw, fmtUsdCompact0, parseAmount } from '../lib/format';
+import { fetchPoolVolumes24h, poolTvlUsd, poolUsdPrices } from '../lib/poolStats';
 import { useTxConfirm } from '../components/TxConfirm';
 import { addLiquidityOnchain, claimStakingPointsOnchain, claimStakingRewardsOnchain, readLpBalance, readPool, removeLiquidityOnchain, stakeOnchain, unstakeOnchain } from '../lib/onchain';
 
 export function PoolsPage() {
-  const { t, address, connect, toast, errText, addTx, refreshOnchain, onchainPools, onchainBalances, go } = useApp();
+  const { t, lang, address, connect, toast, errText, addTx, refreshOnchain, onchainPools, onchainBalances, go } = useApp();
   const tx = useTxConfirm();
   const netFee = t('gasPaidInEth');
   const [a, setA] = useState<TokenSymbol>('SOUL');
@@ -24,9 +25,22 @@ export function PoolsPage() {
   const liquidityInsufficient = balancesLoaded && (
     amtARaw > balA || amtBRaw > balB || ethBal === 0n
     || (a === 'ETH' && amtARaw >= balA) || (b === 'ETH' && amtBRaw >= balB));
+  // TVL from reserve-derived USD prices (BFS from tUSDC=$1); 24h volume
+  // from Swap events, scanned once and cached 5 min in poolStats.
+  // null volume map = still scanning; null value = unknown ("—").
+  const prices = useMemo(() => poolUsdPrices(onchainPools ?? []), [onchainPools]);
+  const [volumes, setVolumes] = useState<Map<string, number | null> | null>(null);
+  useEffect(() => {
+    if (!onchainPools?.length) return;
+    let live = true;
+    fetchPoolVolumes24h(onchainPools, prices).then((v) => { if (live) setVolumes(v); });
+    return () => { live = false; };
+  }, [onchainPools, prices]);
   const pools = (onchainPools ?? []).map((p) => ({
-    a: p.a, b: p.b, reserveA: p.reserveA.toString(), reserveB: p.reserveB.toString(),
+    pair: p.pair, a: p.a, b: p.b, reserveA: p.reserveA.toString(), reserveB: p.reserveB.toString(),
     lpTotal: p.lpTotal.toString(), lpMine: p.lpMine.toString(),
+    tvlUsd: poolTvlUsd(p, prices),
+    volume24hUsd: volumes ? (volumes.get(p.pair.toLowerCase()) ?? null) : undefined,
   }));
   const pool = pools.find((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
 
@@ -120,9 +134,11 @@ export function PoolsPage() {
                     <span className="badge testnet">Robinhood Chain</span>
                   </div>
                   <div className="pool-stats">
-                    <div><span className="k">TVL</span><b className="num">—</b></div>
-                    <div><span className="k">{t('apr')}</span><b className="num">—</b></div>
-                    <div><span className="k">{t('statsVolume')} 24h</span><b className="num">—</b></div>
+                    <div><span className="k">TVL</span><b className="num">{p.tvlUsd === null ? '—' : fmtUsdCompact0(p.tvlUsd)}</b></div>
+                    {/* LP fee yield is contractually 0% (no pair swap fee);
+                        see the note under the grid. */}
+                    <div><span className="k">{t('apr')}</span><b className="num">0.00%</b></div>
+                    <div><span className="k">{t('statsVolume')} 24h</span><b className="num">{p.volume24hUsd === undefined ? '…' : p.volume24hUsd === null ? '—' : fmtUsdCompact0(p.volume24hUsd)}</b></div>
                   </div>
                   <div className="kv"><span className="k">{t('reserves')}</span>
                     <span className="v num">{fmtRaw(p.reserveA, p.a, 4)} {p.a} / {fmtRaw(p.reserveB, p.b, 4)} {p.b}</span></div>
@@ -135,6 +151,11 @@ export function PoolsPage() {
               );
             })}
           </div>
+          {sorted.length > 0 && (
+            <p className="small muted" style={{ marginTop: 12 }}>{lang === 'ar'
+              ? 'العائد السنوي لمزوّدي السيولة 0.00%: لا توجد رسوم مبادلة لصالح مزوّدي السيولة في عقود المسابح، ورسوم المنصة 2.5% تُحصَّل بـSOUL لصالح خزنة المشروع. القيمة المقفلة وحجم 24 ساعة مقوّمان بأسعار الاحتياطيات الحالية على السلسلة.'
+              : 'LP annual yield is 0.00%: the pool contracts charge no swap fee to liquidity providers, and the 2.5% platform fee is collected in SOUL for the project treasury. TVL and 24h volume are valued at current on-chain reserve prices.'}</p>
+          )}
           <div style={{ height: 16 }} />
           <h3>{t('myPositions')}</h3>
           {myPools.length === 0 ? <Empty text={onchainPools === null ? t('loading') : t('noPositions')} /> : (

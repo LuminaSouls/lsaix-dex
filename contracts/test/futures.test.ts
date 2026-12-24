@@ -6,7 +6,7 @@ const U = (n: number) => BigInt(Math.round(n * 1e6)); // USDT 6dec
 const P = (n: number) => BigInt(Math.round(n * 1e8)); // price 1e8
 
 describe("LuminaFutures", () => {
-  async function deploy() {
+  async function deployRaw() {
     const [owner, alice, bob] = await ethers.getSigners();
     const Token = await ethers.getContractFactory("MintableTestToken");
     const usdt = await Token.deploy("Futures USDT", "fUSDT", 6, 0, owner.address);
@@ -14,6 +14,20 @@ describe("LuminaFutures", () => {
     const fut = await Fut.deploy(await usdt.getAddress(), owner.address);
     await usdt.setMinter(await fut.getAddress(), true);
     return { owner, alice, bob, usdt, fut };
+  }
+  // Trading needs a fresh oracle sync (seed prices are references,
+  // priceUpdatedAt = 0). The fixture syncs every market at its seed
+  // price, like the keeper's first run after a redeploy.
+  async function deploy() {
+    const ctx = await deployRaw();
+    const ids: bigint[] = [];
+    const prices: bigint[] = [];
+    for (let i = 0; i < 20; i++) {
+      ids.push(BigInt(i));
+      prices.push((await ctx.fut.markets(i)).price);
+    }
+    await ctx.fut.connect(ctx.owner).setPrices(ids, prices);
+    return ctx;
   }
 
   it("has 20 markets incl gold/BTC/ETH and >1T vault", async () => {
@@ -83,8 +97,9 @@ describe("LuminaFutures", () => {
   });
 
   it("every 50,000 volume = 10 points, once per threshold", async () => {
-    const { fut, alice } = await deploy();
+    const { fut, alice, owner } = await deploy();
     for (let i = 0; i < 3; i++) { await fut.connect(alice).claimFaucet(); await time.increase(24 * 3600); }
+    await fut.connect(owner).setPrice(0, P(97400)); // keeper resync after 3 days
     // margin 1000 lev 50 => notional 50,000 open => 10 points
     await fut.connect(alice).openPosition(0, true, U(1000), 50, 0, 0);
     expect(await fut.volumePoints(alice.address)).to.equal(10n);
@@ -229,5 +244,52 @@ describe("LuminaFutures", () => {
     await fut.connect(owner).setPrice(2, P(2710));
     await fut.connect(bob).triggerClose(0);
     expect((await fut.positions(0)).open).to.equal(false);
+  });
+
+  it("live price: market order fills at the synced live price, not the seed", async () => {
+    const { fut, alice, owner } = await deployRaw();
+    await fut.connect(alice).claimFaucet();
+    // Seed BTC reference is 97,400 but never synced: no fill there.
+    expect(await fut.priceUpdatedAt(0)).to.equal(0n);
+    await expect(fut.connect(alice).openPosition(0, true, U(100), 10, 0, 0))
+      .to.be.revertedWithCustomError(fut, "StalePrice");
+    // Keeper syncs the real live price; the fill is exactly there.
+    await fut.connect(owner).setPrice(0, P(47145.3));
+    expect(await fut.priceUpdatedAt(0)).to.be.gt(0n);
+    await fut.connect(alice).openPosition(0, true, U(100), 10, 0, 0);
+    const pos = await fut.positions(0);
+    expect(pos.entryPrice).to.equal(P(47145.3));
+    // Qty is sized off the live entry: 1000 USDT notional / 47145.3.
+    expect(Number(pos.qty) / 1e18).to.be.closeTo(1000 / 47145.3, 1e-9);
+  });
+
+  it("live price: stale price blocks open/close/SL-TP edit until resync", async () => {
+    const { fut, alice, owner } = await deploy();
+    await fut.connect(alice).claimFaucet();
+    await fut.connect(alice).openPosition(0, true, U(100), 10, 0, 0);
+    await time.increase(301); // past maxPriceAge (300s), keeper down
+    await expect(fut.connect(alice).openPosition(0, true, U(10), 10, 0, 0))
+      .to.be.revertedWithCustomError(fut, "StalePrice");
+    await expect(fut.connect(alice).closePosition(0))
+      .to.be.revertedWithCustomError(fut, "StalePrice");
+    await expect(fut.connect(alice).closePositionPartial(0, 5000))
+      .to.be.revertedWithCustomError(fut, "StalePrice");
+    await expect(fut.connect(alice).setStopLossTakeProfit(0, P(90000), 0))
+      .to.be.revertedWithCustomError(fut, "StalePrice");
+    // One resync unblocks everything at the new live price.
+    await fut.connect(owner).setPrice(0, P(48000));
+    await fut.connect(alice).closePosition(0);
+    expect((await fut.positions(0)).open).to.equal(false);
+  });
+
+  it("live price: only owner tunes maxPriceAge; 0 disables the guard", async () => {
+    const { fut, alice, owner } = await deployRaw();
+    await fut.connect(alice).claimFaucet();
+    await expect(fut.connect(alice).setMaxPriceAge(0)).to.be.reverted;
+    await expect(fut.connect(owner).setMaxPriceAge(0))
+      .to.emit(fut, "MaxPriceAgeUpdated").withArgs(0n);
+    // Emergency mode: unsynced seed price trades again.
+    await fut.connect(alice).openPosition(0, true, U(100), 10, 0, 0);
+    expect((await fut.positions(0)).entryPrice).to.equal(P(97400));
   });
 });

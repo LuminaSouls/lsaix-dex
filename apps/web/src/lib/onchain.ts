@@ -152,6 +152,8 @@ export const readLpBalance = (pair: Address, user: Address) =>
 export interface OnchainPoolView {
   pair: Address; a: TokenSymbol; b: TokenSymbol;
   reserveA: bigint; reserveB: bigint; lpTotal: bigint; lpMine: bigint;
+  /** True when `a` is the pair's token0 (Swap/Sync event argument order). */
+  aIsToken0: boolean;
 }
 /** All configured pools with the user's LP balance. Per-pool resilience:
  *  one failing pair read must not hide every other position (the live UI
@@ -191,7 +193,7 @@ export async function readPools(user: Address | null): Promise<OnchainPoolView[]
         pair: info.pair, a, b,
         reserveA: aIs0 ? info.reserve0 : info.reserve1,
         reserveB: aIs0 ? info.reserve1 : info.reserve0,
-        lpTotal, lpMine,
+        lpTotal, lpMine, aIsToken0: aIs0,
       };
     } catch { return null; }
   }));
@@ -631,7 +633,10 @@ async function logsChunked(address: Address, topic: string): Promise<RawLog[]> {
   for (let start = DEPLOYMENT_BLOCK; start <= latest; start += 5000n) {
     const end = start + 4999n > latest ? latest : start + 4999n;
     const logs = await publicClient.getLogs({ address, fromBlock: start, toBlock: end, topics: [topic] } as never) as unknown as RawLog[];
-    out.push(...logs);
+    // viem getLogs has no `topics` param — it is silently ignored and
+    // returns every log of the address. Filter topic0 ourselves so
+    // Approval/other events are never decoded as the wanted event.
+    out.push(...logs.filter((l) => (l.topics[0] ?? '').toLowerCase() === topic.toLowerCase()));
   }
   return out;
 }
@@ -713,6 +718,13 @@ export async function resolveUidOnchain(uid: string): Promise<string | null> {
 }
 export const registerReferralCodeOnchain = (): Promise<Hash> =>
   write(CONTRACTS.soul, erc20Abi as never, 'transfer', [CONTRACTS.points, 0n]);
+/** True once the wallet's UID resolves on-chain (it has platform
+ *  activity or did the 0-SOUL activation transfer). The Activate
+ *  UID button hides then — activation is once, forever. */
+export async function isUidActivatedOnchain(address: string): Promise<boolean> {
+  const candidates = await readUidCandidates().catch(() => [] as string[]);
+  return candidates.includes(address.toLowerCase());
+}
 /** Resolve any referral code: legacy long / raw address offline, short
  *  LS-XXXXXX against registry senders + known referrers. */
 export async function resolveReferrerCode(input: string): Promise<Address | null> {

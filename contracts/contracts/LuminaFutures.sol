@@ -27,7 +27,15 @@ interface IFuturesPoints {
 ///         Volume points: every cumulative 50,000 USDT of open+close
 ///         notional earns 10 points (internal ledger, and forwarded to
 ///         LuminaPoints when this contract is an authorized minter).
-/// @dev Prices are set by an oracle role (owner by default). This is a
+/// @dev Prices are set by an oracle role (owner by default) and must
+///      be kept synced with the live market by a keeper calling
+///      setPrices (contracts/scripts/futures-price-keeper.mjs) or the
+///      owner's one-click sync page. A market order therefore fills
+///      at the live price, never at a stale reference price: opening
+///      (and settling / editing SL-TP) reverts with StalePrice when
+///      the market's price is older than maxPriceAge. The constructor
+///      seed prices are unsynced references (priceUpdatedAt = 0), so
+///      trading stays locked until the first oracle sync. This is a
 ///      testnet design: never use a mint-on-profit vault or a single
 ///      price setter with real assets.
 contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
@@ -41,11 +49,17 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     uint256 public constant MAINTENANCE_BPS = 50; // 0.5% of notional
     uint256 public constant VOLUME_THRESHOLD = 50_000e6; // 50,000 USDT
     uint256 public constant POINTS_PER_THRESHOLD = 10;
-    /// v2: partial close + editable stop-loss/take-profit. The UI
+    /// v2: partial close + editable stop-loss/take-profit + live-price
+    /// freshness (priceUpdatedAt / maxPriceAge / StalePrice). The UI
     /// probes VERSION() — the v1 deployment has no such function, so
     /// the probe reverts there and the new buttons stay locked with
     /// an honest note until the owner redeploys.
     uint256 public constant VERSION = 2;
+    /// A market price older than this (seconds) is stale: opens and
+    /// settles revert instead of filling at an old price. The keeper
+    /// syncs far more often than this; 0 disables the guard
+    /// (owner-only emergency switch, e.g. keeper outage).
+    uint256 public maxPriceAge = 300;
     /// Virtual vault reserve: above one trillion USDT.
     int256 public vaultReserve = int256(1_000_000_000_000e6);
 
@@ -59,6 +73,9 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
         bool active;
     }
     Market[] public markets;
+    /// Last oracle sync per market (block.timestamp); 0 = never
+    /// synced, the seed reference price must not be traded on.
+    uint256[] public priceUpdatedAt;
 
     struct Position {
         address owner;
@@ -93,6 +110,7 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     event StopLossTakeProfitUpdated(uint256 indexed id, address indexed user, uint256 stopLoss, uint256 takeProfit);
     event VolumePointsAwarded(address indexed user, uint256 points, uint256 cumulativeVolume);
     event OracleUpdated(address indexed oracle, bool allowed);
+    event MaxPriceAgeUpdated(uint256 maxPriceAge);
     event PointsContractUpdated(address pointsContract);
 
     error ZeroAmount();
@@ -107,6 +125,7 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     error NotLiquidatable();
     error NotOracle();
     error BadFraction();
+    error StalePrice(uint256 marketId, uint256 updatedAt);
 
     constructor(address usdt_, address owner_) Ownable(owner_) {
         require(usdt_ != address(0) && owner_ != address(0), "zero");
@@ -127,6 +146,21 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
 
     function _addMarket(string memory symbol, uint256 price) internal {
         markets.push(Market(symbol, price, true));
+        priceUpdatedAt.push(0); // seed reference, not a live sync
+    }
+
+    /// Revert when the market price is not a fresh live sync, so a
+    /// market order can never fill at an old reference price.
+    function _requireFreshPrice(uint256 marketId) internal view {
+        if (maxPriceAge == 0) return;
+        uint256 updatedAt = priceUpdatedAt[marketId];
+        if (updatedAt == 0 || block.timestamp - updatedAt > maxPriceAge) {
+            revert StalePrice(marketId, updatedAt);
+        }
+    }
+    function setMaxPriceAge(uint256 maxPriceAge_) external onlyOwner {
+        maxPriceAge = maxPriceAge_;
+        emit MaxPriceAgeUpdated(maxPriceAge_);
     }
     function marketCount() external view returns (uint256) { return markets.length; }
     function positionCount() external view returns (uint256) { return positions.length; }
@@ -146,6 +180,7 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
         if (!isOracle[msg.sender]) revert NotOracle();
         if (marketId >= markets.length || price == 0) revert BadMarket();
         markets[marketId].price = price;
+        priceUpdatedAt[marketId] = block.timestamp;
         emit PriceUpdated(marketId, markets[marketId].symbol, price);
     }
     function setPrices(uint256[] calldata ids, uint256[] calldata prices) external {
@@ -154,6 +189,7 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
         for (uint256 i = 0; i < ids.length; i++) {
             if (ids[i] >= markets.length || prices[i] == 0) revert BadMarket();
             markets[ids[i]].price = prices[i];
+            priceUpdatedAt[ids[i]] = block.timestamp;
             emit PriceUpdated(ids[i], markets[ids[i]].symbol, prices[i]);
         }
     }
@@ -207,6 +243,7 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
         uint256 stopLoss, uint256 takeProfit
     ) external whenNotPaused nonReentrant returns (uint256 id) {
         if (marketId >= markets.length || !markets[marketId].active) revert BadMarket();
+        _requireFreshPrice(marketId);
         if (margin == 0) revert ZeroAmount();
         if (leverage < 1 || leverage > MAX_LEVERAGE) revert BadLeverage();
         uint256 price = markets[marketId].price;
@@ -253,6 +290,7 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     ) external nonReentrant {
         Position storage p = _openPosition(id);
         if (p.owner != msg.sender) revert NotPositionOwner();
+        _requireFreshPrice(p.marketId);
         uint256 price = markets[p.marketId].price;
         if (stopLoss != 0 && (p.isLong ? stopLoss >= price : stopLoss <= price)) revert BadSlTp();
         if (takeProfit != 0 && (p.isLong ? takeProfit <= price : takeProfit >= price)) revert BadSlTp();
@@ -322,6 +360,11 @@ contract LuminaFutures is Ownable, Pausable, ReentrancyGuard {
     /// price. 10_000 = full close (manual / trigger / liquidation).
     function _settle(uint256 id, uint256 fractionBps, string memory reason) internal {
         Position storage p = positions[id];
+        // Settle at the live price too: no exit (manual, partial,
+        // trigger or liquidation) at a stale reference price. If
+        // the keeper is down the owner syncs once or disables the
+        // guard with setMaxPriceAge(0).
+        _requireFreshPrice(p.marketId);
         uint256 price = markets[p.marketId].price;
         bool full = fractionBps >= 10_000;
         uint256 marginClosed = full ? p.margin : (p.margin * fractionBps) / 10_000;
