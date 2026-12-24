@@ -54,26 +54,36 @@ for (const s of SIGS) selectors[s] = ethers.id(s).slice(0, 10);
 const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
 <title>نشر كل العقود — LuminaSouls DEX Robinhood Chain Testnet</title>
-<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#150a2e;color:#f5eedd;padding:16px}
-main{max-width:760px;margin:auto}.card{background:#221145;border:1px solid #4a2f7d;border-radius:20px;padding:18px;margin:14px 0}
-.mono{direction:ltr;unicode-bidi:isolate;word-break:break-all;font-family:ui-monospace,monospace;font-size:13px;white-space:pre-wrap}
-button{cursor:pointer;border-radius:14px;border:1px solid rgba(245,196,81,.65);background:#2b1656;color:#f5c451;font-weight:800;font-size:15px;height:54px;min-height:54px;max-height:54px;padding:0 12px}
+<style>*{box-sizing:border-box;min-width:0}html,body{max-width:100vw;overflow-x:hidden}
+body{margin:0;font-family:system-ui,sans-serif;background:#150a2e;color:#f5eedd;padding:12px}
+main{width:100%;max-width:760px;margin:auto}h1{font-size:clamp(22px,6vw,34px);overflow-wrap:anywhere}
+.card{background:#221145;border:1px solid #4a2f7d;border-radius:20px;padding:16px;margin:14px 0;width:100%;overflow:hidden}
+.mono{direction:ltr;unicode-bidi:isolate;word-break:break-all;overflow-wrap:anywhere;font-family:ui-monospace,monospace;font-size:13px;white-space:pre-wrap}
+button{cursor:pointer;border-radius:14px;border:1px solid rgba(245,196,81,.65);background:#2b1656;color:#f5c451;font-weight:800;font-size:15px;height:54px;min-height:54px;max-height:54px;padding:0 12px;max-width:100%}
 button.primary{background:linear-gradient(135deg,#f5c451,#e09a2b);color:#241300;border-color:transparent}
-button:disabled{opacity:.45}.wide{width:100%}.muted{color:#c9bce6;line-height:1.7}.err{color:#ff9a9a}.done{color:#7ee2a0}
-.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+button:disabled{opacity:.45}.wide{width:100%}.muted{color:#c9bce6;line-height:1.7;overflow-wrap:anywhere;word-break:break-word}
+#status{word-break:break-all}.err{color:#ff9a9a}.done{color:#7ee2a0}
+#out{max-width:100%;overflow-x:auto}
+#copyAll{margin-top:10px}
+#jsonBox{display:none;width:100%;max-width:100%;height:180px;margin-top:10px;background:#150a2e;color:#f5eedd;border:1px solid #4a2f7d;border-radius:14px;padding:10px;direction:ltr;text-align:left;font-family:ui-monospace,monospace;font-size:12px}
+.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px;width:100%}
 .actions button{width:100%;height:54px;min-height:54px;max-height:54px;border-radius:14px;border-width:1px}
-.back{position:fixed;inset:0;background:rgba(5,2,15,.75);display:none;place-items:center;padding:16px;z-index:9}
-.modal{background:#221145;border:1px solid #4a2f7d;border-radius:20px;padding:18px;width:100%;max-width:460px}
-.kv{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid #3a2366}</style></head>
+.back{position:fixed;inset:0;width:100dvw;height:100dvh;background:rgba(5,2,15,.75);display:none;align-items:center;justify-content:center;padding:12px;z-index:9;overflow:hidden}
+.modal{background:#221145;border:1px solid #4a2f7d;border-radius:20px;padding:18px;width:min(460px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;margin:auto}
+.modal h2{overflow-wrap:anywhere;margin-top:0}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid #3a2366;width:100%}
+.kv>span:first-child{flex:0 0 auto}.kv>span:last-child{flex:1 1 auto;min-width:0;text-align:left;overflow-wrap:anywhere;word-break:break-all}</style></head>
 <body><main><h1>نشر كل عقود LuminaSouls DEX</h1><div class="card">
 <p class="muted">بينشر كل عقود المنصة (التبديل والمسابح والتخزين والنقاط والتسجيل اليومي والإطلاق والإشراف والشارات والصنبور 0.01 SOUL كل 24 ساعة والعقود الآجلة 20 سوقًا برافعة 150x وصنبور 1000 USDT يوميًا) مع بذرة السيولة وتمويل الصنبور والتخزين، على شبكة اختبار Robinhood Chain (Chain ID 46630)، من محفظة المالك
 <span class="mono">0x42633262a611ca54ef0c1b984fe822cb9a3af38c</span> حصرًا.
 لازم المحفظة يكون فيها ETH تجريبي: بذرة السيولة 0.1 ETH + غاز بسيط. الصنبور الرسمي:
 <a href="https://faucet.testnet.chain.robinhood.com" target="_blank" rel="noopener noreferrer" style="color:#f5c451">faucet.testnet.chain.robinhood.com</a>.
-التوقيع من محفظتك في المتصفح — الصفحة ما بتطلبش كلمات استرداد ولا مفتاح خاص أبدًا. في الآخر هيطلع JSON بكل العناوين انسخه وابعه في الشات.</p>
+التوقيع من محفظتك في المتصفح — الصفحة ما بتطلبش كلمات استرداد ولا مفتاح خاص أبدًا. في الآخر دوس «انسخ كل العناوين» والصقه في الشات، ولو حصل خطأ في النص الزر بيبقى شغال باللي اتنشر.</p>
 <button class="primary wide" id="connect">توصيل المحفظة</button>
 <p id="status" class="muted"></p>
 <button class="primary wide" id="run" disabled>انشر الكل</button>
+<button class="wide" id="copyAll" disabled>انسخ كل العناوين</button>
+<textarea id="jsonBox" readonly aria-label="كل العناوين"></textarea>
 <pre id="out" class="mono"></pre></div></main>
 <div class="back" id="back"><div class="modal"><h2 id="mTitle"></h2>
 <div class="kv"><span>من</span><span class="mono" id="mFrom"></span></div>
@@ -85,7 +95,9 @@ var OWNER='0x42633262a611ca54ef0c1b984fe822cb9a3af38c';
 var CHAIN_HEX='0xb626';
 var BC=${JSON.stringify(bytecode)};
 var SEL=${JSON.stringify(selectors)};
-var A={}, account=null, deploymentBlock=null;
+var A={}, PAIRS={}, account=null, deploymentBlock=null;
+function allJson(){return JSON.stringify({network:'robinhoodTestnet',chainId:46630,deployer:OWNER,deploymentBlock:deploymentBlock,timestamp:new Date().toISOString(),contracts:A,pairs:PAIRS,feeTo:OWNER},null,2)}
+function refreshCopy(){var has=Object.keys(A).length>0;$('copyAll').disabled=!has;if(has){$('jsonBox').style.display='block';$('jsonBox').value=allJson()}}
 var $=function(id){return document.getElementById(id)};
 function log(t,cls){var o=$('out');o.textContent+=t+'\\n';if(cls)o.className='mono '+cls}
 function status(t,cls){$('status').textContent=t;$('status').className='muted '+(cls||'')}
@@ -122,7 +134,7 @@ async function waitReceipt(hash){
 }
 function confirmStep(title){
   return new Promise(function(resolve){
-    $('mTitle').textContent=title;$('mFrom').textContent=account;$('back').style.display='grid';
+    $('mTitle').textContent=title;$('mFrom').textContent=account;$('back').style.display='flex';
     $('mConfirm').onclick=function(){$('back').style.display='none';resolve(true)};
     $('mReject').onclick=function(){$('back').style.display='none';resolve(false)};
   });
@@ -139,7 +151,7 @@ async function send(title,to,data,value){
 }
 async function deploy(key,name,types,vals){
   var r=await send('نشر '+key,null,BC[name]+enc(types,vals),0);
-  A[key]=r.contractAddress;log(key+' = '+A[key]);return A[key];
+  A[key]=r.contractAddress;log(key+' = '+A[key]);refreshCopy();return A[key];
 }
 async function call(title,to,sig,types,vals,value){
   return send(title,to,callData(sig,types,vals),value||0);
@@ -147,6 +159,12 @@ async function call(title,to,sig,types,vals,value){
 var E18=function(x){return (BigInt(Math.round(x*1e6))*10n**12n).toString()};
 var U6=function(x){return (BigInt(x)*10n**6n).toString()};
 var U8=function(x){return (BigInt(Math.round(x*1e4))*10n**4n).toString()};
+$('copyAll').onclick=async function(){
+  refreshCopy();var text=$('jsonBox').value;
+  try{await navigator.clipboard.writeText(text);$('copyAll').textContent='تم النسخ ✓ الصقه في الشات'}
+  catch(e){$('jsonBox').style.display='block';$('jsonBox').focus();$('jsonBox').select();try{document.execCommand('copy');$('copyAll').textContent='تم النسخ ✓ الصقه في الشات'}catch(_){$('copyAll').textContent='حدد النص اللي تحت وانسخه'}}
+  setTimeout(function(){$('copyAll').textContent='انسخ كل العناوين'},4000);
+};
 $('connect').onclick=async function(){
   try{
     if(!window.ethereum)throw new Error('مفيش محفظة في المتصفح');
@@ -231,12 +249,12 @@ $('run').onclick=async function(){
       ['SOUL/tUSDT',A.SoulToken,A.TestUSDT],['tUSDC/tUSDT',A.TestUSDC,A.TestUSDT],
       ['WETH/tUSDC',A.WETH,A.TestUSDC],['SOUL/tWBTC',A.SoulToken,A.TestWBTC],
       ['SOUL/tLINK',A.SoulToken,A.TestLINK]];
-    var pairs={};
+    var pairs=PAIRS;
     for(var k=0;k<pairDefs.length;k++){
       await call('إنشاء مسبح '+pairDefs[k][0],A.LuminaFactory,'createPair(address,address)',['address','address'],[pairDefs[k][1],pairDefs[k][2]]);
       var res=await rpc('eth_call',[{to:A.LuminaFactory,data:callData('getPair(address,address)',['address','address'],[pairDefs[k][1],pairDefs[k][2]])},'latest']);
       pairs[pairDefs[k][0]]='0x'+res.slice(-40);
-      log('مسبح '+pairDefs[k][0]+' = '+pairs[pairDefs[k][0]]);
+      log('مسبح '+pairDefs[k][0]+' = '+pairs[pairDefs[k][0]]);refreshCopy();
     }
     // seed liquidity (0.1 ETH total, SOUL 1:1 with ETH)
     var deadline=Math.floor(Date.now()/1000)+3600;
@@ -273,8 +291,8 @@ $('run').onclick=async function(){
       timestamp:new Date().toISOString(),contracts:A,pairs:pairs,feeTo:OWNER};
     log('\\n=== انسخ JSON ده وابعه في الشات ===');
     log(JSON.stringify(out,null,2));
-    status('خلص النشر كله ✓ انسخ JSON وابعه في الشات','done');
-  }catch(e){status(e.message,'err');log('✗ '+e.message,'err');$('run').disabled=false}
+    refreshCopy();status('خلص النشر كله ✓ دوس «انسخ كل العناوين» وابعه في الشات','done');
+  }catch(e){refreshCopy();status(e.message+' — دوس «انسخ كل العناوين» وابعت اللي اتنشر','err');log('✗ '+e.message,'err');$('run').disabled=false}
 };
 </script></body></html>
 `;
