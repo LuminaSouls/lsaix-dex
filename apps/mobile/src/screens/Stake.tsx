@@ -17,7 +17,7 @@ interface PosView {
 export default function Stake() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
-  const netFee = app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth;
+  const netFee = app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth;
   const [tier, setTier] = useState(1);
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
@@ -138,7 +138,7 @@ export default function Stake() {
                   await ensureAllowance(app.account, CONTRACTS.soul, CONTRACTS.staking, amountWei);
                 }, after: () => setApproved(true) })} />
           )}
-          <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Sub>
+          <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || amountWei === 0n || amountWei > soulBal}
             label={locked ? t.mainnetLocked : amountWei > soulBal ? t.insufficient : `${t.doStake} · ${tierLabel(selTier)}`}
             onPress={() => tx.confirm({ title: t.doStake, rows: [[t.stakeAmount, `${fmt(amountWei, 18)} SOUL`], [t.tierFlexible, tierLabel(selTier)], [t.apr, `${(selTier.aprBps / 100).toFixed(0)}%`]], platformFeeSoul: null, networkFee: netFee, total: `${fmt(amountWei, 18)} SOUL`, action: async () => { await app.doStake(amountWei, tier); }, after: () => { setAmount(''); setApproved(false); void load(); } })} />

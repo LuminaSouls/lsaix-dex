@@ -23,7 +23,7 @@ type Mode = 'browse' | 'detail' | 'createToken' | 'createPresale' | 'mine';
 export default function Launch() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
-  const netFee = app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth;
+  const netFee = app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth;
   const [mode, setMode] = useState<Mode>('browse');
   const [selected, setSelected] = useState<PView | null>(null);
   const [chainList, setChainList] = useState<PresaleView[]>([]);

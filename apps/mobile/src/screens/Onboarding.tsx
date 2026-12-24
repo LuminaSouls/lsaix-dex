@@ -52,6 +52,8 @@ export default function Onboarding() {
   const [verifyErr, setVerifyErr] = useState<string | null>(null);
   const [restoreText, setRestoreText] = useState('');
   const [backupPassword, setBackupPassword] = useState('');
+  const [driveFoundAddress, setDriveFoundAddress] = useState<string | null>(null);
+  const [driveSearched, setDriveSearched] = useState(false);
   const [copied, setCopied] = useState(false);
   const [walletPassword, setWalletPassword] = useState('');
   const [walletPassword2, setWalletPassword2] = useState('');
@@ -136,7 +138,7 @@ export default function Onboarding() {
           }}>
             <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.gold }} />
             <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 13, flexShrink: 1, textAlign: 'center' }}>
-              Sepolia Testnet
+              Robinhood Chain Testnet
             </Text>
           </View>
         </View>
@@ -168,7 +170,7 @@ export default function Onboarding() {
             <GhostButton label={t.restoreKey} disabled={!agreed}
               onPress={() => { setRestoreText(''); setErr(null); setMode('restoreKey'); }} />
             <GhostButton label={t.restoreDrive} disabled={!agreed}
-              onPress={() => { setBackupPassword(''); setErr(null); setMode('restoreDrive'); }} />
+              onPress={() => { setBackupPassword(''); setDriveFoundAddress(null); setDriveSearched(false); setErr(null); setMode('restoreDrive'); }} />
             <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: 'center' }}>
               {t.driveOptionalNote}
             </Text>
@@ -337,15 +339,35 @@ export default function Onboarding() {
             <Title>{t.restoreDrive}</Title>
             <Sub>{t.driveOptionalNote}</Sub>
             <Sub>{t.cloudBackupNote}</Sub>
-            <Field value={backupPassword} onChangeText={setBackupPassword}
-              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
-              placeholder={t.backupPassword} />
-            <Sub>{t.backupPasswordNote}</Sub>
-            <GoldButton label={t.cloudBackupRestore} busy={busy}
-              disabled={backupPassword.length < 6}
-              onPress={() => confirmReplace(null, () => run(async () => {
-                await app.cloudBackupRestore(backupPassword);
-              }))} />
+            {!driveSearched && (
+              <GoldButton label={t.driveGoogleFirst} busy={busy}
+                onPress={() => run(async () => {
+                  const found = await app.cloudBackupFind();
+                  setDriveFoundAddress(found);
+                  setDriveSearched(true);
+                  if (!found) setErr(t.cloudBackupNone);
+                })} />
+            )}
+            {driveSearched && driveFoundAddress && (<>
+              <Sub>✓ {t.driveFoundWallet}: {driveFoundAddress}</Sub>
+              <Sub>{t.driveEnterRegisteredPassword}</Sub>
+              <Field value={backupPassword} onChangeText={setBackupPassword}
+                secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+                placeholder={t.backupPassword} />
+              <Sub>{t.backupPasswordNote}</Sub>
+              <GoldButton label={t.cloudBackupRestore} busy={busy}
+                disabled={backupPassword.length < 6}
+                onPress={() => confirmReplace(driveFoundAddress, () => run(async () => {
+                  await app.cloudBackupRestore(backupPassword);
+                }))} />
+            </>)}
+            {driveSearched && (
+              <GhostButton label={t.back} disabled={busy}
+                onPress={() => {
+                  setDriveSearched(false); setDriveFoundAddress(null);
+                  setBackupPassword(''); setErr(null);
+                }} />
+            )}
             <GhostButton label={t.back} onPress={() => setMode('home')} />
           </>)}
         </View>

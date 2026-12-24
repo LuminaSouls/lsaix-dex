@@ -27,7 +27,7 @@ import { loadFuturesState } from '../futures/store';
 export default function Rewards() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
-  const netFee = app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth;
+  const netFee = app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth;
   // Website check-in grid: 6 columns on phone, 10 on wider screens, gap 8.
   const checkinGrid = useGridLayout({ gap: 8, colsForWidth: (w) => (w >= 560 ? 10 : 6) });
   // Drawer deep-link: { section: 'checkin'|'promo'|'leaderboard', nonce }
@@ -205,9 +205,9 @@ export default function Rewards() {
           </View>
           <Row><Text style={s.label}>{t.totalCheckins}</Text><Text style={s.value}>{totalCheckins}</Text></Row>
           <Row><Text style={s.label}>{t.nextReward}</Text><Text style={s.value}>+{nextReward} {t.pts} ({t.day} {nextCycleDay})</Text></Row>
-          <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth}</Sub>
+          <Sub>⛽ {t.faucetEstFee}: {app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth}</Sub>
           <GoldButton busy={busy} disabled={locked || guestLive || ethConfirmedZero || checkedToday}
-            label={locked ? t.mainnetLocked : guestLive ? t.createWallet : ethConfirmedZero ? t.getSepoliaEth : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
+            label={locked ? t.mainnetLocked : guestLive ? t.createWallet : ethConfirmedZero ? t.getGasEth : checkedToday ? `${t.checkedInToday} · ${t.nextCheckinIn} ${fmtCountdown(msToMidnight)}` : `${t.checkinBtn} (+${nextReward})`}
             onPress={() => tx.confirm({ title: t.checkinTitle, rows: [[t.nextReward, `+${nextReward} ${t.pts}`]], platformFeeSoul: null, networkFee: netFee, action: app.doCheckIn, closeOnSuccess: true, after: () => { setJustCheckedDay(today); void load(); } })} />
           <Sub>{app.demoMode ? t.checkinSimNote : t.checkinGasNote}</Sub>
         </Card>

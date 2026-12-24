@@ -6,16 +6,17 @@ import QRCode from 'react-native-qrcode-svg';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
-import { Card, ErrorText, Field, GoldButton, MainnetBanner, NavIcon, Row, Screen, SepoliaFaucetButtons, Sub, Title, TokenBadge, TokenIcon, s } from '../components/ui';
+import { Card, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, NavIcon, Row, Screen, GasFaucetButtons, Sub, Title, TokenBadge, TokenIcon, s } from '../components/ui';
 import { FAUCET_AMOUNTS, tokenBySymbol, tokenByAddress, tokenDisplayName, type TokenSymbol } from '../config/tokens';
 import { fmt, fmtUsdCompact, parseAmount, shortAddr } from '../utils/format';
-import { fetchRewards } from '../chain/rewards';
+import { fetchRewards, registerReferralCodeOnChain, resolveUidOnChain } from '../chain/rewards';
 import { FAUCET_COOLDOWN_MS, FAUCET_EST_FEE_ETH } from '../chain/demo';
 import { estimateFaucetFeeWei, faucetStatus, fetchFaucetTokens, publicClient } from '../chain/client';
 import { OwnedNfts } from '../components/Badges';
 import { demoValueTusdc, demoTotalStaked } from '../chain/demo';
 import { colors } from '../theme';
-import { addressFromUid, uidForAddress } from '../wallet/uid';
+import { addressFromUid, isNumericUid, uidForAddress } from '../wallet/uid';
+import { ROBINHOOD_EXPLORER_URL } from '../config/chains';
 
 export default function Wallet() {
   const app = useApp(); const { t } = app;
@@ -53,6 +54,19 @@ export default function Wallet() {
   const [sendSym, setSendSym] = useState<TokenSymbol>('SOUL');
   const [to, setTo] = useState(''); const [amount, setAmount] = useState('');
   const [sendMode, setSendMode] = useState<'address' | 'uid'>('address');
+  // Ordered send flow: 1) address or UID? 2) coin 3) amount + where.
+  const [sendStep, setSendStep] = useState<1 | 2 | 3>(1);
+  const [uidResolved, setUidResolved] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setUidResolved(sendMode === 'uid' ? addressFromUid(to.trim()) : null);
+    if (sendMode === 'uid' && isNumericUid(to.trim())) {
+      void resolveUidOnChain(to.trim())
+        .then((a) => { if (live) setUidResolved(a); })
+        .catch(() => { if (live) setUidResolved(null); });
+    }
+    return () => { live = false; };
+  }, [sendMode, to]);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const [faucetReadyAt, setFaucetReadyAt] = useState(0);
   const [faucetCooldownSec, setFaucetCooldownSec] = useState(86400);
@@ -89,7 +103,7 @@ export default function Wallet() {
     const id = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  // Real native Sepolia ETH balance, fetched directly (not only via the
+  // Real native ETH balance, fetched directly (not only via the
   // shared balances map, which starts at zero and can lag/fail). null =
   // unknown (still loading or RPC error): unknown must NEVER disable the
   // faucet as if the balance were zero. Disable only on a confirmed zero
@@ -99,7 +113,7 @@ export default function Wallet() {
     if (app.demoMode) { setEthWei(app.balances.ETH ?? 0n); return undefined; }
     if (!app.address) { setEthWei(null); return undefined; }
     let cancelled = false;
-    publicClient(11155111).getBalance({ address: app.address })
+    publicClient(46630).getBalance({ address: app.address })
       .then((v) => { if (!cancelled) setEthWei(v); })
       .catch(() => { if (!cancelled) setEthWei(null); });
     return () => { cancelled = true; };
@@ -119,17 +133,17 @@ export default function Wallet() {
     }
     // Fresh balance check at tap time: only a confirmed zero blocks here.
     if (!app.demoMode && app.address) {
-      const fresh = await publicClient(11155111).getBalance({ address: app.address })
+      const fresh = await publicClient(46630).getBalance({ address: app.address })
         .catch(() => null);
       if (fresh !== null) {
         setEthWei(fresh);
-        if (fresh === 0n) { setErr(t.needSepoliaEth); return; }
+        if (fresh === 0n) { setErr(t.needGasEth); return; }
       }
     }
-    let feeText = `~${FAUCET_EST_FEE_ETH} Sepolia ETH`;
+    let feeText = `~${FAUCET_EST_FEE_ETH} ETH`;
     if (!app.demoMode && app.address) {
       const wei = await estimateFaucetFeeWei(app.address).catch(() => null);
-      if (wei !== null) feeText = `~${fmt(wei, 18, 6)} Sepolia ETH`;
+      if (wei !== null) feeText = `~${fmt(wei, 18, 6)} ETH`;
     }
     tx.confirm({
       title: t.faucetClaim,
@@ -188,7 +202,7 @@ export default function Wallet() {
           <View style={{ flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <Title>{t.wallet}</Title>
             <View style={{ borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10, backgroundColor: colors.gold }}>
-              <Text style={{ color: colors.goldText, fontSize: 12, fontWeight: '800' }}>✦ Sepolia Testnet</Text>
+              <Text style={{ color: colors.goldText, fontSize: 12, fontWeight: '800' }}>✦ Robinhood Chain Testnet</Text>
             </View>
             <View style={{
               borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10, borderWidth: 1,
@@ -209,7 +223,7 @@ export default function Wallet() {
             { k: ar ? 'القيمة الإجمالية (tUSDC)' : 'Total value (tUSDC)',
               v: app.loading && totalValue === 0 ? '…' : fmtUsdCompact(totalValue) },
             { k: t.myPoints, v: pointsText },
-            { k: t.network, v: app.chainId === 1 ? 'Mainnet 🔒' : 'Sepolia' },
+            { k: t.network, v: app.chainId === 1 ? 'Mainnet 🔒' : 'Robinhood Chain Testnet' },
           ]).map((stat) => (
             <View key={stat.k} style={{
               flex: 1, minWidth: 0, alignItems: 'center', gap: 2,
@@ -236,6 +250,16 @@ export default function Wallet() {
             }}>{uidForAddress(app.address)}</Text>
             <GoldButton fill label={ar ? 'نسخ UID' : 'Copy UID'}
               onPress={() => void Clipboard.setStringAsync(uidForAddress(app.address)!).then(() => Alert.alert(t.copied))} />
+            <GoldButton fill label={ar ? 'تفعيل UID' : 'Activate UID'}
+              disabled={!app.account || locked}
+              onPress={() => tx.confirm({
+                title: ar ? 'تفعيل الإرسال عبر UID' : 'Activate send-by-UID',
+                rows: [['UID', uidForAddress(app.address)!],
+                  [ar ? 'المحفظة' : 'Wallet', app.address!]],
+                platformFeeSoul: null,
+                networkFee: t.gasPaidInEth,
+                action: () => registerReferralCodeOnChain(app.account!),
+              })} />
             <Sub>{ar
               ? 'شارك الـUID ليستلم أي حساب داخل المنصة بإرسال عبر UID، بدل مشاركة عنوان المحفظة.'
               : 'Share your UID so anyone on the platform can send to you by UID instead of your wallet address.'}</Sub>
@@ -246,7 +270,7 @@ export default function Wallet() {
           style={{ flexDirection: rtl ? 'row-reverse' : 'row', gap: 8 }}>
           {([
             { key: 'send', icon: 'send', label: t.send, active: walletPanel === 'send',
-              onPress: () => setWalletPanel((v) => v === 'send' ? null : 'send') },
+              onPress: () => { setSendStep(1); setWalletPanel((v) => v === 'send' ? null : 'send'); } },
             { key: 'receive', icon: 'receive', label: t.receive, active: walletPanel === 'receive',
               onPress: () => setWalletPanel((v) => v === 'receive' ? null : 'receive') },
             { key: 'swap', icon: 'swap', label: t.swap, active: false,
@@ -304,8 +328,8 @@ export default function Wallet() {
                   onPress={() => void Clipboard.setStringAsync(app.address!).then(() => Alert.alert(t.copied))} />
                 <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17, textAlign: rtl ? 'right' : 'left' }}>
                   {ar
-                    ? 'شارك هذا العنوان لاستلام عملات Sepolia التجريبية فقط. لا ترسل أموالًا حقيقية على الشبكة الرئيسية إلى هذا العنوان.'
-                    : 'Share this address to receive Sepolia test tokens only. Do not send real mainnet funds to it from here.'}
+                    ? 'شارك هذا العنوان لاستلام عملات شبكة اختبار Robinhood Chain فقط. لا ترسل أموالًا حقيقية على الشبكة الرئيسية إلى هذا العنوان.'
+                    : 'Share this address to receive Robinhood Chain Testnet test tokens only. Do not send real mainnet funds to it from here.'}
                 </Text>
               </>
             ) : (
@@ -325,13 +349,31 @@ export default function Wallet() {
               <NavIcon name="send" size={20} color={colors.gold} />
               <Title>{t.send}</Title>
             </View>
+            <Sub>{ar ? `الخطوة ${sendStep} من 3: ` : `Step ${sendStep} of 3: `}
+              {sendStep === 1
+                ? (ar ? 'عبر العنوان ولا UID؟' : 'By address or UID?')
+                : sendStep === 2
+                  ? (ar ? 'اختر العملة' : 'Choose the coin')
+                  : (ar ? 'هدفع كام ولأي عنوان؟' : 'How much, and to which address?')}</Sub>
+            {sendStep === 1 && (<>
+            <View style={{ flexDirection: rtl ? 'row-reverse' : 'row', gap: 10 }}>
+              {([['address', ar ? 'إرسال إلى عنوان' : 'Send to address'],
+                 ['uid', ar ? 'إرسال عبر UID' : 'Send by UID']] as const).map(([mode, label]) => (
+                <View key={mode} style={{ flex: 1, minWidth: 0 }}>
+                  <GoldButton fill label={label} disabled={false}
+                    onPress={() => { setSendMode(mode); setTo(''); setErr(null); setSendStep(2); }} />
+                </View>
+              ))}
+            </View>
+            </>)}
+            {sendStep === 2 && (<>
             <Text style={s.label}>{t.selectToken}</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
               {app.tokens.map((tok) => {
                 const selected = sendSym === tok.symbol;
                 return (
-                  <Pressable key={tok.symbol} onPress={() => setSendSym(tok.symbol)}
+                  <Pressable key={tok.symbol} onPress={() => { setSendSym(tok.symbol); setSendStep(3); }}
                     accessibilityRole="button" accessibilityLabel={`${tok.symbol} ${tokenDisplayName(tok, app.lang)}`}
                     accessibilityState={{ selected }}
                     style={({ pressed }) => ({
@@ -349,27 +391,35 @@ export default function Wallet() {
                 );
               })}
             </ScrollView>
-            <View style={{ flexDirection: rtl ? 'row-reverse' : 'row', gap: 10 }}>
-              {([['address', ar ? 'إرسال إلى عنوان' : 'Send to address'],
-                 ['uid', ar ? 'إرسال عبر UID' : 'Send by UID']] as const).map(([mode, label]) => (
-                <View key={mode} style={{ flex: 1, minWidth: 0 }}>
-                  <GoldButton fill label={label} disabled={sendMode === mode}
-                    onPress={() => { setSendMode(mode); setTo(''); setErr(null); }} />
-                </View>
-              ))}
-            </View>
-            <Field value={to} onChangeText={setTo} autoCapitalize="none" autoCorrect={false}
-              maxLength={sendMode === 'uid' ? 48 : 42}
-              placeholder={sendMode === 'uid' ? 'LS-XXXX-XXXX-…' : t.recipient} />
-            {sendMode === 'uid' && !!addressFromUid(to) && (
-              <Sub>{ar ? 'محفظة المستلم: ' : 'Recipient wallet: '}{addressFromUid(to)}</Sub>
+            <GhostButton label={t.back} onPress={() => setSendStep(1)} />
+            </>)}
+            {sendStep === 3 && (<>
+            <Field value={to}
+              onChangeText={(v) => setTo(sendMode === 'uid' ? v.replace(/[^0-9]/g, '') : v)}
+              autoCapitalize="none" autoCorrect={false}
+              keyboardType={sendMode === 'uid' ? 'number-pad' : 'default'}
+              maxLength={sendMode === 'uid' ? 10 : 42}
+              placeholder={sendMode === 'uid' ? '1234567890' : t.recipient} />
+            {sendMode === 'uid' && !!uidResolved && (
+              <Sub>{ar ? 'محفظة المستلم: ' : 'Recipient wallet: '}{uidResolved}</Sub>
+            )}
+            {sendMode === 'uid' && isNumericUid(to.trim()) && !uidResolved && (
+              <Sub>{ar
+                ? 'جارٍ البحث عن UID… إن لم يظهر فالمحفظة بلا نشاط على المنصة بعد.'
+                : 'Looking up UID… if it does not resolve, that wallet has no platform activity yet.'}</Sub>
             )}
             <Field value={amount} onChangeText={setAmount} placeholder={t.amount} keyboardType="decimal-pad" />
+            <Row><Text style={s.label}>{ar ? 'هدفع' : 'You pay'}</Text>
+              <Text style={s.value}>{amount || '0'} {sendSym}</Text></Row>
+            <Row><Text style={s.label}>{ar ? 'إلى' : 'To'}</Text>
+              <Text style={[s.value, { writingDirection: 'ltr' }]}>{sendMode === 'uid'
+                ? `UID ${to.trim() || '—'}${uidResolved ? ` · ${shortAddr(uidResolved)}` : ''}`
+                : (to.trim() ? shortAddr(to.trim()) : '—')}</Text></Row>
             <GoldButton busy={busy} disabled={locked} label={`${t.send} ${sendSym}`} onPress={() => {
-              const dest = sendMode === 'uid' ? addressFromUid(to) : to.trim();
+              const dest = sendMode === 'uid' ? uidResolved : to.trim();
               if (!dest || !isAddress(dest)) {
                 return setErr(sendMode === 'uid'
-                  ? (ar ? 'الـUID غير صالح؛ تحقق منه بالكامل.' : 'Invalid UID — check the full UID.')
+                  ? (ar ? 'الـUID غير معروف؛ أرقام فقط من 10 خانات.' : 'Unknown UID — digits only, 10 numbers.')
                   : t.recipient);
               }
               if (app.address && dest.toLowerCase() === app.address.toLowerCase()) {
@@ -382,10 +432,12 @@ export default function Wallet() {
                      [t.amount, `${amount || '0'} ${sendSym}`]]
                   : [[t.recipient, shortAddr(dest)], [t.amount, `${amount || '0'} ${sendSym}`]],
                 platformFeeSoul: null,
-                networkFee: app.demoMode ? '~0.0002 Sepolia ETH' : t.gasPaidInEth,
+                networkFee: app.demoMode ? '~0.0002 ETH' : t.gasPaidInEth,
                 total: `${amount || '0'} ${sendSym}`,
                 action: () => app.doSend(sendSym, dest as Address, parseAmount(amount, tokenBySymbol(sendSym).decimals)) });
             }} />
+            <GhostButton label={t.back} onPress={() => setSendStep(2)} />
+            </>)}
           </Card>
           </View>
         )}
@@ -491,14 +543,14 @@ export default function Wallet() {
           {faucetList.map((f) => (
             <Row key={f.symbol}><TokenBadge symbol={f.symbol} /><Text style={s.value}>+{f.amount} {f.symbol}</Text></Row>
           ))}
-          <Sub>{t.faucetEvery24} · {t.faucetEstFee}: ~{FAUCET_EST_FEE_ETH} Sepolia ETH{app.demoMode ? ` (${t.simulated})` : ''}</Sub>
+          <Sub>{t.faucetEvery24} · {t.faucetEstFee}: ~{FAUCET_EST_FEE_ETH} ETH{app.demoMode ? ` (${t.simulated})` : ''}</Sub>
           <Row><TokenBadge symbol="ETH" />
             <Text style={s.value}>{t.balance}: {ethDisplay !== null
-              ? `${fmt(ethDisplay, 18, 6)} Sepolia ETH`
-              : (app.address ? t.loading : '0 Sepolia ETH')}</Text></Row>
+              ? `${fmt(ethDisplay, 18, 6)} ETH`
+              : (app.address ? t.loading : '0 ETH')}</Text></Row>
           {faucetWait && <Sub>⏳ {t.faucetWait} {faucetLeftText}</Sub>}
-          {ethConfirmedZero && <Sub>⚠️ {t.needSepoliaEth}</Sub>}
-          <SepoliaFaucetButtons />
+          {ethConfirmedZero && <Sub>⚠️ {t.needGasEth}</Sub>}
+          <GasFaucetButtons />
           <GoldButton busy={busy} disabled={locked || faucetWait || ethConfirmedZero || !app.address || (!app.demoMode && !app.unlocked)}
             label={(!app.demoMode && !app.unlocked) ? t.createWallet : faucetWait ? `${t.faucetWait} ${faucetLeftText}` : t.faucetClaim}
             onPress={() => void confirmFaucet()} />
@@ -520,7 +572,7 @@ export default function Wallet() {
             contentContainerStyle={{ gap: 2, paddingEnd: 4 }}>
           {app.activity.map((a) => (
             <Pressable key={a.id} disabled={!a.hash}
-              onPress={() => a.hash && void Linking.openURL(`https://sepolia.etherscan.io/tx/${a.hash}`)}>
+              onPress={() => a.hash && void Linking.openURL(`${ROBINHOOD_EXPLORER_URL}/tx/${a.hash}`)}>
               <Row>
                 <View style={{ flex: 1 }}>
                   <Text style={s.value}>{a.kind}: {a.label}</Text>

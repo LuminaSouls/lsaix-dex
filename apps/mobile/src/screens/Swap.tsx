@@ -102,7 +102,7 @@ export default function Swap() {
         ...(recommendedMax > 0n ? [[t.recommendedMax, `${fmt(recommendedMax, tokenBySymbol(from).decimals)} ${from}`] as [string, string]] : []),
       ],
       platformFeeSoul: `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeSoul, 18, 6)} SOUL`,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       total: `${fmt(amountIn, tokenBySymbol(from).decimals)} ${from}${from !== 'SOUL' && to !== 'SOUL' ? ` + ${fmt(feeSoul, 18, 6)} SOUL` : ''}`,
       action: async () => { await app.doSwap(from, to, amountIn, minOut, route, parseInt(deadlineMin, 10) || 20); },
       after: () => setAmount(''),
@@ -147,7 +147,7 @@ export default function Swap() {
                   backgroundColor: 'rgba(245,196,81,0.08)',
                 }}>
                   <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.gold }} />
-                  <Text style={{ color: colors.gold, fontSize: 11.5, fontWeight: '800' }}>Sepolia</Text>
+                  <Text style={{ color: colors.gold, fontSize: 11.5, fontWeight: '800' }}>Robinhood Chain</Text>
                 </View>
                 <Pressable onPress={() => setSettingsOpen(true)} accessibilityRole="button" accessibilityLabel={t.swapSettings}
                   style={({ pressed }) => ({
@@ -230,7 +230,7 @@ export default function Swap() {
                 {detailRow(t.platformFeeSoul, `${(app.feeBps / 100).toFixed(2)}% · ${fmt(feeSoul, 18, 6)} SOUL`)}
                 {detailRow(t.slippage, `${slippage}%`)}
                 {detailRow(t.route, route.join(' → '))}
-                {detailRow(t.faucetEstFee, app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth)}
+                {detailRow(t.faucetEstFee, app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth)}
                 {(from === 'SOUL' || to === 'SOUL') && <Sub>{t.soulRefPrice}. {t.soulPriceNote}</Sub>}
                 {impact !== undefined && impact > 5 && <Text style={{ color: colors.danger, fontWeight: '800' }}>{t.highImpact} ({impact.toFixed(2)}%)</Text>}
               </View>
@@ -242,7 +242,7 @@ export default function Swap() {
                 tx.confirm({ title: `${t.approve} ${from}`,
                   rows: [[t.amount, `${fmt(amountIn, tokenBySymbol(from).decimals)} ${from}`]],
                   platformFeeSoul: null,
-                  networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+                  networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
                   action: async () => { await ensureAllowance(app.account!, addr, CONTRACTS.router, amountIn); },
                   after: () => setApproved(true) });
               }} />

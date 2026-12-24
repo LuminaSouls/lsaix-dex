@@ -20,6 +20,9 @@ export default function Settings() {
   const [seed, setSeed] = useState<string | null>(null);
   const [privKey, setPrivKey] = useState<string | null>(null);
   const [backupPassword, setBackupPassword] = useState('');
+  const [driveRestorePassword, setDriveRestorePassword] = useState('');
+  const [driveFoundAddress, setDriveFoundAddress] = useState<string | null>(null);
+  const [driveSearched, setDriveSearched] = useState(false);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -186,19 +189,44 @@ export default function Settings() {
               setWalletPasswordInput('');
               setBackupMsg(t.cloudBackupDone);
             })} />
-          <GhostButton label={t.cloudBackupRestore} disabled={busy || backupPassword.length < 6}
-            onPress={() => {
-              Alert.alert(t.cloudBackupRestore, t.overwriteWalletWarn, [
-                { text: t.cancel, style: 'cancel' },
-                {
-                  text: t.confirm, style: 'destructive',
-                  onPress: () => run(async () => {
-                    await app.cloudBackupRestore(backupPassword);
-                    setBackupMsg(t.success);
-                  }),
-                },
-              ]);
-            }} />
+          {!driveSearched && (
+            <GhostButton label={t.driveGoogleFirst} disabled={busy}
+              onPress={() => run(async () => {
+                const found = await app.cloudBackupFind();
+                setDriveFoundAddress(found);
+                setDriveSearched(true);
+                setBackupMsg(found ? null : t.cloudBackupNone);
+              })} />
+          )}
+          {driveSearched && driveFoundAddress && (<>
+            <Sub>✓ {t.driveFoundWallet}: {driveFoundAddress}</Sub>
+            <Sub>{t.driveEnterRegisteredPassword}</Sub>
+            <Field value={driveRestorePassword} onChangeText={setDriveRestorePassword}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+              placeholder={t.backupPassword} />
+            <GhostButton label={t.cloudBackupRestore}
+              disabled={busy || driveRestorePassword.length < 6}
+              onPress={() => {
+                Alert.alert(t.cloudBackupRestore, t.overwriteWalletWarn, [
+                  { text: t.cancel, style: 'cancel' },
+                  {
+                    text: t.confirm, style: 'destructive',
+                    onPress: () => run(async () => {
+                      await app.cloudBackupRestore(driveRestorePassword);
+                      setDriveRestorePassword('');
+                      setBackupMsg(t.success);
+                    }),
+                  },
+                ]);
+              }} />
+          </>)}
+          {driveSearched && (
+            <GhostButton label={t.back} disabled={busy}
+              onPress={() => {
+                setDriveSearched(false); setDriveFoundAddress(null);
+                setDriveRestorePassword('');
+              }} />
+          )}
           <GhostButton label={t.cloudBackupDelete} disabled={busy}
             onPress={() => run(async () => {
               const deleted = await app.cloudBackupDelete();

@@ -14,7 +14,7 @@ interface PoolView { a: TokenSymbol; b: TokenSymbol; reserveA: bigint; reserveB:
 export default function Pools() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
-  const netFee = app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth;
+  const netFee = app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth;
   const [selected, setSelected] = useState<PoolView | null>(null);
   const [mode, setMode] = useState<'list' | 'add' | 'remove' | 'create'>('list');
   const [amtA, setAmtA] = useState(''); const [amtB, setAmtB] = useState('');
@@ -137,7 +137,7 @@ export default function Pools() {
                     borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10,
                     backgroundColor: 'rgba(245,196,81,0.12)', borderColor: 'rgba(245,196,81,0.45)', borderWidth: 1,
                   }}>
-                    <Text style={{ color: colors.gold, fontSize: 11.5, fontWeight: '800' }}>Sepolia</Text>
+                    <Text style={{ color: colors.gold, fontSize: 11.5, fontWeight: '800' }}>Robinhood Chain</Text>
                   </View>
                 </Row>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
