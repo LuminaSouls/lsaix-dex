@@ -96,7 +96,8 @@ var A=${JSON.stringify(ADDR)};
 var account=null, results={};
 var $=function(id){return document.getElementById(id)};
 function log(t,cls){var o=$('out');o.textContent+=t+'\\n';if(cls)o.className='mono '+cls}
-function status(t,cls){$('status').textContent=t;$('status').className='muted '+(cls||'')}
+function status(t,cls){var s=$('status');s.textContent=t;s.className='muted '+(cls||'');
+  try{s.scrollIntoView({block:'center'})}catch(e){}}
 function pad(h){return h.padStart(64,'0')}
 function encVal(t,v){
   if(t==='address')return pad(v.toLowerCase().replace('0x',''));
@@ -142,31 +143,53 @@ function confirmStep(title){
     $('mReject').onclick=function(){$('back').style.display='none';resolve(false)};
   });
 }
+var SIGN_TIMEOUT_MS=25000;
+function withTimeout(promise,ms,label){
+  return Promise.race([promise,new Promise(function(_,reject){
+    setTimeout(function(){reject(new Error(label+' timeout'))},ms)})]);
+}
 async function send(title,to,data){
   if(!(await confirmStep(title)))throw new Error('رفض المستخدم: '+title);
+  // Visible feedback the moment تأكيد is tapped: preparing the tx and
+  // opening the wallet can take seconds, and a silent page reads as
+  // "no transaction came" (the reported bug).
+  status('جاري تجهيز: '+title+' — أكد المعاملة في المحفظة لما تظهر');
+  log('… '+title);
   var base={from:account,to:to,data:data,value:'0x0'};
-  var est=BigInt(await directRpc('eth_estimateGas',[base]));
+  // Preflight via readRpc (official RPC first, wallet provider as
+  // fallback): inside some wallet browsers fetch() to the RPC is blocked
+  // even though reads worked through the provider fallback, and a
+  // directRpc-only estimate then died silently after تأكيد.
+  var est=BigInt(await readRpc('eth_estimateGas',[base]));
   var gas='0x'+(est*130n/100n+21000n).toString(16);
-  var gp=BigInt(await directRpc('eth_gasPrice',[]));
+  var gp=BigInt(await readRpc('eth_gasPrice',[]));
   if(gp<10000000n)gp=10000000n;
   var gasPrice='0x'+(gp*120n/100n).toString(16);
-  var nonce=await directRpc('eth_getTransactionCount',[account,'pending']);
+  var nonce=await readRpc('eth_getTransactionCount',[account,'pending']);
   function isUserReject(e){return e&&(e.code===4001||/user (rejected|denied|cancel)/i.test(String(e.message||e)))}
   function isRetryable(e){
     var msg=String((e&&e.message)||e);
-    return !isUserReject(e)&&(/unavailable|network|internal|not supported|unsupported|method not found|32601|32603|503|timeout/i.test(msg)||(e&&(e.code===-32603||e.code===-32601||e.code===4200)));
+    return !isUserReject(e)&&(/unavailable|not available|does not exist|not implemented|not found|invalid method|unknown method|unrecognized|network|internal|not supported|unsupported|method not found|32601|32602|32603|503|timeout/i.test(msg)||(e&&(e.code===-32603||e.code===-32602||e.code===-32601||e.code===4200)));
   }
   var hash=null,lastErr=null;
   try{
-    var signed=await rpc('eth_signTransaction',[Object.assign({},base,
-      {gas:gas,gasPrice:gasPrice,nonce:nonce,chainId:CHAIN_HEX})]);
+    // Same route that made the deploy page work in OKX: wallet only signs
+    // the fully-specified tx, page broadcasts via the official RPC. But
+    // some wallet browsers never answer eth_signTransaction at all (no
+    // prompt, no error) — cap the wait and fall through to plain
+    // eth_sendTransaction with the SAME nonce, so even if the sign
+    // prompt surfaces late and is confirmed, only one tx can mine.
+    var signed=await withTimeout(rpc('eth_signTransaction',[Object.assign({},base,
+      {gas:gas,gasPrice:gasPrice,nonce:nonce,chainId:CHAIN_HEX})]),
+      SIGN_TIMEOUT_MS,'eth_signTransaction');
     if(typeof signed!=='string'||!/^0x[0-9a-fA-F]+$/.test(signed))throw new Error('wallet returned no signed tx');
-    hash=await directRpc('eth_sendRawTransaction',[signed]);
+    hash=await readRpc('eth_sendRawTransaction',[signed]);
     log('اتوقعت في المحفظة واتذاعت من الصفحة عبر RPC الرسمي');
   }catch(e){
     lastErr=e;
     if(!isRetryable(e))throw e;
     log('التوقيع المباشر مش متاح في المحفظة دي ('+String((e&&e.message)||e)+') — بجرب الإرسال العادي، أكد في المحفظة','err');
+    status('بجرب الإرسال العادي: '+title+' — أكد المعاملة في المحفظة لما تظهر');
   }
   if(!hash){
     var attempts=[
