@@ -27,6 +27,7 @@ export const futuresAbi = [
   { type: 'function', name: 'cumulativeVolume', stateMutability: 'view', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'volumePoints', stateMutability: 'view', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'vaultReserve', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'int256' }] },
+  { type: 'function', name: 'MAX_LEVERAGE', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'marketCount', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'positionCount', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'userPositionIds', stateMutability: 'view', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256[]' }] },
@@ -57,7 +58,7 @@ export const fromPrice8 = (v: bigint): number => Number(v) / 1e8;
 /** Contract constants (LuminaFutures.sol). */
 export const FUTURES_FAUCET_USDT = 1000;
 export const FUTURES_FAUCET_COOLDOWN_MS = 24 * 3600_000;
-export const FUTURES_MAX_LEVERAGE = 50;
+export const FUTURES_MAX_LEVERAGE = 150;
 export const FUTURES_FEE_RATE = 0.0005; // 0.05% of notional, open + close
 export const FUTURES_VOLUME_PER_POINTS = 50_000;
 export const FUTURES_POINTS_PER_THRESHOLD = 10;
@@ -202,3 +203,10 @@ export const liquidateFuturesOnChain = (account: LocalAccount, id: bigint): Prom
 /** Withdraw available fUSDT from the contract balance to the wallet. */
 export const withdrawFuturesOnChain = (account: LocalAccount, amountUsdt: number): Promise<Hash> =>
   write(account, 'withdraw', [usdt6(amountUsdt)]);
+
+/** Leverage cap of the DEPLOYED contract (50 first deployment, 150
+ *  after the owner redeploys). UI caps at this to avoid reverts. */
+export async function fetchFuturesMaxLeverage(): Promise<number> {
+  const v = Number(await read<bigint>('MAX_LEVERAGE'));
+  return Number.isFinite(v) && v >= 1 ? Math.min(v, FUTURES_MAX_LEVERAGE) : 50;
+}

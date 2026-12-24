@@ -11,7 +11,7 @@ import {
   FUTURES_FEE_RATE, FUTURES_MAX_LEVERAGE, FUTURES_POINTS_PER_THRESHOLD,
   FUTURES_VOLUME_PER_POINTS, claimFuturesFaucetOnChain,
   closeFuturesPositionOnChain, fetchFuturesAccount, fetchFuturesMarkets,
-  fetchFuturesPositions, futuresFaucetWaitMs, futuresTriggerState,
+  fetchFuturesMaxLeverage, fetchFuturesPositions, futuresFaucetWaitMs, futuresTriggerState,
   liquidateFuturesOnChain, openFuturesPositionOnChain,
   triggerCloseFuturesOnChain, withdrawFuturesOnChain,
   type OnchainFuturesAccount, type OnchainMarket, type OnchainPosition,
@@ -26,6 +26,8 @@ import {
 import { loadFuturesState, saveFuturesState } from '../futures/store';
 import { fmtCountdown } from '../utils/format';
 import { colors } from '../theme';
+import { FuturesMarket } from '../components/FuturesMarket';
+import { uidForAddress } from '../wallet/uid';
 
 const fmtUsd = (v: number): string =>
   `${v < 0 ? '-' : ''}${Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
@@ -225,21 +227,12 @@ function FuturesSim() {
 
         <Card>
           <Title>{t.openPosition}</Title>
-          <Sub>{t.coin} (20)</Sub>
-          <View style={{
-            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
-            width: '100%', maxWidth: '100%',
-          }}>
-            {FUTURES_COINS.map((c) => chip(
-              c.symbol === 'XAU' ? 'XAU 🥇' : c.symbol,
-              symbol === c.symbol,
-              () => setSymbol(c.symbol),
-            ))}
-          </View>
-          <Row>
-            <Text style={s.label}>{symbol}/USDT · {t.futuresMark}</Text>
-            <Text style={s.value}>{fmtPrice(mark)} USDT</Text>
-          </Row>
+          <FuturesMarket symbol={symbol} contractPrice={mark} ar={app.lang === 'ar'} rtl={app.rtl}
+            coins={FUTURES_COINS.map((c) => ({
+              symbol: c.symbol, name: c.symbol === 'XAU' ? `${c.name} 🥇` : c.name,
+              price: markPrice(c.symbol, now),
+            }))}
+            onSelect={setSymbol} />
           <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 10 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <GoldButton fill label={t.long} disabled={side === 'long'}
@@ -256,12 +249,22 @@ function FuturesSim() {
           <View style={{
             flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
           }}>
-            {[1, 2, 5, 10, 20].map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
+            {[1, 5, 10, 20, 50, 75, 100, 125, 150].map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
           </View>
           <Field value={slText} onChangeText={setSlText}
             keyboardType="decimal-pad" placeholder={t.stopLoss} />
           <Field value={tpText} onChangeText={setTpText}
             keyboardType="decimal-pad" placeholder={t.takeProfit} />
+          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8 }}>
+            {[1, 2, 5, 10].map((pct) => chip(`SL/TP ±${pct}%`, false, () => {
+              const d = side === 'long' ? 1 : -1;
+              setSlText(String(+(mark * (1 - d * pct / 100)).toFixed(4)));
+              setTpText(String(+(mark * (1 + d * pct / 100)).toFixed(4)));
+            }))}
+          </View>
+          <Sub>{app.lang === 'ar'
+            ? 'هامش معزول · أمر سوق · وقف خسارة وجني أرباح عند الفتح'
+            : 'Isolated margin · Market order · Stop loss / take profit at open'}</Sub>
           {confirmRow(t.notional, `${fmtUsd(notional)} USDT`)}
           {confirmRow(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
           {confirmRow(t.liqPrice, `${fmtPrice(previewLiq)} USDT`)}
@@ -437,6 +440,7 @@ function FuturesLive() {
   const [slText, setSlText] = useState('');
   const [tpText, setTpText] = useState('');
   const [withdrawText, setWithdrawText] = useState('');
+  const [contractMaxLev, setContractMaxLev] = useState(50);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -444,6 +448,7 @@ function FuturesLive() {
   const load = useCallback(async () => {
     if (!address) return;
     try {
+      setContractMaxLev(await fetchFuturesMaxLeverage().catch(() => 50));
       const mk = await fetchFuturesMarkets();
       const [a, pos] = await Promise.all([
         fetchFuturesAccount(address), fetchFuturesPositions(address, mk),
@@ -480,13 +485,13 @@ function FuturesLive() {
   const formError = useMemo(() => {
     if (!market || mark <= 0) return t.loading;
     if (!Number.isFinite(margin) || margin <= 0) return t.invalidMargin;
-    if (leverage < 1 || leverage > FUTURES_MAX_LEVERAGE) return t.futuresInvalidLeverageLive;
+    if (leverage < 1 || leverage > contractMaxLev) return t.futuresInvalidLeverageLive;
     if ((stopLoss !== null && !Number.isFinite(stopLoss))
       || (takeProfit !== null && !Number.isFinite(takeProfit))) return t.slTpInvalid;
     if (slTpError(side, mark, stopLoss, takeProfit)) return t.slTpInvalid;
     if (balance < margin + openFee) return t.insufficientUsdt;
     return null;
-  }, [market, mark, margin, leverage, stopLoss, takeProfit, side, balance, openFee, t]);
+  }, [market, mark, margin, leverage, contractMaxLev, stopLoss, takeProfit, side, balance, openFee, t]);
 
   const waitMs = acct ? futuresFaucetWaitMs(acct.lastFaucetAtMs, now) : 0;
   const cumVol = acct?.cumulativeVolume ?? 0;
@@ -618,21 +623,16 @@ function FuturesLive() {
 
         <Card>
           <Title>{t.openPosition}</Title>
-          <Sub>{t.coin} ({markets.length || 20})</Sub>
-          <View style={{
-            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
-            width: '100%', maxWidth: '100%',
-          }}>
-            {markets.map((m) => chip(
-              m.symbol === 'XAU' ? 'XAU 🥇' : m.symbol,
-              symbol === m.symbol,
-              () => setSymbol(m.symbol),
-            ))}
-          </View>
-          <Row>
-            <Text style={s.label}>{symbol}/USDT · {t.futuresLiveMark}</Text>
-            <Text style={s.value}>{mark > 0 ? `${fmtPrice(mark)} USDT` : '—'}</Text>
-          </Row>
+          <FuturesMarket symbol={symbol} contractPrice={mark} ar={app.lang === 'ar'} rtl={app.rtl}
+            coins={(markets.length ? markets : FUTURES_COINS.map((c, id) => ({
+              id, symbol: c.symbol, price: 0,
+            }))).map((m) => ({
+              symbol: m.symbol, name: m.symbol === 'XAU' ? 'Gold 🥇' : m.symbol, price: m.price,
+            }))}
+            onSelect={setSymbol} />
+          {!!address && !!uidForAddress(address) && (
+            <Sub>UID: {uidForAddress(address)}</Sub>
+          )}
           <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 10 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <GoldButton fill label={t.long} disabled={side === 'long'}
@@ -646,15 +646,30 @@ function FuturesLive() {
           <Field value={marginText} onChangeText={setMarginText}
             keyboardType="decimal-pad" placeholder={t.margin} />
           <Sub>{t.leverage}: {leverage}x</Sub>
+          {contractMaxLev < FUTURES_MAX_LEVERAGE && (
+            <Sub>{app.lang === 'ar'
+              ? `العقد المنشور حاليًا حدّه ${contractMaxLev}x؛ رافعة 150x تفتح تلقائيًا بعد إعادة نشر العقد المحدّث.`
+              : `The deployed contract currently caps leverage at ${contractMaxLev}x; 150x unlocks automatically after the updated contract is redeployed.`}</Sub>
+          )}
           <View style={{
             flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
           }}>
-            {[1, 2, 5, 10, 20, 50].map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
+            {[1, 5, 10, 20, 50, 75, 100, 125, 150].filter((l) => l <= contractMaxLev).map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
           </View>
           <Field value={slText} onChangeText={setSlText}
             keyboardType="decimal-pad" placeholder={t.stopLoss} />
           <Field value={tpText} onChangeText={setTpText}
             keyboardType="decimal-pad" placeholder={t.takeProfit} />
+          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8 }}>
+            {[1, 2, 5, 10].map((pct) => chip(`SL/TP ±${pct}%`, false, () => {
+              const d = side === 'long' ? 1 : -1;
+              setSlText(String(+(mark * (1 - d * pct / 100)).toFixed(4)));
+              setTpText(String(+(mark * (1 + d * pct / 100)).toFixed(4)));
+            }))}
+          </View>
+          <Sub>{app.lang === 'ar'
+            ? 'هامش معزول · أمر سوق · وقف خسارة وجني أرباح عند الفتح'
+            : 'Isolated margin · Market order · Stop loss / take profit at open'}</Sub>
           <Sub>{t.futuresSlTpAtOpenNote}</Sub>
           {row(t.notional, `${fmtUsd(notional)} USDT`)}
           {row(t.futuresFee, `${fmtUsd(openFee)} USDT`)}

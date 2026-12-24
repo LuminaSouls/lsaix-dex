@@ -39,6 +39,9 @@ import {
 } from '../src/futures/engine';
 import { loadFuturesState, saveFuturesState } from '../src/futures/store';
 import { demoKeyFor, loadDemo, saveDemo } from '../src/chain/demo';
+import { addressFromUid, isUidLike, uidForAddress } from '../src/wallet/uid';
+import { fetchMarketSnapshot } from '../src/futures/marketData';
+import { MAX_LEVERAGE } from '../src/futures/engine';
 
 let pass = 0; let fail = 0;
 const results: string[] = [];
@@ -131,6 +134,25 @@ check('private key restore: valid key same address, invalid rejected', () => {
   let threw = false;
   try { accountFromSecret('privateKey', '0x1234'); } catch { threw = true; }
   assert(threw);
+});
+
+check('UID: every wallet has a unique UID, send-by-UID resolves, typo rejected', () => {
+  const a = accountFromSecret('mnemonic', newMnemonic()).address;
+  const b = accountFromSecret('mnemonic', newMnemonic()).address;
+  const uidA = uidForAddress(a); const uidB = uidForAddress(b);
+  assert(!!uidA && !!uidB && uidA !== uidB, 'UIDs must exist and differ per wallet');
+  assert(uidForAddress(a.toLowerCase()) === uidA, 'same wallet, same UID');
+  assert(addressFromUid(uidA!) === a.toLowerCase(), 'UID must resolve to its wallet');
+  assert(addressFromUid(uidB!) === b.toLowerCase());
+  assert(isUidLike(uidA!.toLowerCase().replace(/-/g, ' ')), 'typed UID variants resolve');
+  const typo = uidA!.slice(0, -1) + (uidA!.endsWith('0') ? '1' : '0');
+  assert(addressFromUid(typo) === null, 'checksum must reject a typo UID');
+  assert(uidForAddress('not-an-address') === null && addressFromUid('LS-XXXX') === null);
+  // Web and mobile ship the identical codec, so a UID shown on the
+  // website resolves in the app and vice versa.
+  const webUid = readFileSync('../web/src/lib/uid.ts', 'utf8');
+  const mobileUid = readFileSync('src/wallet/uid.ts', 'utf8');
+  assert(webUid === mobileUid, 'web/mobile UID codec must be identical');
 });
 
 /* ---- Trading (demo) ---- */
@@ -492,13 +514,24 @@ check('futures open/close: fee, margin, leverage, PnL, liquidation price', () =>
   assert(pnlAt(short.position, short.position.entryPrice * 0.9) > 0);
   for (const bad of [
     { symbol: 'ETH', side: 'long' as const, margin: 99999, leverage: 2, stopLoss: null, takeProfit: null },
-    { symbol: 'ETH', side: 'long' as const, margin: 10, leverage: 21, stopLoss: null, takeProfit: null },
+    { symbol: 'ETH', side: 'long' as const, margin: 10, leverage: 151, stopLoss: null, takeProfit: null },
     { symbol: 'NOPE', side: 'long' as const, margin: 10, leverage: 2, stopLoss: null, takeProfit: null },
   ]) {
     let threw = false;
     try { openPosition(short.state, bad, t0); } catch { threw = true; }
     assert(threw);
   }
+});
+check('futures leverage: 150x opens, cap is 150 not 50', () => {
+  assert(MAX_LEVERAGE === 150);
+  const t0 = 1_700_000_000_000;
+  const st = claimFuturesFaucet(emptyFuturesState(), t0);
+  const opened = openPosition(st, {
+    symbol: 'BTC', side: 'long', margin: 10, leverage: 150,
+    stopLoss: null, takeProfit: null,
+  }, t0);
+  assert(opened.position.leverage === 150);
+  assert(Math.abs(opened.fee - 0.75) < 1e-9, 'fee 0.05% of 1500 notional');
 });
 check('futures SL/TP validation + triggers + liquidation cap', () => {
   const t0 = 1_700_000_000_000;
@@ -694,7 +727,33 @@ async function freshInstallChecks() {
   });
 }
 
-void freshInstallChecks().then(() => {
+async function marketDataChecks() {
+  // Live candles + order book parsing (Binance public REST shape),
+  // with fetch stubbed so the check is deterministic offline.
+  const realFetch = globalThis.fetch;
+  const replies: Record<string, unknown> = {
+    klines: [[1700000000000, '100', '110', '95', '105', '12.5'],
+             [1700000900000, '105', '108', '101', '102', '9']],
+    depth: { bids: [['101.9', '2.5'], ['101.8', '1']], asks: [['102.1', '3'], ['102.2', '0.5']] },
+    ticker: { priceChangePercent: '-1.58' },
+  };
+  globalThis.fetch = (async (url: string) => ({
+    ok: true,
+    json: async () => (url.includes('klines') ? replies.klines
+      : url.includes('depth') ? replies.depth : replies.ticker),
+  })) as typeof fetch;
+  try {
+    const snap = await fetchMarketSnapshot('BTC', '15m');
+    assert(!!snap && snap.candles.length === 2 && snap.lastPrice === 102);
+    assert(snap!.bids[0]!.price === 101.9 && snap!.asks[0]!.price === 102.1);
+    assert(snap!.changePct24h === -1.58);
+    pass++; results.push('PASS live candles + order book snapshot parsing');
+  } catch (e) {
+    fail++; results.push(`FAIL live candles + order book snapshot parsing: ${e instanceof Error ? e.message : String(e)}`);
+  } finally { globalThis.fetch = realFetch; }
+}
+
+void marketDataChecks().then(() => freshInstallChecks()).then(() => {
   console.log(results.join('\n'));
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail > 0) process.exit(1);

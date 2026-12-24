@@ -131,7 +131,7 @@ function addVolume(
 
 export const FAUCET_USDT = 1000;
 export const FAUCET_COOLDOWN_MS = 24 * 3600_000;
-export const MAX_LEVERAGE = 20;
+export const MAX_LEVERAGE = 150;
 export const FEE_RATE = 0.0005;        // 0.05% of notional, open + close
 export const MAINTENANCE_RATE = 0.005; // 0.5% of notional
 
