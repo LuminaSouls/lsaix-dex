@@ -33,6 +33,11 @@ const fmtPrice = (v: number, decimals: number): string =>
   v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 const fmtUsdt = (v: number): string =>
   `${v < 0 ? '-' : ''}${fmtNum(Math.abs(v), 2)} USDT`;
+// Live PnL ticks every second with the real market: signed, and
+// 4 decimals under 100 USDT so small moves are visible instead of
+// sitting at "0 USDT" between contract-price syncs.
+const fmtPnl = (v: number): string =>
+  `${v > 0 ? '+' : v < 0 ? '-' : ''}${fmtNum(Math.abs(v), Math.abs(v) < 100 ? 4 : 2)} USDT`;
 const countdown = (ms: number): string => {
   const s = Math.max(0, Math.floor(ms / 1000));
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -158,11 +163,16 @@ export function FuturesPage() {
     void refreshLive();
     const visible = () => document.visibilityState === 'visible';
     const priceId = setInterval(() => {
-      if (visible()) { void refreshPrices(); void refreshMarket(); }
+      if (visible()) void refreshPrices();
     }, 2_000);
+    // Real-market feed every second: position PnL/ROE and the
+    // live-price row tick with it, like Binance.
+    const marketId = setInterval(() => {
+      if (visible()) void refreshMarket();
+    }, 1_000);
     const acctId = setInterval(() => { if (visible()) void refreshAccount(); }, 5_000);
     const tick = setInterval(() => setNow(Date.now()), 1_000);
-    return () => { clearInterval(priceId); clearInterval(acctId); clearInterval(tick); };
+    return () => { clearInterval(priceId); clearInterval(marketId); clearInterval(acctId); clearInterval(tick); };
   }, [refreshLive, refreshPrices, refreshMarket, refreshAccount]);
 
   const maxLeverage = contractMaxLev;
@@ -200,12 +210,15 @@ export function FuturesPage() {
     && (isLimit ? limitPrice > 0 : priceSynced);
 
   const livePositions = account?.positions ?? [];
-  // PnL ticking with the 2s price poll between account reads:
-  // qty x (mark - entry), signed by direction, loss capped at the
-  // isolated margin. The contract pnlOf from the account poll
-  // re-anchors it every 5s.
+  // PnL ticking every second with the REAL market price (Binance
+  // feed), not the contract price: the contract price only moves
+  // when the keeper syncs it, so PnL marked to it sat frozen at
+  // 0 between syncs. qty x (live - entry), signed by direction,
+  // loss capped at the isolated margin. Settlement still happens
+  // at the contract price, which the keeper keeps synced to live;
+  // before the feed answers, fall back to the contract mark.
   const livePnlOf = (pos: OnchainPosition): number => {
-    const mark = prices[pos.symbol];
+    const mark = marketPrices[pos.symbol] ?? prices[pos.symbol];
     if (!mark || pos.qty <= 0) return pos.pnl;
     const raw = pos.qty * (mark - pos.entryPrice) * (pos.isLong ? 1 : -1);
     return Math.max(-pos.margin, raw);
@@ -627,7 +640,7 @@ export function FuturesPage() {
         <Stat k={t('futuresBalance')} v={address ? fmtUsdt(balance) : '—'} />
         <Stat k={t('futuresEquity')} v={address ? fmtUsdt(equity) : '—'} />
         <Stat k={t('futuresMarginUsed')} v={address ? fmtUsdt(marginUsed) : '—'} />
-        <Stat k={t('pnlLabel')} v={address ? fmtUsdt(uPnl) : '—'} />
+        <Stat k={t('pnlLabel')} v={address ? fmtPnl(uPnl) : '—'} />
       </div>
 
       <div className="card bn-card">
@@ -1068,7 +1081,7 @@ function OnchainPositionRow({ pos, mark, pnl, livePrice, controlsLocked,
           {pos.isLong ? t('longBtn') : t('shortBtn')} · {pos.leverage}x</span>
         <span className="grow" />
         <b className="num futures-pnl" style={{ color: pnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-          {fmtUsdt(pnl)} ({roe >= 0 ? '+' : ''}{roe.toFixed(2)}%)</b>
+          {fmtPnl(pnl)} ({roe >= 0 ? '+' : ''}{roe.toFixed(2)}%)</b>
       </div>
       <div className="grid cols-3" style={{ marginTop: 10 }}>
         <div className="kv"><span className="k">{t('entryPrice')}</span>
@@ -1091,12 +1104,12 @@ function OnchainPositionRow({ pos, mark, pnl, livePrice, controlsLocked,
             {pos.takeProfit !== null ? fmtPrice(pos.takeProfit, c.decimals) : '—'}</span></div>
         <div className="kv"><span className="k">{t('pnlLabel')}</span>
           <span className="v num" style={{ color: pnl >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-            {fmtUsdt(pnl)}</span></div>
+            {fmtPnl(pnl)}</span></div>
       </div>
       {drift > 0.02 && (
         <p className="small muted" style={{ marginTop: 8 }}>{ar
-          ? 'سعر العقد لسه ما اتزامنش مع سعر السوق الحي، فالصفقة بتتحرك بسعر العقد لحد ما يتحدث.'
-          : 'The contract price has not synced with the live market yet, so the position moves at the contract price until it updates.'}</p>
+          ? 'الأرباح والخسائر لحظية بسعر السوق الحي، وسعر تنفيذ العقد لسه ما اتزامنش معاه — الإغلاق بيتنفذ بسعر العقد لحد ما المزامنة التلقائية توصله للحي.'
+          : 'PnL is live at the real market price; the contract execution price has not synced to it yet — closing settles at the contract price until the automatic sync brings it to live.'}</p>
       )}
       {/* Three buttons side by side: stop-loss | take-profit | partial close */}
       <div className="bn-pos-actions" role="group"

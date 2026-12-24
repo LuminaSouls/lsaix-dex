@@ -32,6 +32,14 @@ import { fetchLivePrices } from '../futures/marketData';
 
 const fmtUsd = (v: number): string =>
   `${v < 0 ? '-' : ''}${Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+// Live PnL ticks every second with the real market: signed, and
+// 4 decimals under 100 USDT so small moves are visible instead of
+// sitting at "0 USDT" between contract-price syncs.
+const fmtPnl = (v: number): string =>
+  `${v > 0 ? '+' : v < 0 ? '-' : ''}${Math.abs(v).toLocaleString('en-US', {
+    minimumFractionDigits: Math.abs(v) < 100 ? 4 : 2,
+    maximumFractionDigits: Math.abs(v) < 100 ? 4 : 2,
+  })} USDT`;
 const fmtPrice = (v: number): string =>
   v >= 100 ? v.toLocaleString('en-US', { maximumFractionDigits: 2 })
     : v >= 1 ? v.toFixed(3) : v.toFixed(4);
@@ -198,24 +206,27 @@ function FuturesLive() {
     setAcct(null); setPositions([]); setLoadedFor(null); loadedForRef.current = null;
     setMsg(null); setErr(null);
     void load();
-    const pricePoll = setInterval(() => {
-      void loadMarkets(); void loadMarketLive();
-    }, 2_000);
+    const pricePoll = setInterval(() => { void loadMarkets(); }, 2_000);
+    // Real-market feed every second: position PnL/ROE ticks with it.
+    const marketPoll = setInterval(() => { void loadMarketLive(); }, 1_000);
     const acctPoll = setInterval(() => { void loadAccount(); }, 5_000);
     const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => { clearInterval(pricePoll); clearInterval(acctPoll); clearInterval(tick); };
+    return () => { clearInterval(pricePoll); clearInterval(marketPoll); clearInterval(acctPoll); clearInterval(tick); };
   }, [load, loadMarkets, loadMarketLive, loadAccount]);
 
   const market = markets.find((m) => m.symbol === symbol) ?? markets[0];
   const mark = market?.price ?? 0;
   const markOf = (sym: string): number =>
     markets.find((m) => m.symbol === sym)?.price ?? 0;
-  // PnL ticking with the 2s price poll between account reads:
-  // qty x (mark - entry), signed by direction, loss capped at the
-  // isolated margin. The contract pnlOf from the account poll
-  // re-anchors it every 5s.
+  // PnL ticking every second with the REAL market price (Binance
+  // feed), not the contract price: the contract price only moves
+  // when the keeper syncs it, so PnL marked to it sat frozen at
+  // 0 between syncs. qty x (live - entry), signed by direction,
+  // loss capped at the isolated margin. Settlement still happens
+  // at the contract price, which the keeper keeps synced to live;
+  // before the feed answers, fall back to the contract mark.
   const livePnlOf = (p: OnchainPosition): number => {
-    const pMark = markOf(p.symbol);
+    const pMark = marketPrices[p.symbol] ?? markOf(p.symbol);
     const qty = Number(p.qtyRaw) / 1e18;
     if (pMark <= 0 || qty <= 0) return p.pnl;
     const raw = qty * (pMark - p.entryPrice) * (p.isLong ? 1 : -1);
@@ -470,7 +481,7 @@ function FuturesLive() {
                     color: pPnl >= 0 ? colors.success : colors.danger, fontWeight: '900',
                     flexShrink: 1, minWidth: 0, textAlign: app.rtl ? 'left' : 'right',
                   }}>
-                    {pPnl >= 0 ? '+' : ''}{fmtUsd(pPnl)} USDT
+                    {fmtPnl(pPnl)}
                   </Text>
                 </Row>
                 {row(t.margin, `${fmtUsd(p.margin)} USDT`)}
@@ -483,13 +494,13 @@ function FuturesLive() {
                 {!!marketPrices[p.symbol] && pMark > 0
                   && Math.abs(marketPrices[p.symbol]! - pMark) / pMark > 0.02 && (
                   <Sub>{ar
-                    ? 'سعر العقد لسه ما اتزامنش مع سعر السوق الحي، فالصفقة بتتحرك بسعر العقد لحد ما يتحدث.'
-                    : 'The contract price has not synced with the live market yet, so the position moves at the contract price until it updates.'}</Sub>
+                    ? 'الأرباح والخسائر لحظية بسعر السوق الحي، وسعر تنفيذ العقد لسه ما اتزامنش معاه — الإغلاق بيتنفذ بسعر العقد لحد ما المزامنة التلقائية توصله للحي.'
+                    : 'PnL is live at the real market price; the contract execution price has not synced to it yet — closing settles at the contract price until the automatic sync brings it to live.'}</Sub>
                 )}
                 {row(t.liqPrice, `${fmtPrice(p.liquidationPrice)} USDT`)}
                 {p.stopLoss !== null && row(t.stopLoss, `${fmtPrice(p.stopLoss)} USDT`)}
                 {p.takeProfit !== null && row(t.takeProfit, `${fmtPrice(p.takeProfit)} USDT`)}
-                {row(t.pnl, `${pPnl >= 0 ? '+' : ''}${fmtUsd(pPnl)} USDT`)}
+                {row(t.pnl, fmtPnl(pPnl))}
                 {/* Three buttons side by side: stop-loss | take-profit | partial close */}
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
                   {([

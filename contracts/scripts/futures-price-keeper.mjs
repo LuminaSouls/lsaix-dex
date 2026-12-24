@@ -27,6 +27,10 @@
 //   node scripts/futures-price-keeper.mjs --force     # send all 20
 //                                                     # regardless of
 //                                                     # deviation
+//   node scripts/futures-price-keeper.mjs --duration 270
+//                                                     # loop ~270s then
+//                                                     # exit (GitHub
+//                                                     # Actions cron)
 //   node scripts/futures-price-keeper.mjs --threshold 0.25
 //
 // Environment:
@@ -42,6 +46,13 @@
 //   ROBINHOOD_RPC_URL    default: https://rpc.testnet.chain.robinhood.com
 //   KEEPER_INTERVAL_SEC  loop interval, default 30.
 //   PRICE_DEVIATION_PCT  send threshold in percent, default 0.1.
+//   KEEPER_MAX_AGE_SEC   heartbeat: resync a market whose on-chain
+//                        price is older than this even inside the
+//                        deviation threshold, default 150. The v2
+//                        contract rejects fills at prices older
+//                        than maxPriceAge (300s), so without the
+//                        heartbeat a quiet market would go stale
+//                        and trading would lock between moves.
 //
 // Safety checks before any send: chainId must be 46630, the signer
 // must be isOracle on the contract, and the contract's market symbols
@@ -90,6 +101,7 @@ const FUTURES_ABI = [
   "function markets(uint256) view returns (string symbol, uint256 price, bool active)",
   "function marketCount() view returns (uint256)",
   "function isOracle(address) view returns (bool)",
+  "function priceUpdatedAt(uint256) view returns (uint256)",
   "function setPrices(uint256[] ids, uint256[] prices)",
 ];
 
@@ -101,20 +113,27 @@ const opts = {
   force: args.includes("--force"),
   thresholdPct: Number(process.env.PRICE_DEVIATION_PCT || 0.1),
   intervalSec: Number(process.env.KEEPER_INTERVAL_SEC || 30),
+  maxAgeSec: Number(process.env.KEEPER_MAX_AGE_SEC || 150),
+  durationSec: 0,
 };
 const tIdx = args.indexOf("--threshold");
 if (tIdx >= 0) opts.thresholdPct = Number(args[tIdx + 1]);
+const dIdx = args.indexOf("--duration");
+if (dIdx >= 0) opts.durationSec = Number(args[dIdx + 1]);
 if (args.includes("--help") || args.includes("-h")) {
   console.log(
     "Usage: node scripts/futures-price-keeper.mjs [--dry-run] [--once] " +
-    "[--force] [--threshold <pct>]\n" +
+    "[--force] [--threshold <pct>] [--duration <sec>]\n" +
     "Env: ORACLE_PRIVATE_KEY (send only), FUTURES_ADDRESS, " +
-    "ROBINHOOD_RPC_URL, KEEPER_INTERVAL_SEC=30, PRICE_DEVIATION_PCT=0.1"
+    "ROBINHOOD_RPC_URL, KEEPER_INTERVAL_SEC=30, PRICE_DEVIATION_PCT=0.1, " +
+    "KEEPER_MAX_AGE_SEC=150"
   );
   process.exit(0);
 }
 if (!(opts.thresholdPct >= 0)) throw new Error("bad --threshold / PRICE_DEVIATION_PCT");
 if (!(opts.intervalSec >= 5)) throw new Error("KEEPER_INTERVAL_SEC must be >= 5");
+if (!(opts.maxAgeSec >= 30)) throw new Error("KEEPER_MAX_AGE_SEC must be >= 30");
+if (!(opts.durationSec >= 0)) throw new Error("bad --duration");
 
 // ------------------------------------------------------------ fetching
 async function fetchJson(url) {
@@ -257,10 +276,13 @@ function toPrice8(priceStr) {
 
 // --------------------------------------------------------------- cycle
 async function cycle(contract, signer) {
-  const [live, onChain] = await Promise.all([
+  const [live, onChain, updatedAt] = await Promise.all([
     fetchLivePrices(),
     Promise.all(MARKETS.map((m) => contract.markets(m.id))),
+    Promise.all(MARKETS.map((m) =>
+      contract.priceUpdatedAt(m.id).catch(() => null))),
   ]);
+  const nowSec = Math.floor(Date.now() / 1000);
 
   const rows = [];
   const sendIds = [];
@@ -282,11 +304,15 @@ async function cycle(contract, signer) {
     const devPct = contractPrice === 0n
       ? Infinity
       : (Math.abs(Number(live8 - contractPrice)) / Number(contractPrice)) * 100;
-    const send = opts.force || devPct >= opts.thresholdPct;
+    const upd = updatedAt[m.id];
+    const ageSec = upd === null ? null : nowSec - Number(upd);
+    const stale = ageSec !== null && (upd === 0n || ageSec >= opts.maxAgeSec);
+    const send = opts.force || devPct >= opts.thresholdPct || stale;
     if (send) { sendIds.push(m.id); sendPrices.push(live8); }
     rows.push([
       m.symbol, fmt(contractPrice), fmt(live8),
-      `${devPct.toFixed(3)}%`, hit.source, send ? "SEND" : "ok",
+      `${devPct.toFixed(3)}%`, hit.source,
+      send ? (stale && devPct < opts.thresholdPct ? "SEND(age)" : "SEND") : "ok",
     ]);
   }
 
@@ -304,7 +330,7 @@ async function cycle(contract, signer) {
     console.warn(`[keeper] WARNING: no live price for ${missing.join(", ")} — left untouched.`);
   }
   if (!sendIds.length) {
-    console.log("[keeper] all markets within threshold — nothing to send.");
+    console.log("[keeper] all markets within threshold and fresh — nothing to send.");
     return;
   }
   if (opts.dryRun) {
@@ -368,17 +394,23 @@ async function main() {
     await cycle(contract, signer);
     return;
   }
-  console.log(`[keeper] looping every ${opts.intervalSec}s (Ctrl-C to stop).`);
+  const deadline = opts.durationSec > 0 ? Date.now() + opts.durationSec * 1000 : Infinity;
+  console.log(
+    `[keeper] looping every ${opts.intervalSec}s` +
+    (opts.durationSec > 0 ? ` for ~${opts.durationSec}s (bounded run).` : " (Ctrl-C to stop).")
+  );
   let stopping = false;
   process.on("SIGINT", () => { stopping = true; console.log("\n[keeper] stopping after current cycle…"); });
-  while (!stopping) {
+  while (!stopping && Date.now() < deadline) {
     try {
       await cycle(contract, signer);
     } catch (e) {
       console.error(`[keeper] cycle failed: ${e.message}`);
     }
-    if (!stopping) await new Promise((r) => setTimeout(r, opts.intervalSec * 1000));
+    const waitMs = Math.min(opts.intervalSec * 1000, deadline - Date.now());
+    if (!stopping && waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
   }
+  if (opts.durationSec > 0) console.log("[keeper] bounded run finished.");
 }
 
 main().catch((e) => {
