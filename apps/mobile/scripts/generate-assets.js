@@ -130,8 +130,9 @@ function bannerPixel(w, h) {
   const lines = [
     { text: 'LUMINASOULS DEX', x: 430, y: 110, scale: 7 },
     { text: 'TESTNET', x: 428, y: 210, scale: 14 },
-    { text: 'SEPOLIA - TEST FUNDS ONLY', x: 424, y: 380, scale: 5 },
-    { text: 'NO REAL VALUE', x: 424, y: 440, scale: 5 },
+    { text: 'ROBINHOOD CHAIN', x: 424, y: 370, scale: 5 },
+    { text: 'TEST FUNDS ONLY', x: 424, y: 430, scale: 5 },
+    { text: 'NO REAL VALUE', x: 424, y: 490, scale: 5 },
   ];
   const mask = textMask(lines);
   const glowMask = textMask(lines.map((l) => ({ ...l, x: l.x - 3, y: l.y - 3 })));
@@ -167,7 +168,7 @@ writePngRect(path.join(repoAssets, 'testnet-badge.png'), 1200, 630, bannerPixel(
   const base = art(0.9);
   const scale = 14;
   const mask = textMask([{ text: 'TESTNET', x: Math.floor((1024 - textWidth('TESTNET', scale)) / 2), y: 830, scale }]);
-  const sub = textMask([{ text: 'SEPOLIA', x: Math.floor((1024 - textWidth('SEPOLIA', 7)) / 2), y: 950, scale: 7 }]);
+  const sub = textMask([{ text: 'ROBINHOOD CHAIN', x: Math.floor((1024 - textWidth('ROBINHOOD CHAIN', 7)) / 2), y: 950, scale: 7 }]);
   writePngRect(path.join(dir, 'splash.png'), 1024, 1024, (x, y) => {
     let col = base(x / 1024, y / 1024).slice(0, 3);
     if (mask(x, y)) col = GOLD_HI;

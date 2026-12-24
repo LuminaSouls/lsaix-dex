@@ -60,6 +60,24 @@ export async function downloadCloudBackup(token: string): Promise<string | null>
   return text;
 }
 
+/** Public address beside the ciphertext, to show which wallet was
+ *  found before asking for the registered password. */
+export function parseCloudBackupAddress(json: string): string | null {
+  try {
+    const p = JSON.parse(json) as { meta?: { address?: string }; address?: string };
+    const a = p.meta?.address ?? p.address ?? '';
+    return /^0x[0-9a-fA-F]{40}$/.test(a) ? a : null;
+  } catch { return null; }
+}
+
+/** Decrypt an already-downloaded backup with the registered password. */
+export async function restoreCloudBackupJson(
+  json: string, password: string,
+): Promise<{ kind: SecretKind; secret: string; meta: WalletMeta }> {
+  const { kind, secret, account } = await decryptPasswordBackup(json, password);
+  return { kind, secret, meta: { address: account.address, kind, createdAt: Date.now() } };
+}
+
 /** Restore = download ciphertext, decrypt locally with the backup
  *  password (throttled). Returns the secret; the caller saves it as the
  *  local wallet. A wrong password restores nothing. */

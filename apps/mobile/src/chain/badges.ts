@@ -1,5 +1,5 @@
 /** On-chain layer for LuminaBadges (ERC1155 soulbound achievement badges).
- * Sepolia only: every write asserts the trading chain (mainnet locked).
+ * Robinhood Chain Testnet only: every write asserts the trading chain (mainnet locked).
  * Claim sends the EXACT claimPriceWei read from the contract, so a wrong
  * payment amount is impossible from this app. */
 import { keccak256, toBytes, type Address, type Hash, type Hex, type LocalAccount } from 'viem';
@@ -59,14 +59,14 @@ export const demoBadgeView = (b: DemoBadge, owned: boolean, eligible: boolean): 
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const BA = badgesAbi as any;
-const pc = () => publicClient(11155111);
+const pc = () => publicClient(46630);
 const read = (functionName: string, args: unknown[] = []) =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   pc().readContract({ address: CONTRACTS.badges, abi: BA, functionName, args } as any) as Promise<any>;
 const write = (
   account: LocalAccount, functionName: string, args: unknown[] = [], value?: bigint,
 ): Promise<Hash> => {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   if (CONTRACTS.badges === ZERO) throw new Error('BADGES_NOT_DEPLOYED');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return walletClient(account).writeContract({ address: CONTRACTS.badges, abi: BA, functionName, args, value } as any);

@@ -70,7 +70,7 @@ function Root() {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: colors.gold, fontSize: 28, fontWeight: '900' }}>✦ LuminaSouls DEX</Text>
-        <Text style={{ color: colors.muted, marginTop: 8 }}>Sepolia Testnet</Text>
+        <Text style={{ color: colors.muted, marginTop: 8 }}>Robinhood Chain Testnet</Text>
       </SafeAreaView>
     );
   }

@@ -6,7 +6,7 @@
  * Usage:
  *   (cd ../../contracts && npx hardhat node)   # terminal 1
  *   node scripts/e2e-local.mjs                # terminal 2
- * Uses Hardhat's well-known local test accounts only. Never mainnet/Sepolia.
+ * Uses Hardhat's well-known local test accounts only. Never mainnet/Robinhood Chain Testnet.
  */
 import { readFileSync } from 'node:fs';
 import { createPublicClient, createWalletClient, http, parseEther, parseUnits } from 'viem';

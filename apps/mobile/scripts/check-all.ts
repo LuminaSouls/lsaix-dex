@@ -139,17 +139,19 @@ check('private key restore: valid key same address, invalid rejected', () => {
   assert(threw);
 });
 
-check('UID: every wallet has a unique UID, send-by-UID resolves, typo rejected', () => {
+check('UID: small numeric UID per wallet, resolves vs platform candidates, typo rejected', () => {
   const a = accountFromSecret('mnemonic', newMnemonic()).address;
   const b = accountFromSecret('mnemonic', newMnemonic()).address;
   const uidA = uidForAddress(a); const uidB = uidForAddress(b);
   assert(!!uidA && !!uidB && uidA !== uidB, 'UIDs must exist and differ per wallet');
+  assert(/^\d{10}$/.test(uidA!) && /^\d{10}$/.test(uidB!), 'UID is small and digits only');
   assert(uidForAddress(a.toLowerCase()) === uidA, 'same wallet, same UID');
-  assert(addressFromUid(uidA!) === a.toLowerCase(), 'UID must resolve to its wallet');
-  assert(addressFromUid(uidB!) === b.toLowerCase());
-  assert(isUidLike(uidA!.toLowerCase().replace(/-/g, ' ')), 'typed UID variants resolve');
+  assert(addressFromUid(uidA!, [a, b]) === a.toLowerCase(), 'UID resolves vs candidates');
+  assert(addressFromUid(uidB!, [a, b]) === b.toLowerCase());
+  assert(addressFromUid(uidA!) === null, 'numeric UID alone cannot encode the address');
+  assert(isUidLike(uidA!) && !isUidLike('12345'), 'numeric UID shape');
   const typo = uidA!.slice(0, -1) + (uidA!.endsWith('0') ? '1' : '0');
-  assert(addressFromUid(typo) === null, 'checksum must reject a typo UID');
+  assert(addressFromUid(typo, [a, b]) === null, 'typo UID must not resolve');
   assert(uidForAddress('not-an-address') === null && addressFromUid('LS-XXXX') === null);
   // Web and mobile ship the identical codec, so a UID shown on the
   // website resolves in the app and vice versa.
@@ -216,15 +218,15 @@ check('liquidity add + remove', () => {
   const r = demoRemoveLiquidity(s, 'SOUL', 'tUSDC', 50);
   s = r.state; assert(r.outA > 0n && r.outB > 0n);
 });
-check('faucet claims exactly 0.01 SOUL and needs Sepolia ETH for gas', () => {
+check('faucet claims exactly 0.01 SOUL and needs ETH for gas', () => {
   const before = bal(s, 'SOUL');
   s = demoFaucet(s);
   assert(bal(s, 'SOUL') === before + E18 / 100n, 'faucet must give exactly 0.01 SOUL');
   const broke = JSON.parse(JSON.stringify(s)) as typeof s;
   broke.balances.ETH = '0'; broke.lastFaucetAt = 0;
   let threw = false;
-  try { demoFaucet(broke); } catch (e) { threw = e instanceof Error && e.message === 'NO_SEPOLIA_ETH'; }
-  assert(threw, 'faucet without Sepolia ETH must be rejected');
+  try { demoFaucet(broke); } catch (e) { threw = e instanceof Error && e.message === 'NO_GAS_ETH'; }
+  assert(threw, 'faucet without ETH must be rejected');
 });
 check('faucet cooldown is exactly 24h per wallet', () => {
   let threw = false;

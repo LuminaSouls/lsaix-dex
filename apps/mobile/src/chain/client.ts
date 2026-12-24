@@ -1,6 +1,6 @@
-/** viem on-chain layer. Sepolia trading only; mainnet client is read-only. */
+/** viem on-chain layer. Robinhood Chain Testnet trading only; mainnet client is read-only. */
 import { createPublicClient, createWalletClient, http, type Address, type Hash, type LocalAccount } from 'viem';
-import { sepolia, mainnet } from 'viem/chains';
+import { robinhoodTestnet, mainnet } from 'viem/chains';
 import { chainById, assertTradingChain, type ChainId } from '../config/chains';
 import { ACTIVE_FAUCET, CONTRACTS, OWNER_ADDRESS, ZERO, faucetIsV2 } from '../config/contracts';
 import { allTokens, tokenByAddress, tokenBySymbol, POOL_PAIRS, type TokenSymbol } from '../config/tokens';
@@ -15,7 +15,7 @@ export const publicClient = (chainId: ChainId) => {
   let cl = clients.get(chainId);
   if (!cl) {
     cl = createPublicClient({
-      chain: chainId === 1 ? mainnet : sepolia,
+      chain: chainId === 1 ? mainnet : robinhoodTestnet,
       transport: http(chainById(chainId).rpcUrl, { batch: true }),
       batch: { multicall: true }, cacheTime: 4_000,
     });
@@ -27,12 +27,12 @@ export const publicClient = (chainId: ChainId) => {
 export async function fetchBalances(chainId: ChainId, address: Address): Promise<Record<string, bigint>> {
   const client = publicClient(chainId);
   // Per-token resilience: one failing ERC20 read must not wipe every
-  // balance (incl. native Sepolia ETH) back to the initial zeros — that
+  // balance (incl. native ETH) back to the initial zeros — that
   // wrongly disabled the faucet for wallets that do hold ETH.
   const entries = await Promise.all(allTokens().map(async (t): Promise<[string, bigint]> => {
     try {
       if (t.native) return [t.symbol, await client.getBalance({ address })];
-      if (t.address && t.address !== ZERO && chainId === 11155111) {
+      if (t.address && t.address !== ZERO && chainId === 46630) {
         return [t.symbol, await client.readContract({ address: t.address, abi: erc20Abi, functionName: 'balanceOf', args: [address] })];
       }
     } catch { /* keep 0 for this token only; the rest still load */ }
@@ -42,7 +42,7 @@ export async function fetchBalances(chainId: ChainId, address: Address): Promise
 }
 export interface OnChainPool { pair: Address; a: TokenSymbol; b: TokenSymbol; reserveA: bigint; reserveB: bigint; lpTotal: bigint; lpMine: bigint; }
 export async function fetchPools(address: Address | null): Promise<OnChainPool[]> {
-  const client = publicClient(11155111);
+  const client = publicClient(46630);
   // Parallel + per-pool resilience: previously one failing pair read threw
   // and refresh() discarded every pool, hiding real LP positions.
   // Configured pairs PLUS every pool actually created on the factory whose
@@ -92,7 +92,7 @@ export interface ChainQuote {
 }
 async function readReserveIn(from: TokenSymbol, to: TokenSymbol): Promise<bigint> {
   try {
-    const c = publicClient(11155111);
+    const c = publicClient(46630);
     const pair = await c.readContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'getPair',
       args: [pathAddr(from), pathAddr(to)] });
     if (!pair || pair === ZERO) return 0n;
@@ -106,7 +106,7 @@ async function readReserveIn(from: TokenSymbol, to: TokenSymbol): Promise<bigint
 /** Best of direct + hub routes (SOUL/tUSDC/WETH). Router getAmountsOut already
  * includes the 2.5% project fee, so quotes match execution. */
 export async function onChainQuote(from: TokenSymbol, to: TokenSymbol, amountIn: bigint): Promise<ChainQuote> {
-  const client = publicClient(11155111);
+  const client = publicClient(46630);
   const norm = (x: TokenSymbol) => (x === 'ETH' ? 'WETH' : x);
   const f = norm(from), t = norm(to);
   if (f === t) return { amountOut: amountIn, route: [from, to], feeSoul: 0n, reserveIn: 0n, priceImpactPct: 0, recommendedMaxIn: 0n, hardMaxIn: 0n };
@@ -138,11 +138,11 @@ export async function onChainQuote(from: TokenSymbol, to: TokenSymbol, amountIn:
 }
 export async function fetchFeeBps(): Promise<number> {
   if (CONTRACTS.router === ZERO) return 250;
-  const v = await publicClient(11155111).readContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'feeBps' });
+  const v = await publicClient(46630).readContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'feeBps' });
   return Number(v);
 }
 export async function readCustomToken(address: Address): Promise<{ symbol: string; name: string; decimals: number }> {
-  const c = publicClient(11155111);
+  const c = publicClient(46630);
   const [symbol, decimals] = await Promise.all([
     c.readContract({ address, abi: erc20Abi, functionName: 'symbol' }),
     c.readContract({ address, abi: erc20Abi, functionName: 'decimals' }),
@@ -161,11 +161,11 @@ export async function fetchFaucetTokens(): Promise<FaucetTokenInfo[] | null> {
   if (ACTIVE_FAUCET === ZERO) return null;
   try {
     if (faucetIsV2) {
-      const [tokens, amounts, mintFlags] = await publicClient(11155111).readContract({
+      const [tokens, amounts, mintFlags] = await publicClient(46630).readContract({
         address: ACTIVE_FAUCET, abi: faucetV2Abi, functionName: 'getFaucetTokens' });
       return tokens.map((token, i) => ({ token, amount: amounts[i] ?? 0n, mintOnClaim: !!mintFlags[i] }));
     }
-    const [tokens, amounts] = await publicClient(11155111).readContract({
+    const [tokens, amounts] = await publicClient(46630).readContract({
       address: ACTIVE_FAUCET, abi: faucetAbi, functionName: 'getFaucetTokens' });
     return tokens.map((token, i) => ({ token, amount: amounts[i] ?? 0n, mintOnClaim: false }));
   } catch { return null; }
@@ -176,7 +176,7 @@ export interface FaucetInventoryItem extends FaucetTokenInfo {
 }
 export async function fetchFaucetInventory(): Promise<FaucetInventoryItem[]> {
   const infos = (await fetchFaucetTokens()) ?? [];
-  const c = publicClient(11155111);
+  const c = publicClient(46630);
   return Promise.all(infos.filter((x) => x.amount > 0n).map(async (info) => {
     const [faucetBalance, ownerBalance] = await Promise.all([
       c.readContract({ address: info.token, abi: erc20Abi, functionName: 'balanceOf', args: [ACTIVE_FAUCET] }).catch(() => 0n),
@@ -189,14 +189,14 @@ export async function fetchFaucetInventory(): Promise<FaucetInventoryItem[]> {
 }
 const pathAddr = (s: TokenSymbol): Address => (s === 'ETH' ? CONTRACTS.weth : (tokenBySymbol(s).address as Address));
 export const walletClient = (account: LocalAccount) =>
-  createWalletClient({ account, chain: sepolia, transport: http(chainById(11155111).rpcUrl) });
+  createWalletClient({ account, chain: robinhoodTestnet, transport: http(chainById(46630).rpcUrl) });
 export async function waitTx(hash: Hash): Promise<'success' | 'reverted'> {
-  const receipt = await publicClient(11155111).waitForTransactionReceipt({ hash, timeout: 120_000 });
+  const receipt = await publicClient(46630).waitForTransactionReceipt({ hash, timeout: 120_000 });
   return receipt.status;
 }
 export async function ensureAllowance(account: LocalAccount, token: Address, spender: Address, amount: bigint): Promise<Hash | null> {
-  assertTradingChain(11155111);
-  const c = publicClient(11155111);
+  assertTradingChain(46630);
+  const c = publicClient(46630);
   const current = await c.readContract({ address: token, abi: erc20Abi, functionName: 'allowance', args: [account.address, spender] });
   if (current >= amount) return null;
   const hash = await walletClient(account).writeContract({ address: token, abi: erc20Abi, functionName: 'approve', args: [spender, amount] });
@@ -206,14 +206,14 @@ export async function ensureAllowance(account: LocalAccount, token: Address, spe
   return hash;
 }
 async function requireBalance(account: LocalAccount, sym: TokenSymbol, amount: bigint): Promise<void> {
-  const c = publicClient(11155111);
+  const c = publicClient(46630);
   const bal = sym === 'ETH'
     ? await c.getBalance({ address: account.address })
     : await c.readContract({ address: pathAddr(sym), abi: erc20Abi, functionName: 'balanceOf', args: [account.address] });
   if (bal < amount) throw new Error('TRANSFER_FROM_FAILED');
 }
 export async function swapOnChain(account: LocalAccount, from: TokenSymbol, to: TokenSymbol, amountIn: bigint, minOut: bigint, route?: TokenSymbol[], deadlineMin = 20): Promise<Hash> {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   const w = walletClient(account);
   const dl = BigInt(Math.floor(Date.now() / 1000) + deadlineMin * 60);
   const path = (route && route.length >= 2 ? route : [from, to]).map(pathAddr);
@@ -221,7 +221,7 @@ export async function swapOnChain(account: LocalAccount, from: TokenSymbol, to: 
   // Platform fee is collected in SOUL: when neither side is SOUL it is
   // charged on top from the SOUL balance, so approve SOUL to the router.
   if (from !== 'SOUL' && to !== 'SOUL') {
-    const feeSoul = await publicClient(11155111).readContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'getSoulFeeExactIn', args: [amountIn, path] });
+    const feeSoul = await publicClient(46630).readContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'getSoulFeeExactIn', args: [amountIn, path] });
     if (feeSoul > 0n) { await requireBalance(account, 'SOUL', feeSoul); await ensureAllowance(account, CONTRACTS.soul, CONTRACTS.router, feeSoul); }
   }
   if (from === 'ETH') return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'swapExactETHForTokens', args: [minOut, path, account.address, dl], value: amountIn });
@@ -234,7 +234,7 @@ export async function swapOnChain(account: LocalAccount, from: TokenSymbol, to: 
  *  the typed ratio differs from the pool ratio. New pool keeps desired. */
 async function optimalAmounts(a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint): Promise<[bigint, bigint]> {
   try {
-    const c = publicClient(11155111);
+    const c = publicClient(46630);
     const pair = await c.readContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'getPair', args: [pathAddr(a), pathAddr(b)] });
     if (!pair || pair === ZERO) return [amtA, amtB];
     const [reserves, token0] = await Promise.all([
@@ -251,7 +251,7 @@ async function optimalAmounts(a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB
   } catch { return [amtA, amtB]; }
 }
 export async function addLiquidityOnChain(account: LocalAccount, a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint, slippagePct: number): Promise<Hash> {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   const w = walletClient(account);
   const min = (v: bigint) => v * BigInt(Math.round((100 - slippagePct) * 100)) / 10000n;
   if (a === 'ETH' || b === 'ETH') {
@@ -271,7 +271,7 @@ export async function addLiquidityOnChain(account: LocalAccount, a: TokenSymbol,
   return w.writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'addLiquidity', args: [pathAddr(a), pathAddr(b), optA, optB, min(optA), min(optB), account.address, deadline()] });
 }
 export async function removeLiquidityOnChain(account: LocalAccount, pool: OnChainPool, pct: number): Promise<Hash> {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   const liquidity = pool.lpMine * BigInt(Math.round(pct * 100)) / 10000n;
   await ensureAllowance(account, pool.pair, CONTRACTS.router, liquidity);
   const usesEth = pool.a === 'WETH' || pool.b === 'WETH';
@@ -282,24 +282,24 @@ export async function removeLiquidityOnChain(account: LocalAccount, pool: OnChai
   return walletClient(account).writeContract({ address: CONTRACTS.router, abi: routerAbi, functionName: 'removeLiquidity', args: [pathAddr(pool.a), pathAddr(pool.b), liquidity, 0n, 0n, account.address, deadline()] });
 }
 export async function createPairOnChain(account: LocalAccount, a: TokenSymbol, b: TokenSymbol): Promise<Hash> {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   // Existing pair: createPair would revert PairExists — adding liquidity
   // to it is the correct flow, so report success without a transaction.
-  const existing = await publicClient(11155111).readContract({
+  const existing = await publicClient(46630).readContract({
     address: CONTRACTS.factory, abi: factoryAbi, functionName: 'getPair', args: [pathAddr(a), pathAddr(b)],
   }).catch(() => ZERO);
   if (existing && existing !== ZERO) return '0x0000000000000000000000000000000000000000000000000000000000000000' as Hash;
   return walletClient(account).writeContract({ address: CONTRACTS.factory, abi: factoryAbi, functionName: 'createPair', args: [pathAddr(a), pathAddr(b)] });
 }
 export async function faucetOnChain(account: LocalAccount): Promise<Hash> {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   if (ACTIVE_FAUCET === ZERO) throw new Error('FAUCET_NOT_DEPLOYED');
   return walletClient(account).writeContract({ address: ACTIVE_FAUCET, abi: activeFaucetAbi(), functionName: 'claim' } as never);
 }
-/** Estimated network fee (wei) for a faucet claim tx on Sepolia. */
+/** Estimated network fee (wei) for a faucet claim tx on Robinhood Chain Testnet. */
 /** Refill funded faucet tokens (SOUL) from the project wallet only. */
 export async function refillFaucetOnChain(account: LocalAccount, items: { token: Address; amount: bigint }[]): Promise<Hash> {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   if (account.address.toLowerCase() !== OWNER_ADDRESS.toLowerCase()) throw new Error('OWNER_ONLY');
   let last: Hash | null = null;
   for (const item of items) {
@@ -314,7 +314,7 @@ export async function refillFaucetOnChain(account: LocalAccount, items: { token:
 export async function estimateFaucetFeeWei(account: Address): Promise<bigint | null> {
   if (ACTIVE_FAUCET === ZERO) return null;
   try {
-    const c = publicClient(11155111);
+    const c = publicClient(46630);
     const [gas, gasPrice] = await Promise.all([
       c.estimateContractGas({ address: ACTIVE_FAUCET, abi: activeFaucetAbi(), functionName: 'claim', account } as never),
       c.getGasPrice(),
@@ -324,7 +324,7 @@ export async function estimateFaucetFeeWei(account: Address): Promise<bigint | n
 }
 export async function faucetStatus(address: Address): Promise<{ cooldownSec: bigint; lastClaimSec: bigint } | null> {
   if (ACTIVE_FAUCET === ZERO) return null;
-  const c = publicClient(11155111);
+  const c = publicClient(46630);
   const [cooldownSec, lastClaimSec] = await Promise.all([
     c.readContract({ address: ACTIVE_FAUCET, abi: activeFaucetAbi(), functionName: 'cooldown' } as never),
     c.readContract({ address: ACTIVE_FAUCET, abi: activeFaucetAbi(), functionName: 'lastClaimAt', args: [address] } as never),
@@ -332,7 +332,7 @@ export async function faucetStatus(address: Address): Promise<{ cooldownSec: big
   return { cooldownSec, lastClaimSec };
 }
 export async function sendOnChain(account: LocalAccount, sym: TokenSymbol, to: Address, amount: bigint): Promise<Hash> {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   if (!/^0x[0-9a-fA-F]{40}$/.test(to) || amount <= 0n) throw new Error('INVALID_RECIPIENT_OR_AMOUNT');
   if (sym === 'ETH') return walletClient(account).sendTransaction({ to, value: amount });
   return walletClient(account).writeContract({ address: pathAddr(sym), abi: erc20Abi, functionName: 'transfer', args: [to, amount] });
