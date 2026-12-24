@@ -19,7 +19,7 @@ import {
 import {
   loadDemo, saveDemo, resetDemo, demoSwap, demoAddLiquidity, demoRemoveLiquidity, demoFaucet, demoSend,
   demoStake, demoUnstake, demoClaimRewards, demoClaimStakingPoints, demoCheckIn, demoSubmitSocial,
-  demoReviewSocial, demoCreateCode, demoDeactivateCode, demoRedeemCode, demoAwardManual, demoClaimReferral, codeHashOf,
+  demoReviewSocial, demoSubmitDiscord, demoReviewDiscord, demoCreateCode, demoDeactivateCode, demoRedeemCode, demoAwardManual, demoClaimReferral, codeHashOf,
   demoCreateToken, demoCreatePresale, demoContribute, demoFinalize, demoClaimPresale,
   demoRefundPresale, demoCancelPresale, demoModAction, demoConfiscate, demoModRecordOf,
   demoRecordInvalidCode, demoCaseOf, demoSubmitAppeal, demoEscrowAdmin,
@@ -31,7 +31,7 @@ import {
   createPairOnChain, faucetOnChain, sendOnChain, waitTx, fetchFeeBps, readCustomToken,
   type OnChainPool,
 } from '../chain/client';
-import { isPlausibleHandle, isPlausiblePromoCode, isTxHash, normalizePromoCode, safeHttpsUrl, sanitizeSymbol, sanitizeText } from '../utils/security';
+import { isPlausibleDiscordId, isPlausibleHandle, isPlausiblePromoCode, isTxHash, normalizePromoCode, safeHttpsUrl, sanitizeSymbol, sanitizeText } from '../utils/security';
 import * as R from '../chain/rewards';
 import * as L from '../chain/launch';
 import * as M from '../chain/moderation';
@@ -112,6 +112,7 @@ interface Ctx {
   doClaimStakingPoints: (id: number) => Promise<void>;
   doCheckIn: () => Promise<void>;
   doSubmitSocial: (handle: string) => Promise<void>;
+  doSubmitDiscord: (discordId: string) => Promise<void>;
   doRedeemCode: (code: string) => Promise<void>;
   doClaimReferral: (referrer: Address) => Promise<void>;
   doRegisterReferralCode: () => Promise<void>;
@@ -120,6 +121,7 @@ interface Ctx {
   doCreateCode: (code: string, points: number, maxUsers: number, expiryDays: number) => Promise<string>;
   doDeactivateCode: (hash: string) => Promise<void>;
   doReviewSocial: (user: Address, approve: boolean) => Promise<void>;
+  doReviewDiscord: (user: Address, approve: boolean) => Promise<void>;
   doAwardPoints: (user: Address, amount: number) => Promise<void>;
   doFaucetPause: (pause: boolean) => Promise<void>;
   doFaucetConfig: (soul: number, usdc: number, cooldownHours: number) => Promise<void>;
@@ -698,6 +700,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (demoMode) await demoAction('social', handle, (s) => demoSubmitSocial(s, handle));
       else { requireTrading(); await runTx('social', handle, async () => R.submitSocialOnChain(requireAccount(), handle)); }
     },
+    doSubmitDiscord: async (discordId) => {
+      if (!isPlausibleDiscordId(discordId)) throw new Error('INVALID_HANDLE');
+      discordId = discordId.trim().replace(/^@/, '');
+      if (demoMode) await demoAction('discord', discordId, (s) => demoSubmitDiscord(s, discordId));
+      else { requireTrading(); await runTx('discord', discordId, async () => R.submitDiscordOnChain(requireAccount(), discordId)); }
+    },
     doRedeemCode: async (code) => {
       if (!isPlausiblePromoCode(code)) throw new Error('CODE_INVALID_ATTEMPT');
       code = normalizePromoCode(code);
@@ -765,6 +773,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       requireAdmin();
       if (demoMode) await demoAction(approve ? 'approveSocial' : 'rejectSocial', user.slice(0, 10), (s) => demoReviewSocial(s, approve));
       else { requireTrading(); await runTx(approve ? 'approveSocial' : 'rejectSocial', user.slice(0, 10), async () => approve ? R.approveSocialOnChain(requireAccount(), user) : R.rejectSocialOnChain(requireAccount(), user)); }
+    },
+    doReviewDiscord: async (user, approve) => {
+      requireAdmin();
+      if (demoMode) await demoAction(approve ? 'approveDiscord' : 'rejectDiscord', user.slice(0, 10), (s) => demoReviewDiscord(s, approve));
+      else { requireTrading(); await runTx(approve ? 'approveDiscord' : 'rejectDiscord', user.slice(0, 10), async () => approve ? R.approveDiscordOnChain(requireAccount(), user) : R.rejectDiscordOnChain(requireAccount(), user)); }
     },
     doAwardPoints: async (user, amount) => {
       requireAdmin();

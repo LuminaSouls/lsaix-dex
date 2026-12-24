@@ -398,6 +398,8 @@ export const redeemCodeOnchain = (code: string) =>
   write(CONTRACTS.points, pointsAbi as never, 'redeemCode', [code.trim().toUpperCase()]);
 export const submitSocialOnchain = (handle: string) =>
   write(CONTRACTS.points, pointsAbi as never, 'submitSocialClaim', [handle.trim()]);
+export const submitDiscordOnchain = (discordId: string) =>
+  write(CONTRACTS.points, pointsAbi as never, 'submitDiscordClaim', [discordId.trim()]);
 export const createCodeOnchain = (code: string, points: number, maxRedemptions: number, expiryDays: number) =>
   write(CONTRACTS.points, pointsAbi as never, 'createCode', [
     keccak256(toBytes(code.trim().toUpperCase())), BigInt(points), BigInt(maxRedemptions),

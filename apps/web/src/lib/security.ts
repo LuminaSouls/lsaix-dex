@@ -45,6 +45,11 @@ export const isPlausiblePromoCode = (v: string): boolean =>
 export const isPlausibleHandle = (v: string): boolean =>
   /^@?[A-Za-z0-9_]{1,15}$/.test(v.trim());
 
+/** Discord username (2-32 chars: letters/digits/_/.), legacy name#1234,
+ *  or numeric user ID (snowflake). Optional leading @. */
+export const isPlausibleDiscordId = (v: string): boolean =>
+  /^@?[A-Za-z0-9_.]{2,32}(#[0-9]{4})?$/.test(v.trim());
+
 /** Promo code from the WebCrypto CSPRNG: 12 chars over a 32-symbol alphabet
  *  = 60 bits, modulo-unbiased (256 % 32 === 0). Format LS-XXXX-XXXX-XXXX. */
 export function generatePromoCode(): string {
