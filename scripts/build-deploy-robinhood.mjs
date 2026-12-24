@@ -80,6 +80,7 @@ button:disabled{opacity:.45}.wide{width:100%}.muted{color:#c9bce6;line-height:1.
 <a href="https://faucet.testnet.chain.robinhood.com" target="_blank" rel="noopener noreferrer" style="color:#f5c451">faucet.testnet.chain.robinhood.com</a>.
 التوقيع من محفظتك في المتصفح — الصفحة ما بتطلبش كلمات استرداد ولا مفتاح خاص أبدًا. في الآخر دوس «انسخ كل العناوين» والصقه في الشات، ولو حصل خطأ في النص الزر بيبقى شغال باللي اتنشر.</p>
 <button class="primary wide" id="connect">توصيل المحفظة</button>
+<a href="https://metamask.app.link/dapp/dex.luminasouls.xyz/deploy-robinhood/" style="display:block;text-align:center;margin-top:10px;color:#f5c451;font-weight:800">لو OKX رفضت المعاملة: افتح الصفحة دي جوه MetaMask</a>
 <p id="status" class="muted"></p>
 <button class="primary wide" id="run" disabled>انشر الكل</button>
 <button class="wide" id="copyAll" disabled>انسخ كل العناوين</button>
@@ -167,36 +168,64 @@ function confirmStep(title){
 }
 async function send(title,to,data,value){
   if(!(await confirmStep(title)))throw new Error('رفض المستخدم: '+title);
-  var base={from:account,data:data,chainId:CHAIN_HEX,
+  // NOTE: no chainId field here — eth_sendTransaction params do not include
+  // it (EIP-1193), and strict wallets (OKX on custom chains) reject the
+  // whole request as "Transaction data is unavailable" when it is present.
+  var base={from:account,data:data,
     value:'0x'+BigInt(value||0).toString(16)};
   if(to)base.to=to;
   // Preflight on the official RPC: surface reverts before the wallet opens,
-  // and get explicit gas + gasPrice so OKX never has to fetch/simulate tx
-  // data for chain 46630 itself (that is what produced
-  // "Transaction data is unavailable" / "Network error" in OKX).
+  // and get explicit gas + gasPrice + nonce so OKX never has to
+  // fetch/simulate tx data for chain 46630 itself (its backend cannot, and
+  // that is what produced "Transaction data is unavailable" / "Network
+  // error" / cancelled transactions in OKX even with gas supplied).
   var est=BigInt(await directRpc('eth_estimateGas',[base]));
   var gas='0x'+(est*130n/100n+21000n).toString(16);
   var gp=BigInt(await directRpc('eth_gasPrice',[]));
   if(gp<10000000n)gp=10000000n; // 0.01 gwei floor, the testnet flat price
   var gasPrice='0x'+(gp*120n/100n).toString(16);
-  // Attempt order: legacy gasPrice (best OKX/custom-chain support), then
-  // EIP-1559, then minimal. A fallback only runs when OKX errored before
-  // returning a hash with a data/network/internal error — never after a
-  // plain user rejection, so nothing can be sent twice by accident.
-  var attempts=[
-    Object.assign({},base,{gas:gas,gasPrice:gasPrice}),
-    Object.assign({},base,{gas:gas,maxFeePerGas:'0x'+(gp*240n/100n).toString(16),maxPriorityFeePerGas:'0x0'}),
-    base
-  ];
+  var nonce=await directRpc('eth_getTransactionCount',[account,'pending']);
+  function isUserReject(e){return e&&(e.code===4001||/user (rejected|denied|cancel)/i.test(String(e.message||e)))}
+  function isRetryable(e){
+    var msg=String((e&&e.message)||e);
+    return !isUserReject(e)&&(/unavailable|network|internal|not supported|unsupported|method not found|32601|32603|503|timeout/i.test(msg)||(e&&(e.code===-32603||e.code===-32601||e.code===4200)));
+  }
   var hash=null,lastErr=null;
-  for(var i=0;i<attempts.length;i++){
-    try{hash=await rpc('eth_sendTransaction',[attempts[i]]);break}
-    catch(e){
-      lastErr=e;
-      var msg=String((e&&e.message)||e);
-      var retryable=/unavailable|network|internal|32603|503|timeout/i.test(msg)||(e&&e.code===-32603);
-      if(!retryable||i===attempts.length-1)throw e;
-      log('المحفظة رفضت الصيغة '+(i+1)+' ('+msg+') — بجرب صيغة تانية، أكد في المحفظة','err');
+  // Route 1 (the alternative that bypasses OKX's broken custom-chain
+  // backend entirely): ask the wallet only to SIGN the fully-specified tx
+  // (eth_signTransaction, chainId belongs here), then broadcast the signed
+  // raw tx ourselves through the official RPC. OKX never has to fetch tx
+  // data, estimate, simulate, or broadcast on chain 46630.
+  try{
+    var signed=await rpc('eth_signTransaction',[Object.assign({},base,
+      {gas:gas,gasPrice:gasPrice,nonce:nonce,chainId:CHAIN_HEX})]);
+    if(typeof signed!=='string'||!/^0x[0-9a-fA-F]+$/.test(signed))throw new Error('wallet returned no signed tx');
+    hash=await directRpc('eth_sendRawTransaction',[signed]);
+    log('اتوقعت في المحفظة واتذاعت من الصفحة عبر RPC الرسمي');
+  }catch(e){
+    lastErr=e;
+    if(!isRetryable(e))throw e;
+    log('التوقيع المباشر مش متاح في المحفظة دي ('+String((e&&e.message)||e)+') — بجرب الإرسال العادي، أكد في المحفظة','err');
+  }
+  // Route 2: plain eth_sendTransaction variants (no chainId field), each
+  // fully specified with nonce+gas so the wallet fetches nothing itself.
+  // A fallback only runs when the wallet errored before returning a hash
+  // with a data/network/internal error — never after a user rejection, so
+  // nothing can be sent twice by accident.
+  if(!hash){
+    var attempts=[
+      Object.assign({},base,{gas:gas,gasPrice:gasPrice,nonce:nonce}),
+      Object.assign({},base,{gas:gas,nonce:nonce,maxFeePerGas:'0x'+(gp*240n/100n).toString(16),maxPriorityFeePerGas:'0x0'}),
+      Object.assign({},base,{gas:gas,nonce:nonce}),
+      base
+    ];
+    for(var i=0;i<attempts.length;i++){
+      try{hash=await rpc('eth_sendTransaction',[attempts[i]]);break}
+      catch(e){
+        lastErr=e;
+        if(!isRetryable(e)||i===attempts.length-1)throw new Error(String((e&&e.message)||e)+' — لو OKX لسه بترفض: احذف شبكة Robinhood المخصصة من OKX ووصّل تاني، أو افتح الصفحة جوه MetaMask من الرابط اللي فوق');
+        log('المحفظة رفضت الصيغة '+(i+1)+' ('+String((e&&e.message)||e)+') — بجرب صيغة تانية، أكد في المحفظة','err');
+      }
     }
   }
   if(!hash)throw lastErr||new Error('no tx hash');
