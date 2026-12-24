@@ -10,16 +10,18 @@ import { CONTRACTS, ZERO } from '../config';
 import { badgesAbi } from '../abi';
 import { safeHttpsUrl, sanitizeText } from './security';
 import { publicClient, getWalletClient, requireTradingWallet } from './wallet';
-import type { BadgeParams, DemoBadge } from './demo';
 
-export type { BadgeParams };
+export interface BadgeParams {
+  name: string; description: string; imageURI: string; conditionType: number;
+  threshold: bigint; claimPriceWei: bigint; maxSupply: bigint;
+  claimStart: bigint; claimEnd: bigint; active: boolean;
+}
 export interface BadgeView {
   id: number; name: string; description: string; imageURI: string;
   conditionType: number; threshold: bigint; claimPriceWei: bigint;
   maxSupply: bigint; minted: bigint; claimStart: bigint; claimEnd: bigint;
   active: boolean; owned: boolean;
   eligible: boolean | null; canClaim: boolean | null; whitelisted: boolean | null;
-  demo: boolean;
 }
 
 /** Strictly validated small raster data URI (admin may store one on-chain
@@ -46,23 +48,13 @@ export function badgeMetadataHash(p: BadgeParams): Hex {
 export const thresholdDecimals = (conditionType: number): number =>
   conditionType === 2 ? 6 : conditionType === 3 ? 18 : 0;
 
-export const demoBadgeView = (b: DemoBadge, owned: boolean, eligible: boolean): BadgeView => ({
-  id: b.id, name: sanitizeText(b.name, 120), description: sanitizeText(b.description, 400),
-  imageURI: safeBadgeImageUri(b.imageURI), conditionType: b.conditionType,
-  threshold: BigInt(b.threshold || '0'), claimPriceWei: BigInt(b.claimPriceWei || '0'),
-  maxSupply: BigInt(b.maxSupply || '0'), minted: BigInt(b.minted),
-  claimStart: BigInt(b.claimStart), claimEnd: BigInt(b.claimEnd),
-  active: b.active, owned, eligible, canClaim: null,
-  whitelisted: null, demo: true,
-});
-
 const read = <T>(functionName: string, args: unknown[] = []): Promise<T> =>
   publicClient.readContract({
     address: CONTRACTS.badges, abi: badgesAbi as never, functionName, args,
   } as never) as Promise<T>;
 
 async function write(functionName: string, args: unknown[], value?: bigint): Promise<Hash> {
-  if (CONTRACTS.badges === ZERO) throw new Error('BADGES_NOT_DEPLOYED');
+  if (CONTRACTS.badges === ZERO) throw new Error('BADGES_UNAVAILABLE');
   await requireTradingWallet();
   // Omit `account`: passing the address string makes viem use
   // eth_sendTransaction (node-managed) instead of local signing +
@@ -87,7 +79,7 @@ const badgeTuple = (raw: unknown): unknown[] => {
 
 const MAX_BADGES = 200;
 export async function fetchBadges(user: Address | null): Promise<BadgeView[]> {
-  if (CONTRACTS.badges === ZERO) throw new Error('BADGES_NOT_DEPLOYED');
+  if (CONTRACTS.badges === ZERO) throw new Error('BADGES_UNAVAILABLE');
   const count = Number(await read<bigint>('badgeCount'));
   const n = Math.min(Number.isFinite(count) ? count : 0, MAX_BADGES);
   const ids = Array.from({ length: n }, (_, i) => i + 1);
@@ -118,7 +110,6 @@ export async function fetchBadges(user: Address | null): Promise<BadgeView[]> {
         eligible: typeof eligible === 'boolean' ? eligible : null,
         canClaim: typeof canClaim === 'boolean' ? canClaim : null,
         whitelisted: typeof whitelisted === 'boolean' ? whitelisted : null,
-        demo: false,
       };
     } catch { return null; }
   }));

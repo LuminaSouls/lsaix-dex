@@ -144,9 +144,12 @@ let tokenFlight: Promise<string> | null = null;
 /** Ask for Drive appData access. This only authorizes the optional
  *  backup file; it does not sign the user into the DEX. */
 export function ensureDriveToken(): Promise<string> {
-  if (cachedToken && Date.now() < cachedTokenExpiresAt - 30_000) {
-    return Promise.resolve(cachedToken);
-  }
+  // Never reuse a cached token: every explicit Drive action asks
+  // Google to show the account picker, so picking the wrong Gmail
+  // ("no backup found") can always be corrected by choosing another
+  // account, and a locked wallet never silently reuses a previous
+  // Google session to find/restore a backup on its own.
+  cachedToken = null; cachedTokenExpiresAt = 0;
   tokenFlight ??= (async (): Promise<string> => {
     await loadGis();
     return new Promise<string>((resolve, reject) => {
@@ -168,7 +171,7 @@ export function ensureDriveToken(): Promise<string> {
         },
         error_callback: () => reject(new Error('DRIVE_CANCELLED')),
       });
-      client.requestAccessToken();
+      client.requestAccessToken({ prompt: 'select_account' });
     });
   })().finally(() => { tokenFlight = null; });
   return tokenFlight;

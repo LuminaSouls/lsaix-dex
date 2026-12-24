@@ -18,7 +18,7 @@ import { keccak256, toBytes } from 'viem';
 export type Tier = 'OG' | 'WL' | 'FCFS' | 'RANDOM' | null;
 export interface LeaderboardEntry {
   address: string; points: number; checkIns: number;
-  banned?: boolean; escrowUnresolved?: boolean; demo?: boolean;
+  banned?: boolean; escrowUnresolved?: boolean;
 }
 export interface EligibilityConfig { minPoints: number; minCheckIns: number; }
 export const DEFAULT_ELIGIBILITY: EligibilityConfig = { minPoints: 100, minCheckIns: 1 };
@@ -87,26 +87,6 @@ export function drawRandomWinners(
 export const toCsv = (rows: { rank?: number; address: string; points: number; tier: string }[]): string =>
   ['rank,address,points,tier',
     ...rows.map((r) => `${r.rank ?? ''},${r.address},${r.points},${r.tier}`)].join('\n');
-
-/** Deterministic simulated leaderboard (demo only, labeled as such):
- *  850 entries so all tiers + the random pool are demonstrable. */
-export function demoLeaderboard(myAddress: string | null, myPoints: number, myCheckIns: number): LeaderboardEntry[] {
-  const rand = seededRandom('lumina-demo-leaderboard', 'demo');
-  const out: LeaderboardEntry[] = [];
-  for (let i = 0; i < 850; i++) {
-    const addr = `0x${(i + 1).toString(16).padStart(40, '0')}`;
-    out.push({
-      address: addr,
-      points: Math.max(0, Math.round(20000 * Math.exp(-i / 230) + rand() * 300)),
-      checkIns: Math.max(0, Math.round(30 * Math.exp(-i / 300) + rand() * 5)),
-      banned: i === 17, escrowUnresolved: i === 42, demo: true,
-    });
-  }
-  if (myAddress) {
-    out.push({ address: myAddress, points: myPoints, checkIns: myCheckIns, demo: true });
-  }
-  return out;
-}
 
 export const LB_CONFIG_KEY = 'lsaix.leaderboardConfig.v1';
 export interface LeaderboardConfig extends EligibilityConfig { snapshotDate: string; }

@@ -92,7 +92,7 @@ const read = <T>(functionName: string, args: unknown[] = []): Promise<T> =>
   } as never) as Promise<T>;
 
 async function write(functionName: string, args: unknown[]): Promise<Hash> {
-  if (CONTRACTS.futures === ZERO) throw new Error('FUTURES_NOT_DEPLOYED');
+  if (CONTRACTS.futures === ZERO) throw new Error('FUTURES_UNAVAILABLE');
   await requireTradingWallet();
   // Omit `account`: the wallet client already carries the local
   // account, so viem signs locally (see lib/badges.ts).
@@ -103,7 +103,7 @@ async function write(functionName: string, args: unknown[]): Promise<Hash> {
 
 /** All market reference prices from the contract (markets(i)). */
 export async function fetchFuturesMarkets(): Promise<FuturesMarket[]> {
-  if (CONTRACTS.futures === ZERO) throw new Error('FUTURES_NOT_DEPLOYED');
+  if (CONTRACTS.futures === ZERO) throw new Error('FUTURES_UNAVAILABLE');
   const count = Number(await read<bigint>('marketCount'));
   const n = Math.min(Number.isFinite(count) ? count : 0, 64);
   const rows = await Promise.all(Array.from({ length: n }, async (_, i) => {
@@ -146,7 +146,7 @@ async function fetchPosition(id: bigint): Promise<OnchainPosition | null> {
 /** Balance, faucet clock, volume points, vault reserve and the
  *  user's open positions — all from the contract. */
 export async function fetchFuturesAccount(user: Address): Promise<FuturesAccount> {
-  if (CONTRACTS.futures === ZERO) throw new Error('FUTURES_NOT_DEPLOYED');
+  if (CONTRACTS.futures === ZERO) throw new Error('FUTURES_UNAVAILABLE');
   const [balance, lastFaucetAt, cumulativeVolume, volumePoints, vaultReserve, ids] =
     await Promise.all([
       read<bigint>('balance', [user]),
