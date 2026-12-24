@@ -97,7 +97,7 @@ const ar: InfoSectionContent[] = [
         'الأصول المصادرة تذهب إلى عقد احتجاز بانتظار الاستئناف، لا إلى محفظة المشروع مباشرة.',
         'قدّم دليلك أنك لم تغش: إن ثبت أن الحظر خطأ تُعاد إليك كل الأصول بالكامل. لا تُحوَّل للمشروع إلا بعد رفض الاستئناف أو انتهاء مهلته وفترة السماح.',
       ] },
-      { h: 'الشبكة والوضع التجريبي', lines: [
+      { h: 'الشبكة ووضع الاختبار', lines: [
         'التداول على شبكة Robinhood Chain التجريبية فقط، ولا يمكن نقل قيمة على أي شبكة أخرى من هذا التطبيق.',
         'يُبنى مشروع LuminaSouls ومنصته ليُطلقا على الشبكة الرئيسية لشبكة Robinhood Chain: النسخة الحالية على شبكة الاختبار للتجربة والتحقق، وعند الإطلاق الرسمي سيتم النشر والتداول على الشبكة الرئيسية.',
         'العقود منشورة على شبكة Robinhood Chain التجريبية وعناوينها مضبوطة في المنصة؛ المعاملات معاملات اختبار على سلسلة الكتل، وكل الأصول تجريبية بلا قيمة حقيقية.',
@@ -230,7 +230,7 @@ const en: InfoSectionContent[] = [
         'Confiscated assets go to an escrow contract pending appeal, NOT straight to the project wallet.',
         'Submit evidence you did not cheat: if the ban was wrong, everything is returned in full. Assets move to the project only after a rejected appeal or an expired appeal window plus grace period.',
       ] },
-      { h: 'Network & demo mode', lines: [
+      { h: 'Network & testnet mode', lines: [
         'Trading is on the Robinhood Chain Testnet only; no value can move on any other network from this app.',
         'The LuminaSouls project and its platform are being built to launch on the Robinhood Chain mainnet: the current version runs on the testnet for testing and verification, and at the official launch, deployment and trading will take place on mainnet.',
         'Contracts are deployed on the Robinhood Chain Testnet and their addresses are configured in the platform; transactions are testnet transactions on-chain, and all assets are test assets with no real value.',
@@ -249,7 +249,7 @@ const en: InfoSectionContent[] = [
         'Your recovery phrase and wallet key are encrypted in your browser and never reach us or any server; signing happens locally after you confirm in the transaction form.',
         'There is no account sign-in: we collect no name, email or picture. The Google Drive backup is entirely optional and encrypted with your password before upload, so Google cannot decrypt it, and it is not a way to sign in.',
         'The Admin page is for the owner wallet only — no other wallet sees it, and its on-chain actions are signed by the owner wallet alone.',
-        'Futures is a local testnet simulation with no deployed contract: its data lives on your device per wallet and its actions are never sent on-chain.',
+        'Futures runs on a contract deployed on the Robinhood Chain Testnet: the faucet, positions, fees and volume points are all on-chain, with test assets that have no real value.',
       ] },
       { h: 'Limits to know', lines: [
         'Test contracts: never send real funds to them. Your wallet recovery phrase is your responsibility — losing it means losing the wallet.',

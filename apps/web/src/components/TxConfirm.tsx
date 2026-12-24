@@ -18,9 +18,6 @@ export interface TxRequest {
   /** Custom fee row (e.g. futures fee in USDT) instead of the SOUL row. */
   feeLabel?: string;
   feeText?: string;
-  /** Local testnet action (futures simulation): labeled as such in the
-   *  form and result; never presented as an on-chain transaction. */
-  local?: boolean;
   networkFee: string;
   total?: string;
   to?: string;
@@ -35,20 +32,20 @@ export interface TxRequest {
   minimal?: boolean;
 }
 
-interface TxToast { id: number; title: string; state: 'pending' | 'success' | 'failed'; hash?: string; err?: string; local?: boolean }
+interface TxToast { id: number; title: string; state: 'pending' | 'success' | 'failed'; hash?: string; err?: string }
 
 export function useTxConfirm() {
   const app = useApp();
-  const { t, address, deployed, errText, refreshOnchain, toast, go, setTxOwnerOverride } = app;
+  const { t, address, errText, refreshOnchain, toast, go, setTxOwnerOverride } = app;
   const [req, setReq] = useState<TxRequest | null>(null);
   const [toasts, setToasts] = useState<TxToast[]>([]);
   const toastId = useRef(0);
 
   const confirm = (r: TxRequest) => {
-    // Live transactions need the local wallet open. A guest must be
-    // sent to create/recover a wallet instead of seeing a confirmation
+    // Transactions need the local wallet open. A guest must be sent
+    // to create/recover a wallet instead of seeing a confirmation
     // form they cannot execute (liquidity, daily check-in, faucet...).
-    if (deployed && !address) {
+    if (!address) {
       toast(t('walletOpenSettings'), 'info');
       go('settings');
       return;
@@ -72,14 +69,14 @@ export function useTxConfirm() {
     const owner = address;
     setTxOwnerOverride(owner);
     const id = ++toastId.current;
-    setToasts((ts) => [...ts, { id, title: r.title, state: 'pending', local: r.local }]);
+    setToasts((ts) => [...ts, { id, title: r.title, state: 'pending' }]);
     try {
       const h = await r.action();
       if (typeof h === 'string' && h.startsWith('0x')) {
         patch(id, { hash: h });
-        if (deployed) await waitForTx(h as `0x${string}`);
+        await waitForTx(h as `0x${string}`);
       }
-      if (deployed) await refreshOnchain();
+      await refreshOnchain();
       r.after?.();
       patch(id, { state: 'success' });
       setTimeout(() => dismiss(id), 6000);
@@ -99,7 +96,7 @@ export function useTxConfirm() {
         <div className="tx-head">
           <div className="tx-crown" aria-hidden>♛</div>
           <h2>{req.title}</h2>
-          <p className="xs muted">{req.local ? t('futuresLocalBadge') : `Robinhood Chain Testnet · ${deployed ? t('liveBadge') : t('demoBadge')}`}</p>
+          <p className="xs muted">{`Robinhood Chain Testnet · ${t('liveBadge')}`}</p>
         </div>
         <div className="tx-group">
           {!req.minimal && (<>
@@ -143,7 +140,7 @@ export function useTxConfirm() {
             <span className="tx-body">
               <span className="tx-title">{x.title}</span>
               <span className="tx-sub" style={{ display: 'block' }}>
-                {x.state === 'pending' ? (x.local ? t('futuresLocalBadge') : t('txPending')) : x.state === 'success' ? (x.local ? t('futuresLocalBadge') : deployed ? t('txSuccess') : t('demoBadge')) : (x.err ?? t('txFailed'))}
+                {x.state === 'pending' ? t('txPending') : x.state === 'success' ? t('txSuccess') : (x.err ?? t('txFailed'))}
               </span>
               {x.hash && (
                 <a target="_blank" rel="noopener noreferrer" href={explorerTxUrl(x.hash)}>{t('viewTx')} ↗</a>

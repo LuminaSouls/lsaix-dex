@@ -92,9 +92,12 @@ export const NavIcon = ({ name, size = 23 }: { name: NavIconName; size?: number 
         <circle cx="18.2" cy="17.5" r="1" fill="var(--bg-2, #1d0f3d)" />
       </>}
       {name === 'futures' && <>
-        <path d="M4 19.5h16.5" {...p} />
-        <path d="M6.5 16.5v-5M6.5 8.5v-2M10.5 18v-8M10.5 6.5v-2M14.5 15.5v-6M14.5 6v-1.5M18.5 17v-9M18.5 5V3.5" {...p} />
-        <path d="M5 11.5h3M9 10h3M13 9.5h3M17 8h3" {...p} />
+        {/* Binance-style futures glyph: clean rising trend line with
+            an arrowhead over a baseline (no candlesticks). Shared by
+            the bottom tab bar and the drawer. */}
+        <path d="M3.8 4.2v15.6h16.4" {...p} />
+        <path d="M6.6 15.8 10.4 11l2.9 2.6 5.1-6.2" {...p} />
+        <path d="M14.6 6.9h3.9v3.9" {...p} />
       </>}
       {name === 'launch' && <>
         <path d="M12 2.8c2.9 1.9 4.4 5.2 4.4 8.7L12 15.9l-4.4-4.4C7.6 8 9.1 4.7 12 2.8z" {...p} />
@@ -210,12 +213,6 @@ export const NavIcon = ({ name, size = 23 }: { name: NavIconName; size?: number 
     </svg>
   );
 };
-export const DemoBadge = () => {
-  const { t, deployed } = useApp();
-  return deployed
-    ? <span className="badge live"><span className="dot" />{t('liveBadge')}</span>
-    : <span className="badge demo"><span className="dot" />{t('demoBadge')}</span>;
-};
 export const TestnetBadge = () => {
   const { t } = useApp();
   return <span className="badge testnet">✦ {t('testnetBadge')}</span>;
@@ -237,11 +234,10 @@ export const ErrorBox = ({ text, onRetry }: { text: string; onRetry?: () => void
     </div>
   );
 };
-/** Balance for a symbol: on-chain when deployed+connected, else demo ledger. */
+/** On-chain balance for a symbol (0 until balances load). */
 export function useBalance(sym: TokenSymbol): bigint {
-  const { demo, deployed, onchainBalances } = useApp();
-  if (deployed) return onchainBalances?.[sym] ?? 0n; // never demo balances live
-  return BigInt(demo.balances[sym] ?? '0');
+  const { onchainBalances } = useApp();
+  return onchainBalances?.[sym] ?? 0n;
 }
 export function SafeImg({ src, alt, style, className }: {
   src?: string; alt: string; style?: React.CSSProperties; className?: string;
@@ -256,19 +252,16 @@ export function SafeImg({ src, alt, style, className }: {
 export function TokenPicker({ open, onClose, onPick, exclude }: {
   open: boolean; onClose: () => void; onPick: (s: TokenSymbol) => void; exclude?: TokenSymbol;
 }) {
-  const { t, favorites, toggleFavorite, demo, deployed, onchainBalances } = useApp();
+  const { t, favorites, toggleFavorite, onchainBalances } = useApp();
   const [q, setQ] = useState('');
   const list = useMemo(() => {
-    const extra = demo.launch.tokens
-      .filter((x) => !ALL_TOKENS.some((y) => y.symbol === x.symbol))
-      .map((x) => ({ symbol: x.symbol, name: x.name, decimals: 18, address: null, color: '#ff7ac0', glyph: '✦' }));
     // Swap/pools picker: wallet-only tokens (futures USDT — no pool)
-    // never appear here; demo launch tokens only in the simulator.
-    const all = [...ALL_TOKENS.filter((x) => !x.walletOnly), ...(deployed ? [] : extra)];
+    // never appear here.
+    const all = ALL_TOKENS.filter((x) => !x.walletOnly);
     const s = q.trim().toLowerCase();
     const filtered = all.filter((x) => x.symbol !== exclude && (!s || x.symbol.toLowerCase().includes(s) || x.name.toLowerCase().includes(s)));
     return filtered.sort((a, b) => Number(favorites.includes(b.symbol)) - Number(favorites.includes(a.symbol)));
-  }, [q, exclude, favorites, demo.launch.tokens, deployed]);
+  }, [q, exclude, favorites]);
   if (!open) return null;
   return (
     <div className="modal-back" onClick={onClose} role="dialog" aria-modal="true" aria-label={t('selectToken')}>
@@ -287,7 +280,7 @@ export function TokenPicker({ open, onClose, onPick, exclude }: {
                 <span className="grow">
                   <b>{tok.symbol}</b><br /><span className="small muted">{tok.name}</span>
                 </span>
-                <span className="num small muted">{deployed ? fmtRaw(onchainBalances?.[tok.symbol] ?? 0n, tok.symbol, 4) : fmtRaw(demo.balances[tok.symbol] ?? '0', tok.symbol, 4)}</span>
+                <span className="num small muted">{fmtRaw(onchainBalances?.[tok.symbol] ?? 0n, tok.symbol, 4)}</span>
               </button>
               <button className={`fav-btn${favorites.includes(tok.symbol) ? ' on' : ''}`}
                 aria-label={`${t('favorites')} ${tok.symbol}`} onClick={() => toggleFavorite(tok.symbol)}>★</button>
@@ -295,37 +288,6 @@ export function TokenPicker({ open, onClose, onPick, exclude }: {
           ))}
         </div>
       </div>
-    </div>
-  );
-}
-/** Lightweight SVG area chart (no chart dependency). */
-export function PriceChart({ data, height = 180 }: { data: number[]; height?: number }) {
-  const w = 640, h = height, pad = 8;
-  if (data.length < 2) return <Empty text="—" />;
-  const min = Math.min(...data), max = Math.max(...data), span = max - min || 1;
-  const pts = data.map((v, i) => [
-    pad + (i / (data.length - 1)) * (w - pad * 2),
-    h - pad - ((v - min) / span) * (h - pad * 2),
-  ] as const);
-  const line = pts.map((p) => p.join(',')).join(' ');
-  const area = `${pad},${h - pad} ${line} ${w - pad},${h - pad}`;
-  const up = data[data.length - 1]! >= data[0]!;
-  const color = up ? '#7be3a8' : '#ff7a7a';
-  return (
-    <div className="chart-wrap" dir="ltr">
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="price chart">
-        <defs>
-          <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#F5C451" stopOpacity="0.45" />
-            <stop offset="100%" stopColor="#7c4dff" stopOpacity="0.05" />
-          </linearGradient>
-        </defs>
-        <polygon points={area} fill="url(#chartFill)" />
-        <polyline points={line} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />
-        <circle cx={pts[pts.length - 1]![0]} cy={pts[pts.length - 1]![1]} r="4" fill="#F5C451" />
-        <text x={pad} y={14} fill="#C9B8E8" fontSize="12">{max.toLocaleString('en-US')}</text>
-        <text x={pad} y={h - 2} fill="#C9B8E8" fontSize="12">{min.toLocaleString('en-US')}</text>
-      </svg>
     </div>
   );
 }

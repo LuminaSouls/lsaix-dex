@@ -97,7 +97,6 @@ export const CONTRACTS = {
   fusdt: envAddr(env.VITE_FUSDT_ADDRESS, '0xbab60ebf901a9ac8369404b11e3319891e8b8ae9' as Address),
 } as const;
 export type ContractKey = keyof typeof CONTRACTS;
-export const futuresDeployed = CONTRACTS.futures !== ZERO;
 /** Contract display names per language (Arabic UI = Arabic only). */
 export const CONTRACT_LABELS: Record<ContractKey, { ar: string; en: string }> = {
   factory: { ar: 'المصنع', en: 'Factory' },
@@ -126,19 +125,9 @@ export const CONTRACT_LABELS: Record<ContractKey, { ar: string; en: string }> = 
 export const contractLabel = (k: ContractKey, lang: string): string =>
   lang === 'ar' ? CONTRACT_LABELS[k].ar : CONTRACT_LABELS[k].en;
 
-/** Core DEX deployed? Otherwise the whole app runs the local simulator. */
-export const isDeployed = CONTRACTS.factory !== ZERO && CONTRACTS.router !== ZERO;
-export const rewardsDeployed = CONTRACTS.points !== ZERO;
-export const stakingDeployed = CONTRACTS.staking !== ZERO;
-export const checkinDeployed = CONTRACTS.checkin !== ZERO;
-export const launchpadDeployed = CONTRACTS.launchpad !== ZERO && CONTRACTS.tokenFactory !== ZERO;
-export const faucetDeployed = CONTRACTS.faucet !== ZERO || CONTRACTS.faucetV2 !== ZERO;
 /** Active faucet: FaucetV2 when configured, otherwise the legacy faucet. */
 export const ACTIVE_FAUCET: Address = CONTRACTS.faucetV2 !== ZERO ? CONTRACTS.faucetV2 : CONTRACTS.faucet;
 export const faucetIsV2 = CONTRACTS.faucetV2 !== ZERO;
-export const moderationDeployed = CONTRACTS.moderation !== ZERO;
-export const escrowDeployed = CONTRACTS.escrow !== ZERO;
-export const badgesDeployed = CONTRACTS.badges !== ZERO;
 
 /** Project owner / deployer wallet (public address only — never a key/seed). */
 export const OWNER_ADDRESS: Address = envAddr(
@@ -192,13 +181,7 @@ export const BUILTIN_TOKENS: Token[] = [
   // so the swap/pools picker excludes it (see TokenPicker).
   { symbol: 'USDT', name: 'Futures USDT (test)', decimals: 6, address: CONTRACTS.fusdt, color: '#26A17B', glyph: '₮', walletOnly: true },
 ];
-/** Demo launch tokens (simulator only, listed after finalized presale). */
-export const DEMO_LAUNCH_TOKENS: Token[] = [
-  { symbol: 'PULSE', name: 'Pulse (demo)', decimals: 18, address: null, color: '#ff7ac0', glyph: '♥' },
-  { symbol: 'NOVA', name: 'Nova Soul (demo)', decimals: 18, address: null, color: '#7be3a8', glyph: '✧' },
-  { symbol: 'ORBIT', name: 'Orbit (demo)', decimals: 18, address: null, color: '#7ac7ff', glyph: '◎' },
-];
-export const ALL_TOKENS: Token[] = [...BUILTIN_TOKENS, ...DEMO_LAUNCH_TOKENS];
+export const ALL_TOKENS: Token[] = BUILTIN_TOKENS;
 /** Token display name in ONE language (symbol stays as-is). */
 const TOKEN_NAMES_AR: Record<string, string> = {
   SOUL: 'روح لومينا (تجريبي)', ETH: 'إيثيريوم (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
@@ -232,3 +215,36 @@ export const MAX_FEE_BPS = 500;
 /* Brand/UI images are embedded data URIs (see ../assets/images) so they
  * render on static hosts even when binary asset files are not uploaded. */
 export { LOGO_IMAGE } from '../assets/logo';
+
+/* ---------------- Rewards / staking constants (mirror contracts) ---------------- */
+export const STAKE_TIERS = [
+  { tier: 0, days: 0, aprBps: 500, multiplierBps: 10000 },
+  { tier: 1, days: 30, aprBps: 1200, multiplierBps: 15000 },
+  { tier: 2, days: 60, aprBps: 2000, multiplierBps: 20000 },
+  { tier: 3, days: 90, aprBps: 3000, multiplierBps: 30000 },
+  { tier: 4, days: 120, aprBps: 4500, multiplierBps: 40000 },
+] as const;
+export const VOLUME_THRESHOLD_TUSDC = 10000;
+export const POINTS_PER_THRESHOLD = 10;
+/** Check-in points schedule [regular, day 7/15, day 30]. */
+export const CHECKIN_SCHEDULE: [number, number, number] = [10, 50, 100];
+export const utcDay = (ms = Date.now()): number => Math.floor(ms / 86400000);
+export function pointsForCycleDay(cycleDay: number, schedule: [number, number, number] = CHECKIN_SCHEDULE): number {
+  if (cycleDay === 30) return schedule[2];
+  if (cycleDay === 7 || cycleDay === 15) return schedule[1];
+  return schedule[0];
+}
+export const cycleDayOfStreak = (streak: number): number => (streak <= 0 ? 0 : ((streak - 1) % 30) + 1);
+/** Estimated network fee shown for a faucet claim (ETH). */
+export const FAUCET_EST_FEE_ETH = '0.00021';
+/** Reference price in tUSDC per token (display valuation only, from
+ *  SOUL_REF: 1 SOUL = 1 ETH = 3,000 tUSDC; stables 1:1). */
+export const refPriceTusdc = (sym: TokenSymbol): number => {
+  switch (sym) {
+    case 'SOUL': case 'ETH': case 'WETH': return SOUL_REF.tusdc;
+    case 'tUSDC': case 'tUSDT': case 'tDAI': case 'USDT': return 1;
+    case 'tWBTC': return SOUL_REF.tusdc / SOUL_REF.twbtc;
+    case 'tLINK': return SOUL_REF.tusdc / SOUL_REF.tlink;
+    default: return 0;
+  }
+};

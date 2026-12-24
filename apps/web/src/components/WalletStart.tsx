@@ -31,7 +31,7 @@ export function WalletStartCard({ gate = false, onDone }: {
   gate?: boolean; onDone?: () => void;
 }) {
   const app = useApp();
-  const { t, toast, errText, address, walletStatus, savedAddress } = app;
+  const { t, lang, toast, errText, address, walletStatus, savedAddress } = app;
   const [mode, setMode] = useState<Mode>('choose');
   const [tab, setTab] = useState<RecoverTab>('phrase');
   const [agreed, setAgreed] = useState(false);
@@ -58,6 +58,7 @@ export function WalletStartCard({ gate = false, onDone }: {
   // ask for the registered backup password. Ciphertext held in memory.
   const [driveJson, setDriveJson] = useState<string | null>(null);
   const [driveFoundAddress, setDriveFoundAddress] = useState<string | null>(null);
+  const [driveNoneFound, setDriveNoneFound] = useState(false);
   // Open-wallet management
   const [deleteType, setDeleteType] = useState('');
   const [showDelete, setShowDelete] = useState(false);
@@ -121,7 +122,8 @@ export function WalletStartCard({ gate = false, onDone }: {
   const driveFind = () => run(async () => {
     // Step 1: Google sign-in + look for the encrypted wallet backup.
     const json = await downloadDriveBackup();
-    if (!json) { toast(t('driveNone'), 'info'); return; }
+    if (!json) { setDriveNoneFound(true); toast(t('driveNone'), 'info'); return; }
+    setDriveNoneFound(false);
     setDriveJson(json);
     setDriveFoundAddress(peekDriveBackupAddress(json));
     setDrivePassword(''); setDrivePayload(null);
@@ -162,21 +164,9 @@ export function WalletStartCard({ gate = false, onDone }: {
             <span className="v mono small" dir="ltr">{uidForAddress(address)}</span>
           </div>
           <p className="xs muted">{t('walletUidNote')}</p>
-          <button className="btn" onClick={() => {
-            void navigator.clipboard?.writeText(uidForAddress(address)!);
-            toast(t('copied'), 'ok');
-          }}>UID · {t('copyAddress')}</button>
         </>)}
-        <div className="row wrap" style={{ justifyContent: 'center' }}>
-          <button className="btn" onClick={() => {
-            void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok');
-          }}>{t('copyAddress')}</button>
-          <button className="btn" onClick={() => { app.disconnect(); onDone?.(); }}>
-            {t('lockWallet')}</button>
-        </div>
-        <p className="xs muted">{t('lockWalletNote')}</p>
 
-        <h3 style={{ marginTop: 18 }}>{t('driveTitle')} <span className="badge demo">{t('driveOptional')}</span></h3>
+        <h3 style={{ marginTop: 18 }}>{t('driveTitle')} <span className="badge warn">{t('driveOptional')}</span></h3>
         <p className="small muted">{t('driveNote')}</p>
         {hasWalletPassword(address) && (
           <label className="field"><span>{t('walletPasswordEnter')}</span>
@@ -449,10 +439,20 @@ export function WalletStartCard({ gate = false, onDone }: {
           {tab === 'drive' && (
             <>
               <p className="small muted">{t('driveNote')}</p>
-              {!driveJson && (
+              {!driveJson && (<>
+                {driveNoneFound && (
+                  <div className="notice danger">⚠️ {t('driveNone')}
+                    {' '}{lang === 'ar'
+                      ? 'ربما اخترت حساب Google غير الذي رفعت عليه النسخة.'
+                      : 'You may have chosen a different Google account than the one holding the backup.'}
+                  </div>
+                )}
                 <button className="btn primary block" disabled={busy}
-                  onClick={() => void driveFind()}>{t('driveGoogleFirst')}</button>
-              )}
+                  onClick={() => void driveFind()}>
+                  {driveNoneFound
+                    ? (lang === 'ar' ? 'جرّب حساب Google آخر' : 'Try another Google account')
+                    : t('driveGoogleFirst')}</button>
+              </>)}
               {driveJson && !drivePayload && (<>
                 <div className="notice ok">✓ {t('driveFoundWallet')}
                   {driveFoundAddress && <> · <span className="mono small" dir="ltr">

@@ -6,18 +6,15 @@ import { Empty, ErrorBox, Loading } from './ui';
 import { shortAddr } from '../lib/format';
 import {
   REFERRAL_BADGE_TIERS, findReferralBadge, referralBadgeDescription, referralBadgeName,
-  CHECKIN_BADGE_TIERS, checkinBadgeName, findCheckinBadge, normalizeShortReferralCode, referralCodeFor, referralLinkFor, referrerFromCode, type ReferralRecord,
+  CHECKIN_BADGE_TIERS, checkinBadgeName, findCheckinBadge, referralCodeFor, referralLinkFor, type ReferralRecord,
 } from '../lib/referral';
 import {
-  claimBadgeOnchain, createBadgeOnchain, demoBadgeView, fetchBadges,
+  claimBadgeOnchain, createBadgeOnchain, fetchBadges,
   setBadgeWhitelistOnchain, type BadgeView,
 } from '../lib/badges';
-import { badgesDeployed } from '../config';
 import { BADGE_ART_DATA } from '../assets/badgeArtData';
 import { BadgeArtImg } from './BadgeArtImg';
-import { demoBadgeEligible, demoClaimBadge, demoCreateBadge, demoSetBadgeWhitelist } from '../lib/demo';
 import { approveReferralOnchain, claimReferralOnchain, readReferralRegistry, readReferrals, registerReferralCodeOnchain, resolveReferrerCode } from '../lib/onchain';
-import { demoClaimReferral, demoSetReferralPoints } from '../lib/demo';
 import { loadSettings, saveSettings } from '../lib/settings';
 
 export const PENDING_REF_KEY = 'lsaix.pendingReferral.v1';
@@ -39,7 +36,7 @@ const STR = {
     badgeProgress: 'إحالات معتمدة', badgeMint: 'سك الشارة', badgeOwned: 'مسكوكة ✓',
     badgeWaitAdmin: 'لقد بلغت العدد المطلوب، وبانتظار اعتماد الإدارة لتتمكن من السك.',
     badgeNotCreated: 'لم تُنشأ الشارة بعد من الإدارة.', badgePrice: 'سعر السك',
-    badgeFree: 'مجاني', badgeRemaining: 'المتبقي', badgeSoulbound: 'شارة غير قابلة للنقل: مرتبطة بمحفظتك ولا يمكن نقلها أو بيعها أبدًا.', codeActivate: 'فعّل رمزك القصير (معاملة واحدة)', codeActive: '✓ رمزك القصير مفعّل', codeActivating: 'جارٍ التفعيل…', badgeAdminTitle: 'شارات الإحالات (أدمن)',
+    badgeFree: 'مجاني', badgeRemaining: 'المتبقي', badgeSoulbound: 'شارة غير قابلة للنقل: مرتبطة بمحفظتك ولا يمكن نقلها أو بيعها أبدًا.', codeActivate: 'فعّل رمزك القصير (معاملة واحدة)', codeActivating: 'جارٍ التفعيل…', badgeAdminTitle: 'شارات الإحالات (أدمن)',
     badgeCreate: 'إنشاء شارة', badgeWhitelist: 'اعتماد المستحقين للسك', badgeEligible: 'مستحقون',
     badgeNote: 'عقد الشارات الحالي لا يعرف عدد الإحالات، لذلك تعتمد الشارة على القائمة البيضاء اليدوية: تنشئها الإدارة وتعتمد المستحقين، ويقوم المستخدم بسكها بنفسه عبر معاملة على شبكة Robinhood Chain التجريبية.',
     settingsNote: 'الإعدادات محفوظة على هذا الجهاز وتُستخدم عند الاعتماد من هنا؛ المنح نفسه على السلسلة.',
@@ -62,26 +59,24 @@ const STR = {
     badgeProgress: 'approved referrals', badgeMint: 'Mint NFT badge', badgeOwned: 'Minted ✓',
     badgeWaitAdmin: 'Tier reached — waiting for admin approval to mint',
     badgeNotCreated: 'Badge not created by admin yet', badgePrice: 'Mint price',
-    badgeFree: 'Free', badgeRemaining: 'remaining', badgeSoulbound: 'Soulbound: tied to your wallet, can never be transferred or sold', codeActivate: 'Activate your short code (one transaction)', codeActive: '✓ Your short code is active', codeActivating: 'Activating…', badgeAdminTitle: 'Referral badges (admin)',
+    badgeFree: 'Free', badgeRemaining: 'remaining', badgeSoulbound: 'Soulbound: tied to your wallet, can never be transferred or sold', codeActivate: 'Activate your short code (one transaction)', codeActivating: 'Activating…', badgeAdminTitle: 'Referral badges (admin)',
     badgeCreate: 'Create badge', badgeWhitelist: 'Approve eligible to mint', badgeEligible: 'eligible',
-    badgeNote: 'The deployed badges contract cannot count referrals, so badges are ManualWhitelist: admin creates them and approves eligible referrers; the user mints with a Robinhood Chain transaction.',
+    badgeNote: 'The on-chain badges contract cannot count referrals, so badges are ManualWhitelist: admin creates them and approves eligible referrers; the user mints with a Robinhood Chain transaction.',
     settingsNote: 'Settings are saved on this device and used when approving from here; the award itself is on-chain.',
     signIn: 'Create or recover your wallet first to see your invite code',
   },
 } as const;
 
 function useReferrals() {
-  const { deployed } = useApp();
   const [records, setRecords] = useState<ReferralRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(false);
   const load = useCallback(async () => {
-    if (!deployed) { setRecords([]); return; }
     setLoading(true); setErr(false);
     try { setRecords(await readReferrals()); }
     catch { setErr(true); }
     finally { setLoading(false); }
-  }, [deployed]);
+  }, []);
   useEffect(() => { void load(); }, [load]);
   return { records, loading, err, load };
 }
@@ -91,7 +86,7 @@ function useReferrals() {
  *  the card must not repeat them there. */
 export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
   const app = useApp();
-  const { t, lang, deployed, address, demo, setDemo, toast, addTx, refreshOnchain } = app;
+  const { t, lang, address, toast, addTx, refreshOnchain } = app;
   const L = lang === 'ar' ? STR.ar : STR.en;
   const tx = useTxConfirm();
   const { records, loading, err, load } = useReferrals();
@@ -104,18 +99,17 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [codeActive, setCodeActive] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!deployed || !address) { setCodeActive(!deployed ? true : null); return; }
+    if (!address) { setCodeActive(null); return; }
     readReferralRegistry()
       .then((reg) => setCodeActive(reg.includes(address.toLowerCase())))
       .catch(() => setCodeActive(null));
-  }, [deployed, address]);
+  }, [address]);
   const activateCode = () => {
     tx.confirm({
       title: L.codeActivate, rows: [[L.myCode, code]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       action: async () => {
-        if (!deployed) { setCodeActive(true); return; }
         const h = await registerReferralCodeOnchain();
         addTx(L.codeActivate, h); toast(t('txSent'), 'ok');
         return h;
@@ -132,14 +126,13 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
     }
   }, []);
   const settings = loadSettings();
-  const refPts = deployed ? settings.referralReferrerPoints : demo.rewards.referral.referrerPoints;
-  const invPts = deployed ? settings.referralInviteePoints : demo.rewards.referral.inviteePoints;
+  const refPts = settings.referralReferrerPoints;
+  const invPts = settings.referralInviteePoints;
   const code = address ? referralCodeFor(address) : '';
   const link = address ? referralLinkFor(address) : '';
   const me = (address ?? '').toLowerCase();
   const mine = records.filter((r) => r.referrer === me);
   const myClaim = records.find((r) => r.invitee === me);
-  const demoBound = !deployed ? demo.rewards.referral.boundReferrer : '';
   const earned = mine.reduce((a, r) => a + r.referrerPoints, 0) + (myClaim?.inviteePoints ?? 0);
   const copy = (v: string) => void navigator.clipboard?.writeText(v).then(() => toast(L.copied, 'ok'));
   const share = async () => {
@@ -149,28 +142,20 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
   };
   const claim = async () => {
     setMsg(null);
-    const referrer = !deployed
-      ? (referrerFromCode(input)
-        ?? (normalizeShortReferralCode(input) === code && address ? address : null))
-      : await resolveReferrerCode(input).catch(() => null);
+    const referrer = await resolveReferrerCode(input).catch(() => null);
     if (!referrer) { setMsg(L.invalid); return; }
     if (me && referrer.toLowerCase() === me) { setMsg(L.self); return; }
-    if (myClaim || demoBound) { setMsg(L.already); return; }
+    if (myClaim) { setMsg(L.already); return; }
     tx.confirm({
       title: L.title, to: referrer,
       rows: [[L.referrer, shortAddr(referrer)], [L.invPts, `+${invPts}`], [L.refPts, `+${refPts}`]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       action: async () => {
-        if (deployed) {
-          if (!address) throw new Error('NO_WALLET');
-          const h = await claimReferralOnchain(referrer as Address);
-          addTx(L.title, h); toast(t('txSent'), 'ok'); void refreshOnchain();
-          return h;
-        }
-        const res = demoClaimReferral(demo, address ?? '', referrer);
-        setDemo(res.state); addTx(`${L.title}: +${res.points} (${t('demoBadge')})`);
-        toast(`+${res.points}`, 'ok');
+        if (!address) throw new Error('NO_WALLET');
+        const h = await claimReferralOnchain(referrer as Address);
+        addTx(L.title, h); toast(t('txSent'), 'ok'); void refreshOnchain();
+        return h;
       },
       after: () => {
         setInput('');
@@ -187,29 +172,22 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
       <div className="kv"><span className="k">{L.theyGet}</span><span className="v num" style={{ color: 'var(--gold)' }}>+{invPts}</span></div>
       {!address && <div className="notice info">{L.signIn}</div>}
       <label className="field"><span>{L.myCode}</span>
-        <span className="row wrap" style={{ alignItems: 'stretch' }}>
-          <input className="input mono grow" dir="ltr" readOnly value={code || '—'}
-            title={L.copy} aria-label={`${L.myCode} · ${L.copy}`}
-            onFocus={(e) => e.target.select()}
-            onClick={() => { if (code) copy(code); }}
-            style={{ fontSize: 26, fontWeight: 900, letterSpacing: 2, color: 'var(--gold)', cursor: code ? 'pointer' : 'default' }} placeholder="LS-XXXXXX" />
-          <button type="button" className="btn" disabled={!code} title={L.copy}
-            aria-label={`${L.copy} · ${L.myCode}`}
-            onClick={(e) => { e.preventDefault(); if (code) copy(code); }}
-            style={{ fontSize: 20, minWidth: 54 }}>⧉</button>
-        </span></label>
-      {codeActive === true
-        ? <div className="notice ok">{L.codeActive}</div>
-        : codeActive === false && (
-          <button className="btn primary" disabled={!code} onClick={activateCode}>{L.codeActivate}</button>)}
+        <input className="input mono referral-code" dir="ltr" readOnly value={code || '—'}
+          title={L.copy} aria-label={`${L.myCode} · ${L.copy}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => { e.currentTarget.blur(); if (code) copy(code); }}
+          style={{ fontSize: 26, fontWeight: 900, letterSpacing: 2, color: 'var(--gold)', cursor: code ? 'pointer' : 'default' }} placeholder="LS-XXXXXX" />
+      </label>
+      {codeActive === false && (
+        <button className="btn primary" disabled={!code} onClick={activateCode}>{L.codeActivate}</button>)}
       <label className="field"><span>{L.myLink}</span>
         <input className="input mono" dir="ltr" readOnly value={link || '—'} onFocus={(e) => e.target.select()} placeholder="https://dex.luminasouls.xyz/#/referral?ref=LS-XXXXXX" /></label>
       <div className="row wrap">
         <button className="btn primary grow" disabled={!code} onClick={() => copy(link)}>{L.copy}</button>
         <button className="btn grow" disabled={!code} onClick={() => void share()}>{L.share}</button>
       </div>
-      {myClaim || demoBound ? (
-        <div className="notice ok">✓ {L.bound} · {myClaim?.status === 'approved' || !deployed ? L.approved : L.pending}</div>
+      {myClaim ? (
+        <div className="notice ok">✓ {L.bound} · {myClaim.status === 'approved' ? L.approved : L.pending}</div>
       ) : (
         <>
           <div style={{ height: 12 }} />
@@ -244,8 +222,7 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
         </>
       )}
       {showBadges && (
-        <ReferralBadges approvedCount={mine.filter((r) => r.status === 'approved').length
-        + (!deployed ? demo.rewards.referral.referrals.length : 0)} />
+        <ReferralBadges approvedCount={mine.filter((r) => r.status === 'approved').length} />
       )}
       <p className="xs muted">{L.limit}</p>
       {tx.element}
@@ -255,7 +232,7 @@ export function ReferralCard({ showBadges = false }: { showBadges?: boolean }) {
 
 export function ReferralAdmin() {
   const app = useApp();
-  const { t, lang, deployed, demo, setDemo, toast, addTx } = app;
+  const { t, lang, toast, addTx } = app;
   const L = lang === 'ar' ? STR.ar : STR.en;
   const tx = useTxConfirm();
   const { records, loading, err, load } = useReferrals();
@@ -270,7 +247,6 @@ export function ReferralAdmin() {
       referralInviteePoints: Math.max(0, Math.min(100000, Math.floor(settings.referralInviteePoints) || 0)),
     };
     setSettings(next); saveSettings(next);
-    if (!deployed) setDemo(demoSetReferralPoints(demo, next.referralReferrerPoints, next.referralInviteePoints));
     toast(L.savePts, 'ok');
   };
   const approve = (r: ReferralRecord) => {
@@ -279,7 +255,7 @@ export function ReferralAdmin() {
       rows: [[L.referrer, r.referrer], [L.invitee, r.invitee],
         [L.refPts, `+${settings.referralReferrerPoints}`], [L.invPts, `+${settings.referralInviteePoints}`]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       action: async () => {
         const h = await approveReferralOnchain(r, settings.referralReferrerPoints, settings.referralInviteePoints);
         addTx(L.approve, h); toast(t('txSent'), 'ok');
@@ -335,17 +311,11 @@ export function ReferralAdmin() {
 
 function useChainBadges() {
   const app = useApp();
-  const { deployed, address, demo } = app;
+  const { address } = app;
   const [badges, setBadges] = useState<BadgeView[]>([]);
   const load = useCallback(async () => {
-    if (!deployed) {
-      setBadges(demo.badges.list.map((b) => demoBadgeView(
-        b, demo.badges.owned.includes(b.id), demoBadgeEligible(demo, b, address))));
-      return;
-    }
-    if (!badgesDeployed) { setBadges([]); return; }
     try { setBadges(await fetchBadges(address)); } catch { setBadges([]); }
-  }, [deployed, address, demo]);
+  }, [address]);
   useEffect(() => { void load(); }, [load]);
   return { badges, load };
 }
@@ -359,7 +329,7 @@ const badgePriceText = (wei: bigint, free: string): string =>
 export function ReferralBadges({ approvedCount: given }: { approvedCount?: number }) {
   const { records } = useReferrals();
   const app = useApp();
-  const { t, lang, deployed, demo, setDemo, toast, addTx } = app;
+  const { t, lang, toast, addTx } = app;
   const L = lang === 'ar' ? STR.ar : STR.en;
   const tx = useTxConfirm();
   const { badges, load } = useChainBadges();
@@ -373,14 +343,9 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
       rows: [[L.badgeProgress, `${approvedCount} / ${threshold}`],
         [L.badgePrice, badgePriceText(b.claimPriceWei, L.badgeFree)]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       total: badgePriceText(b.claimPriceWei, L.badgeFree),
       action: async () => {
-        if (!deployed) {
-          setDemo(demoClaimBadge(demo, b.id, app.address));
-          addTx(`${L.badgeMint}: ${threshold} (${t('demoBadge')})`);
-          return;
-        }
         const h = await claimBadgeOnchain(b.id, b.claimPriceWei);
         addTx(`${L.badgeMint}: ${threshold}`, h); toast(t('txSent'), 'ok');
         return h;
@@ -447,7 +412,7 @@ export function ReferralBadges({ approvedCount: given }: { approvedCount?: numbe
  *  free mint) and whitelist referrers who reached each tier. */
 export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
   const app = useApp();
-  const { t, lang, deployed, demo, setDemo, toast, addTx } = app;
+  const { t, lang, toast, addTx } = app;
   const L = lang === 'ar' ? STR.ar : STR.en;
   const tx = useTxConfirm();
   const { badges, load } = useChainBadges();
@@ -460,14 +425,13 @@ export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
       title: `${L.badgeCreate} — ${threshold}`,
       rows: [[L.badgeProgress, String(threshold)], [L.badgePrice, L.badgeFree]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       action: async () => {
         const params = {
           name: referralBadgeName(threshold), description: referralBadgeDescription(threshold),
           imageURI: image, conditionType: 6, threshold: BigInt(threshold),
           claimPriceWei: 0n, maxSupply: 0n, claimStart: 0n, claimEnd: 0n, active: true,
         };
-        if (!deployed) { setDemo(demoCreateBadge(demo, params)); addTx(`${L.badgeCreate}: ${threshold} (${t('demoBadge')})`); return; }
         const h = await createBadgeOnchain(params);
         addTx(`${L.badgeCreate}: ${threshold}`, h); toast(t('txSent'), 'ok');
         return h;
@@ -480,9 +444,8 @@ export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
       title: `${L.badgeWhitelist} — ${threshold}`,
       rows: [[L.badgeEligible, String(users.length)]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       action: async () => {
-        if (!deployed) { setDemo(demoSetBadgeWhitelist(demo, b.id, users, true)); addTx(`${L.badgeWhitelist}: ${threshold} (${t('demoBadge')})`); return; }
         const h = await setBadgeWhitelistOnchain(b.id, users as Address[], true);
         addTx(`${L.badgeWhitelist}: ${threshold}`, h); toast(t('txSent'), 'ok');
         return h;
@@ -522,7 +485,7 @@ export function ReferralBadgeAdmin({ records }: { records: ReferralRecord[] }) {
  *  Locked (big artwork + lock + remaining) until the streak completes. */
 export function CheckinBadges({ streak, totalCheckIns }: { streak: number; totalCheckIns: number }) {
   const app = useApp();
-  const { t, lang, deployed, demo, setDemo, toast, addTx } = app;
+  const { t, lang, toast, addTx } = app;
   const L = lang === 'ar' ? STR.ar : STR.en;
   const tx = useTxConfirm();
   const { badges, load } = useChainBadges();
@@ -535,14 +498,9 @@ export function CheckinBadges({ streak, totalCheckIns }: { streak: number; total
       rows: [[L.checkinStreak, `${streak} / ${threshold}`],
         [L.badgePrice, badgePriceText(b.claimPriceWei, L.badgeFree)]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
+      networkFee: t('gasPaidInEth'),
       total: badgePriceText(b.claimPriceWei, L.badgeFree),
       action: async () => {
-        if (!deployed) {
-          setDemo(demoClaimBadge(demo, b.id, app.address));
-          addTx(`${L.badgeMint}: ${checkinBadgeName(week)} (${t('demoBadge')})`);
-          return;
-        }
         const h = await claimBadgeOnchain(b.id, b.claimPriceWei);
         addTx(`${L.badgeMint}: ${checkinBadgeName(week)}`, h); toast(t('txSent'), 'ok');
         return h;
