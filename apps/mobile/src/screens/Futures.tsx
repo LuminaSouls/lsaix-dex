@@ -17,7 +17,7 @@ import {
   liquidateFuturesOnChain, openFuturesPositionOnChain,
   setFuturesStopLossTakeProfitOnChain,
   transferFuturesBalanceOnChain, triggerCloseFuturesOnChain, withdrawFuturesOnChain,
-  liquidationPrice, slTpError,
+  isPriceSynced, liquidationPrice, slTpError,
   type FuturesSide, type OnchainFuturesAccount, type OnchainMarket, type OnchainPosition,
 } from '../futures/onchain';
 import { fmtCountdown } from '../utils/format';
@@ -224,8 +224,13 @@ function FuturesLive() {
   const balance = acct?.balance ?? 0;
   const limitPrice = parseNum(limitText);
   const isLimit = orderType === 'limit';
+  // Market order fills at the LIVE market price: preview priced off
+  // the live feed, opening blocked while the contract execution
+  // price has not synced to live (never fill at a stale reference).
+  const livePrice = marketPrices[symbol] ?? 0;
+  const priceSynced = isPriceSynced(livePrice, mark);
   const entryPrice = isLimit && Number.isFinite(limitPrice) && limitPrice > 0
-    ? limitPrice : mark;
+    ? limitPrice : livePrice > 0 ? livePrice : mark;
   const reserved = limitOrders.reduce(
     (a, o) => a + o.margin + o.margin * o.leverage * FUTURES_FEE_RATE, 0);
   const available = Math.max(0, balance - reserved);
@@ -246,10 +251,20 @@ function FuturesLive() {
       return app.lang === 'ar' ? 'اكتب السعر الحدي أولًا.' : 'Enter the limit price first.';
     }
     if (slTpError(side, entryPrice, stopLoss, takeProfit)) return t.slTpInvalid;
+    if (!isLimit && !priceSynced) {
+      return livePrice > 0
+        ? (app.lang === 'ar'
+          ? `طلب السوق بيلقط السعر اللحظي ${fmtPrice(livePrice)} USDT، وسعر تنفيذ العقد ${fmtPrice(mark)} USDT لسه ما اتزامنش معاه، فالفتح واقف مؤقتًا عشان ما تدخلش بسعر قديم.`
+          : `A market order fills at the live price ${fmtPrice(livePrice)} USDT; the contract execution price ${fmtPrice(mark)} USDT has not synced to it yet, so opening is paused rather than filling at a stale price.`)
+        : (app.lang === 'ar'
+          ? 'جاري جلب السعر اللحظي… طلب السوق بيفتح بس لما السعر الحي يوصل ويتزامن مع سعر العقد.'
+          : 'Fetching the live price… a market order opens only once the live price is in and synced with the contract price.');
+    }
     if (available < margin + openFee) return t.insufficientUsdt;
     return null;
   }, [market, mark, margin, leverage, contractMaxLev, stopLoss, takeProfit, side,
-    available, openFee, t, isLimit, limitPrice, entryPrice, app.lang]);
+    available, openFee, t, isLimit, limitPrice, entryPrice, app.lang,
+    priceSynced, livePrice]);
 
   const waitMs = acct ? futuresFaucetWaitMs(acct.lastFaucetAtMs, now) : 0;
   const cumVol = acct?.cumulativeVolume ?? 0;
@@ -602,7 +617,9 @@ function FuturesLive() {
               {app.lang === 'ar' ? 'الأوامر المفتوحة · طلبات حدية' : 'Open Orders · Limit orders'}
             </Text>
             {limitOrders.map((o) => {
-              const oPrice = markOf(o.symbol);
+              const oContractPrice = markOf(o.symbol);
+              const oPrice = marketPrices[o.symbol] ?? oContractPrice;
+              const oSynced = isPriceSynced(oPrice, oContractPrice);
               const reached = limitReached(o, oPrice);
               const oMarket = markets.find((m) => m.symbol === o.symbol);
               return (
@@ -630,7 +647,7 @@ function FuturesLive() {
                   {row(t.margin, `${fmtUsd(o.margin)} USDT`)}
                   <GoldButton
                     label={app.lang === 'ar' ? 'تنفيذ الطلب الحدي' : 'Execute limit order'}
-                    disabled={!reached || locked || !oMarket}
+                    disabled={!reached || locked || !oMarket || !oSynced}
                     onPress={() => {
                       if (!oMarket) return;
                       if (slTpError(o.direction, oPrice, o.stopLoss, o.takeProfit)) {
@@ -648,7 +665,8 @@ function FuturesLive() {
                           [t.side, o.direction === 'long' ? t.long : t.short],
                           [t.margin, `${fmtUsd(o.margin)} USDT`],
                           [t.leverage, `${o.leverage}x`],
-                          [t.entryPrice, `~${fmtPrice(oPrice)} USDT`],
+                          [app.lang === 'ar' ? 'السعر اللحظي (الدخول)' : 'Live price (entry)', `~${fmtPrice(oPrice)} USDT`],
+                          [app.lang === 'ar' ? 'سعر تنفيذ العقد' : 'Contract execution price', `${fmtPrice(oContractPrice)} USDT`],
                           ...(o.stopLoss !== null
                             ? [[t.stopLoss, `${fmtPrice(o.stopLoss)} USDT`] as [string, string]] : []),
                           ...(o.takeProfit !== null
@@ -658,11 +676,24 @@ function FuturesLive() {
                         ],
                         platformFeeSoul: null, networkFee: netFee,
                         total: `${fmtUsd(o.margin + o.margin * o.leverage * FUTURES_FEE_RATE)} USDT`,
-                        action: () => openFuturesPositionOnChain(account(), {
-                          marketId: oMarket.id, isLong: o.direction === 'long',
-                          marginUsdt: o.margin, leverage: o.leverage,
-                          stopLoss: o.stopLoss, takeProfit: o.takeProfit,
-                        }),
+                        action: async () => {
+                          const [freshLive, freshMarkets] = await Promise.all([
+                            fetchLivePrices([o.symbol]).catch(() => ({} as Record<string, number>)),
+                            fetchFuturesMarkets().catch(() => [] as OnchainMarket[]),
+                          ]);
+                          const freshContract = freshMarkets.find((m) => m.symbol === o.symbol)?.price
+                            ?? oContractPrice;
+                          if (!isPriceSynced(freshLive[o.symbol] ?? 0, freshContract)) {
+                            throw new Error(app.lang === 'ar'
+                              ? 'السعر اتحرك أو سعر العقد لسه ما اتزامنش مع اللحظي، فالمعاملة ما اتبعتتش. حدّث وجرّب تاني.'
+                              : 'The price moved or the contract price has not synced with the live price, so the transaction was not sent. Refresh and try again.');
+                          }
+                          return openFuturesPositionOnChain(account(), {
+                            marketId: oMarket.id, isLong: o.direction === 'long',
+                            marginUsdt: o.margin, leverage: o.leverage,
+                            stopLoss: o.stopLoss, takeProfit: o.takeProfit,
+                          });
+                        },
                         after: () => {
                           persistLimitOrders(limitOrders.filter((x) => x.id !== o.id));
                           setMsg(`${t.futuresOpenedLive} ${o.symbol}`);
@@ -932,7 +963,8 @@ function FuturesLive() {
                   [t.margin, `${fmtUsd(margin)} USDT`],
                   [t.leverage, `${leverage}x`],
                   [t.notional, `${fmtUsd(notional)} USDT`],
-                  [t.entryPrice, `~${fmtPrice(mark)} USDT`],
+                  [app.lang === 'ar' ? 'السعر اللحظي (الدخول)' : 'Live price (entry)', `~${fmtPrice(livePrice)} USDT`],
+                  [app.lang === 'ar' ? 'سعر تنفيذ العقد' : 'Contract execution price', `${fmtPrice(mark)} USDT`],
                   [t.liqPrice, `${fmtPrice(previewLiq)} USDT`],
                   ...(stopLoss !== null
                     ? [[t.stopLoss, `${fmtPrice(stopLoss)} USDT`] as [string, string]] : []),
@@ -942,10 +974,22 @@ function FuturesLive() {
                 ],
                 platformFeeSoul: null, networkFee: netFee,
                 total: `${fmtUsd(margin + openFee)} USDT`,
-                action: () => openFuturesPositionOnChain(account(), {
-                  marketId: market.id, isLong: side === 'long',
-                  marginUsdt: margin, leverage, stopLoss, takeProfit,
-                }),
+                action: async () => {
+                  const [freshLive, freshMarkets] = await Promise.all([
+                    fetchLivePrices([symbol]).catch(() => ({} as Record<string, number>)),
+                    fetchFuturesMarkets().catch(() => [] as OnchainMarket[]),
+                  ]);
+                  const freshContract = freshMarkets.find((m) => m.symbol === symbol)?.price ?? mark;
+                  if (!isPriceSynced(freshLive[symbol] ?? 0, freshContract)) {
+                    throw new Error(app.lang === 'ar'
+                      ? 'السعر اتحرك أو سعر العقد لسه ما اتزامنش مع اللحظي، فالمعاملة ما اتبعتتش. حدّث وجرّب تاني.'
+                      : 'The price moved or the contract price has not synced with the live price, so the transaction was not sent. Refresh and try again.');
+                  }
+                  return openFuturesPositionOnChain(account(), {
+                    marketId: market.id, isLong: side === 'long',
+                    marginUsdt: margin, leverage, stopLoss, takeProfit,
+                  });
+                },
                 after: () => {
                   setMsg(`${t.futuresOpenedLive} ${symbol} ${side === 'long' ? t.long : t.short}`);
                   void load();

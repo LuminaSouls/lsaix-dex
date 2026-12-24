@@ -24,8 +24,8 @@ const LINE = '#1e2329'; const MUTED = '#848e9c'; const TEXT = '#eaecef';
  *   order form full-width under the chart
  *   positions (passed in) under the form
  * There is NO address book and NO live order book. Candles are live public market
- * reference data; execution stays at the LuminaFutures contract
- * price, labeled in the header.
+ * data; a market order fills at that live price (the contract
+ * execution price is oracle-synced to it, labeled in the header).
  */
 export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect, children, positions }: {
   symbol: string; contractPrice: number; coins: MarketCoin[];
@@ -179,8 +179,8 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
         )}
         <Text style={{ color: MUTED, fontSize: 11 }}>
           {ar
-            ? 'شموع السوق الحية مرجعية؛ التنفيذ بسعر عقد Robinhood Chain.'
-            : 'Live market candles are reference data; execution uses the Robinhood Chain contract price.'}
+            ? 'شموع السوق الحية؛ طلب السوق بيلقط السعر اللحظي.'
+            : 'Live market candles; market orders fill at the live price.'}
         </Text>
       </View>
 

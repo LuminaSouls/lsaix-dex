@@ -65,7 +65,12 @@ export async function getLogsChunked(addresses: Address[], topic0s: Hex[]): Prom
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       topics: [topic0s] as any,
     } as never);
-    for (const l of logs as unknown as RawLog[]) out.push(l);
+    // viem getLogs has no `topics` param — silently ignored, returns
+    // every log. Filter topic0 ourselves (Approval etc. must never
+    // be decoded as Transfer/points events).
+    const wanted = new Set(topic0s.map((x) => x.toLowerCase()));
+    for (const l of logs as unknown as RawLog[])
+      if (wanted.has((l.topics[0] ?? '').toLowerCase())) out.push(l);
   }
   return out;
 }
@@ -451,6 +456,13 @@ export async function resolveUidOnChain(uid: string): Promise<string | null> {
   if (direct) return direct;
   if (!isNumericUid(uid)) return null;
   return addressFromUid(uid, await fetchUidCandidates().catch(() => [] as string[]));
+}
+/** True once the wallet's UID resolves on-chain (platform activity
+ *  or the 0-SOUL activation transfer). The Activate UID button
+ *  hides then — activation is once, forever. */
+export async function isUidActivatedOnChain(address: string): Promise<boolean> {
+  const candidates = await fetchUidCandidates().catch(() => [] as string[]);
+  return candidates.includes(address.toLowerCase());
 }
 export const registerReferralCodeOnChain = (account: LocalAccount): Promise<Hash> => {
   need(CONTRACTS.soul, 'SOUL'); need(CONTRACTS.points, 'POINTS');

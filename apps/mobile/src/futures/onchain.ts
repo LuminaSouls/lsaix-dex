@@ -24,6 +24,8 @@ export const futuresAbi = [
   { type: 'function', name: 'closePositionPartial', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }, { name: 'fractionBps', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'setStopLossTakeProfit', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }, { name: 'stopLoss', type: 'uint256' }, { name: 'takeProfit', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'VERSION', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'priceUpdatedAt', stateMutability: 'view', inputs: [{ name: '', type: 'uint256' }], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'maxPriceAge', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'triggerClose', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'liquidate', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'deposit', stateMutability: 'nonpayable', inputs: [{ name: 'amount', type: 'uint256' }], outputs: [] },
@@ -84,15 +86,23 @@ const write = (account: LocalAccount, functionName: string, args: unknown[] = []
 /* ------------------------------- reads ------------------------------- */
 export interface OnchainMarket {
   id: number; symbol: string; price: number; priceRaw: bigint; active: boolean;
+  /** Last oracle sync (ms); null on v1 (no priceUpdatedAt). */
+  priceUpdatedAtMs: number | null;
 }
 /** All 20 market prices straight from the contract (markets(i)). */
 export async function fetchFuturesMarkets(): Promise<OnchainMarket[]> {
   const count = Number(await read<bigint>('marketCount'));
-  const rows = await Promise.all(Array.from({ length: count }, (_, i) =>
-    read<readonly [string, bigint, boolean]>('markets', [BigInt(i)])));
-  return rows.map(([symbol, price, active], id) => ({
+  const rows = await Promise.all(Array.from({ length: count }, async (_, i) => {
+    const [row, updatedAt] = await Promise.all([
+      read<readonly [string, bigint, boolean]>('markets', [BigInt(i)]),
+      read<bigint>('priceUpdatedAt', [BigInt(i)]).catch(() => null),
+    ]);
+    return { row, updatedAt };
+  }));
+  return rows.map(({ row: [symbol, price, active], updatedAt }, id) => ({
     id, symbol: symbol || FUTURES_MARKET_ORDER[id] || `#${id}`,
     price: fromPrice8(price), priceRaw: price, active,
+    priceUpdatedAtMs: updatedAt === null ? null : Number(updatedAt) * 1000,
   }));
 }
 

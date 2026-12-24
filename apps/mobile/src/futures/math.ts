@@ -14,6 +14,16 @@ export const FUTURES_VOLUME_PER_POINTS = 50_000;
 export const FUTURES_POINTS_PER_THRESHOLD = 10;
 export const FUTURES_MAINTENANCE_RATE = 0.005; // 0.5% of notional
 export type FuturesSide = 'long' | 'short';
+/** A market order must fill at the live market price, never at a
+ *  stale contract reference price (seed BTC 97,400 vs live ~47,100).
+ *  Execution is on-chain at the contract price, which the oracle
+ *  keeper syncs to live; the UI previews entry at the live price
+ *  and refuses to open while contract and live diverge beyond this. */
+export const LIVE_PRICE_MAX_DIVERGENCE = 0.005; // 0.5%
+export const priceDivergence = (live: number, contract: number): number =>
+  live > 0 && contract > 0 ? Math.abs(live - contract) / contract : Infinity;
+export const isPriceSynced = (live: number, contract: number): boolean =>
+  priceDivergence(live, contract) <= LIVE_PRICE_MAX_DIVERGENCE;
 /** Fallback market labels (id order) until markets(i) reads land. */
 export const FUTURES_COINS: { symbol: string; name: string }[] =
   FUTURES_MARKET_ORDER.map((symbol) => ({ symbol, name: symbol }));

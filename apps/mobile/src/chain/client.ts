@@ -40,7 +40,7 @@ export async function fetchBalances(chainId: ChainId, address: Address): Promise
   }));
   return Object.fromEntries(entries);
 }
-export interface OnChainPool { pair: Address; a: TokenSymbol; b: TokenSymbol; reserveA: bigint; reserveB: bigint; lpTotal: bigint; lpMine: bigint; }
+export interface OnChainPool { pair: Address; a: TokenSymbol; b: TokenSymbol; reserveA: bigint; reserveB: bigint; lpTotal: bigint; lpMine: bigint; aIsToken0: boolean; }
 export async function fetchPools(address: Address | null): Promise<OnChainPool[]> {
   const client = publicClient(46630);
   // Parallel + per-pool resilience: previously one failing pair read threw
@@ -80,7 +80,7 @@ export async function fetchPools(address: Address | null): Promise<OnChainPool[]
         address ? client.readContract({ address: pair, abi: pairAbi, functionName: 'balanceOf', args: [address] }) : Promise.resolve(0n),
       ]);
       const aIs0 = token0.toLowerCase() === ta.toLowerCase();
-      return { pair, a, b, reserveA: aIs0 ? reserves[0] : reserves[1], reserveB: aIs0 ? reserves[1] : reserves[0], lpTotal, lpMine };
+      return { pair, a, b, reserveA: aIs0 ? reserves[0] : reserves[1], reserveB: aIs0 ? reserves[1] : reserves[0], lpTotal, lpMine, aIsToken0: aIs0 };
     } catch { return null; }
   }));
   return rows.filter((x): x is OnChainPool => x !== null);
