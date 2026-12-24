@@ -1,12 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Address } from 'viem';
-import { TRADING_CHAIN_ID, isDeployed, isOwnerAddress, moderationDeployed, escrowDeployed } from '../config';
+import { TRADING_CHAIN_ID, isOwnerAddress } from '../config';
 import { t as translate, isLang, type Lang, type MsgKey } from '../i18n';
-import {
-  loadDemo, saveDemo, resetDemo as resetDemoState, demoOwnerKey, demoModRecordOf, demoCaseOf,
-  demoModAction, demoConfiscate, demoSubmitAppeal, demoEscrowAdmin,
-  type DemoState, type DemoModRecord, type DemoEscrowCase,
-} from '../lib/demo';
 import { isAddressLike, isTxHash, safeHttpsUrl, sanitizeText } from '../lib/security';
 import {
   readModRecord, readEscrowCaseOf, readInvalidCodeAttempts,
@@ -42,17 +37,15 @@ const sectionFromHash = (): RouteSection | null => {
   const name = params.get('section');
   return name && /^[a-z-]{1,32}$/.test(name) ? { name, nonce: params.get('n') ?? '' } : null;
 };
-export interface TxRecord { id: string; label: string; hash?: string; at: number; demo: boolean; owner: string; }
+export interface TxRecord { id: string; label: string; hash?: string; at: number; owner: string; }
 interface Toast { id: number; text: string; kind: 'ok' | 'err' | 'info'; }
 
 interface AppCtx {
   lang: Lang; setLang: (l: Lang) => void; t: (k: MsgKey) => string;
   route: Route; go: (r: Route, section?: string) => void; section: RouteSection | null;
-  demo: DemoState; setDemo: (s: DemoState) => void; resetDemo: () => void;
   address: Address | null; chainId: number | null; connecting: boolean;
   connect: () => Promise<void>; disconnect: () => void; switchChain: () => Promise<void>;
-  isOwner: boolean; demoAdmin: boolean; setDemoAdmin: (v: boolean) => void; adminUnlocked: boolean;
-  deployed: boolean;
+  isOwner: boolean; adminUnlocked: boolean;
   onchainBalances: Record<string, bigint> | null; onchainPoints: bigint | null;
   onchainPools: OnchainPoolView[] | null; onchainStaking: OnchainStaking | null;
   refreshOnchain: () => Promise<void>;
@@ -64,8 +57,8 @@ interface AppCtx {
   setTxOwnerOverride: (owner: Address | null) => void;
   toast: (text: string, kind?: Toast['kind']) => void; toasts: Toast[];
   errText: (e: unknown) => string;
-  modRecord: DemoModRecord | ModRecord | null;
-  escrowCase: DemoEscrowCase | EscrowCase | null;
+  modRecord: ModRecord | null;
+  escrowCase: EscrowCase | null;
   warnDismissed: boolean; dismissWarning: () => void;
   invalidCodeAttempts: number;
   refreshModeration: () => Promise<void>;
@@ -105,16 +98,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [route, setRoute] = useState<Route>(() => routeFromHash());
   const [section, setSection] = useState<RouteSection | null>(() => sectionFromHash());
   const [address, setAddress] = useState<Address | null>(null);
-  // Demo state is PER WALLET (points/log/volume/check-in/faucet/
-  // positions/badges/...): the box is tagged with its owner and a
-  // wallet switch swaps it synchronously during render, so the new
-  // wallet never sees — even for one frame — the previous wallet's
-  // demo data, and setDemo saves under the state's own owner.
-  const [demoBox, setDemoBox] = useState<{ owner: string; state: DemoState }>(
-    () => ({ owner: 'guest', state: loadDemo(null) }));
   const [chainId, setChainId] = useState<number | null>(null);
   const [connecting, setConnecting] = useState(false);
-  const [demoAdmin, setDemoAdmin] = useState(false);
   // Stored JSON is untrusted: validate shapes (a crafted tx hash must not
   // become an explorer-link injection; slippage must stay in safe bounds).
   const [favorites, setFavorites] = useState<string[]>(() => {
@@ -158,12 +143,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const txs = useMemo(() => (address
     ? allTxs.filter((x) => x.owner.toLowerCase() === address.toLowerCase()).slice(0, 100)
     : []), [allTxs, address]);
-  const demoOwner = demoOwnerKey(address);
-  let demo = demoBox.state;
-  if (demoBox.owner !== demoOwner) {
-    demo = loadDemo(address);
-    setDemoBox({ owner: demoOwner, state: demo });
-  }
 
   const t = useCallback((k: MsgKey) => translate(lang, k), [lang]);
   const setLang = useCallback((l: Lang) => { setLangState(l); lsSet('lsaix.lang', l); }, []);
@@ -184,20 +163,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const go = useCallback((r: Route, sec?: string) => {
     window.location.hash = sec ? `/${r}?section=${sec}&n=${Date.now()}` : `/${r}`;
   }, []);
-  const setDemo = useCallback((s: DemoState) => {
-    // Save under the state's own owner; only display it if that owner
-    // is still the open wallet (a late completion for wallet A must
-    // not leak into wallet B's screen after a switch).
-    saveDemo(s, addressRef.current);
-    const owner = s.owner ?? demoOwnerKey(addressRef.current);
-    if (owner === demoOwnerKey(addressRef.current)) {
-      setDemoBox({ owner, state: { ...s, owner } });
-    }
-  }, []);
-  const resetDemo = useCallback(() => {
-    const owner = demoOwnerKey(addressRef.current);
-    setDemoBox({ owner, state: resetDemoState(addressRef.current) });
-  }, []);
   const toast = useCallback((text: string, kind: Toast['kind'] = 'info') => {
     const id = ++toastId.current;
     setToasts((prev) => [...prev.slice(-3), { id, text, kind }]);
@@ -207,7 +172,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const owner = txOwnerOverrideRef.current ?? addressRef.current;
     if (!owner) return; // no open wallet = no one's history to write
     setAllTxs((prev) => {
-      const next = [{ id: `${Date.now()}-${Math.random()}`, label, hash, at: Date.now(), demo: !hash, owner }, ...prev].slice(0, 300);
+      const next = [{ id: `${Date.now()}-${Math.random()}`, label, hash, at: Date.now(), owner }, ...prev].slice(0, 300);
       lsSet('lsaix.txs.v2', JSON.stringify(next));
       return next;
     });
@@ -256,7 +221,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return t('error');
   }, [t]);
   const refreshOnchain = useCallback(async () => {
-    if (!isDeployed) return;
     // Guests still see live pools/staking totals (zero-address reads);
     // only balances/points need a wallet. Independent reads: a staking/
     // pool RPC hiccup must not wipe balances, and TxConfirm awaits this
@@ -273,7 +237,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Wallet switched while reads were in flight: these balances /
     // points / pool shares / staking positions belong to the previous
     // wallet and must never land on the new wallet's screen.
-    if (demoOwnerKey(addressRef.current) !== demoOwnerKey(forAddress)) return;
+    if ((addressRef.current?.toLowerCase() ?? null) !== (forAddress?.toLowerCase() ?? null)) return;
     if (bals) setOnchainBalances(bals);
     if (pts) setOnchainPoints(pts.points);
     if (pools) setOnchainPools(pools);
@@ -297,15 +261,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const applyAccount = useCallback((account: { address: Address } | null) => {
     const next = account?.address ?? null;
     const prev = addressRef.current;
-    const switched = demoOwnerKey(prev) !== demoOwnerKey(next);
+    const switched = (prev?.toLowerCase() ?? null) !== (next?.toLowerCase() ?? null);
     // A pending referral code captured for one wallet must not be
     // offered to a different wallet after a switch (guest -> first
     // wallet keeps it: that is the invite-link flow).
     if (prev && next && switched) {
       try { localStorage.removeItem('lsaix.pendingReferral.v1'); } catch { /* ignore */ }
     }
-    // Synchronous ref update: addTx/setDemo called right after a
-    // switch stamp the NEW wallet, never the previous one.
+    // Synchronous ref update: addTx called right after a switch
+    // stamps the NEW wallet, never the previous one.
     addressRef.current = next;
     setAutoAccount(account as Parameters<typeof setAutoAccount>[0]);
     setAddress(next);
@@ -313,15 +277,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (switched) {
       // Nothing wallet-scoped survives a switch: balances, points,
       // pool shares, staking, moderation/escrow, invalid-code count,
-      // demo-admin privilege, warning dismissal and toasts all reset
-      // and reload for the new wallet. (Tx history, demo state,
-      // futures and profile are owner-keyed and filtered/loaded per
-      // wallet; pages remount by wallet key in App.tsx.)
+      // warning dismissal and toasts all reset and reload for the
+      // new wallet. (Tx history, limit orders and profile are
+      // owner-keyed and filtered/loaded per wallet; pages remount
+      // by wallet key in App.tsx.)
       setOnchainBalances(null); setOnchainPoints(null);
       setOnchainPools(null); setOnchainStaking(null);
       setChainModRecord(null); setChainEscrowCase(null);
       setChainInvalidAttempts(0); setWarnDismissed(false);
-      setDemoAdmin(false); setToasts([]);
+      setToasts([]);
     }
   }, []);
   const refreshSavedMeta = useCallback(() => {
@@ -337,6 +301,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const gen = ++walletGenRef.current;
     void (async () => {
       try {
+        // An explicit lock/sign-out survives reload: the saved wallet
+        // must NOT sign itself back in on refresh. It only reopens
+        // when the user explicitly taps open (openSaved clears this).
+        let locked = false;
+        try { locked = localStorage.getItem('lsaix.walletLocked.v1') === '1'; }
+        catch { /* ignore */ }
+        if (locked) {
+          refreshSavedMeta();
+          setWalletStatus(hasSavedWallet() ? 'saved' : 'none');
+          return;
+        }
         let account = await openSavedWallet();
         if (!account) account = await migrateLegacyWallet();
         if (gen !== walletGenRef.current) return;
@@ -355,6 +330,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   ): Promise<Address> => {
     // accountFromSecret inside saveWalletSecret rejects a wrong phrase
     // or key before anything is stored or opened.
+    try { localStorage.removeItem('lsaix.walletLocked.v1'); } catch { /* ignore */ }
     const account = await saveWalletSecret(kind, secret);
     // Creation by phrase always passes a password/PIN: its verifier is
     // bound to this wallet's address (each wallet, its own password).
@@ -366,6 +342,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return account.address;
   }, [applyAccount, refreshSavedMeta]);
   const openSaved = useCallback(async () => {
+    try { localStorage.removeItem('lsaix.walletLocked.v1'); } catch { /* ignore */ }
     const gen = ++walletGenRef.current;
     const account = await openSavedWallet();
     if (gen !== walletGenRef.current) return;
@@ -387,8 +364,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     go('settings');
   }, [address, openSaved, t, toast, errText, go]);
   const disconnect = useCallback(() => {
-    // Lock: close the wallet for this session only. The encrypted copy
-    // stays on the device and re-opens on site reload / openSaved.
+    // Lock/sign-out: close the wallet AND remember the lock, so a
+    // page refresh does not sign the wallet back in by itself. The
+    // encrypted copy stays on the device; explicit openSaved (user
+    // tap) is the only way back in.
+    try { localStorage.setItem('lsaix.walletLocked.v1', '1'); } catch { /* ignore */ }
     walletGenRef.current += 1;
     applyAccount(null);
     setOnchainBalances(null); setOnchainPoints(null);
@@ -396,6 +376,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setWalletStatus(hasSavedWallet() ? 'saved' : 'none');
   }, [applyAccount]);
   const deleteWallet = useCallback(() => {
+    try { localStorage.removeItem('lsaix.walletLocked.v1'); } catch { /* ignore */ }
     walletGenRef.current += 1;
     deleteSavedWallet();
     applyAccount(null);
@@ -431,27 +412,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSlippageState(clamped); lsSet('lsaix.slippage', String(clamped));
   }, []);
 
-  const demoAddress = address ?? ('0x000000000000000000000000000000000000dEaD' as Address);
-  const modRecord = isDeployed ? chainModRecord : demoModRecordOf(demo, demoAddress);
-  const escrowCase = isDeployed ? chainEscrowCase : demoCaseOf(demo, demoAddress);
+  const modRecord = chainModRecord;
+  const escrowCase = chainEscrowCase;
   const refreshModeration = useCallback(async () => {
-    if (!isDeployed || !address) {
+    if (!address) {
       setChainModRecord(null); setChainEscrowCase(null); setChainInvalidAttempts(0);
       return;
     }
     const forAddress = address;
     try {
-      const mod = moderationDeployed ? await readModRecord(forAddress) : null;
-      const esc = escrowDeployed ? await readEscrowCaseOf(forAddress) : null;
+      const mod = await readModRecord(forAddress);
+      const esc = await readEscrowCaseOf(forAddress);
       const attempts = await readInvalidCodeAttempts(forAddress);
-      if (demoOwnerKey(addressRef.current) !== demoOwnerKey(forAddress)) return;
+      if ((addressRef.current?.toLowerCase() ?? null) !== (forAddress?.toLowerCase() ?? null)) return;
       setChainModRecord(mod); setChainEscrowCase(esc);
       setChainInvalidAttempts(attempts);
     } catch { /* RPC hiccup */ }
   }, [address]);
   useEffect(() => { setWarnDismissed(false); void refreshModeration(); }, [refreshModeration]);
   const requireAdmin = useCallback(() => {
-    if (isDeployed && !isOwnerAddress(address)) throw new Error('ADMIN_ONLY'); // on-chain writes: owner wallet only
+    if (!isOwnerAddress(address)) throw new Error('ADMIN_ONLY'); // on-chain writes: owner wallet only
   }, [address]);
   const doModAction = useCallback(async (
     action: 'warn' | 'ban' | 'unban' | 'clearWarnings', user: Address, reason: string,
@@ -460,14 +440,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!isAddressLike(user)) throw new Error('INVALID_ADDRESS');
     reason = sanitizeText(reason, 280);
     if ((action === 'warn' || action === 'ban') && !reason) throw new Error('REASON_REQUIRED');
-    if (!isDeployed) { setDemo(demoModAction(demo, action, user, reason)); return; }
     const h = action === 'warn' ? await warnOnchain(user, reason)
       : action === 'ban' ? await banOnchain(user, reason)
         : action === 'unban' ? await unbanOnchain(user)
           : await clearWarningsOnchain(user);
     addTx(`mod-${action}: ${user.slice(0, 10)}`, h);
     void refreshModeration();
-  }, [requireAdmin, demo, setDemo, addTx, refreshModeration]);
+  }, [requireAdmin, addTx, refreshModeration]);
   const doConfiscate = useCallback(async (
     kind: 'points' | 'staking' | 'presale', user: Address, reason: string, presaleId?: number,
   ) => {
@@ -475,22 +454,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!isAddressLike(user)) throw new Error('INVALID_ADDRESS');
     reason = sanitizeText(reason, 280);
     if (!reason) throw new Error('REASON_REQUIRED');
-    if (!isDeployed) { setDemo(demoConfiscate(demo, kind, user, reason, presaleId)); return; }
     const h = kind === 'points' ? await confiscatePointsOnchain(user, reason)
       : kind === 'staking' ? await confiscateStakingOnchain(user, reason)
         : await confiscatePresaleOnchain(presaleId ?? 0, user, reason);
     addTx(`confiscate-${kind}: ${user.slice(0, 10)}`, h);
-  }, [requireAdmin, demo, setDemo, addTx]);
+  }, [requireAdmin, addTx]);
   const doSubmitAppeal = useCallback(async (
     caseId: number, text: string, evidenceURI: string, contact: string,
   ) => {
     if (!sanitizeText(text, 2000)) throw new Error('REASON_REQUIRED');
     if (evidenceURI && !safeHttpsUrl(evidenceURI)) throw new Error('INVALID_EVIDENCE_URL');
-    if (!isDeployed) {
-      setDemo(demoSubmitAppeal(demo, caseId, sanitizeText(text, 2000),
-        safeHttpsUrl(evidenceURI), sanitizeText(contact, 120)));
-      return;
-    }
     const owner = addressRef.current;
     const prevOverride = txOwnerOverrideRef.current;
     txOwnerOverrideRef.current = owner;
@@ -499,18 +472,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addTx(`appeal #${caseId}`, h);
     } finally { txOwnerOverrideRef.current = prevOverride; }
     void refreshModeration();
-  }, [demo, setDemo, addTx, refreshModeration]);
+  }, [addTx, refreshModeration]);
   const doEscrowAdmin = useCallback(async (
     action: 'approve' | 'reject' | 'release', caseId: number, reason: string, unban: boolean,
   ) => {
     requireAdmin();
-    if (!isDeployed) { setDemo(demoEscrowAdmin(demo, action, caseId, sanitizeText(reason, 280), unban)); return; }
     const h = action === 'approve' ? await approveAppealOnchain(caseId, unban)
       : action === 'reject' ? await rejectAppealOnchain(caseId, reason)
         : await releaseToProjectOnchain(caseId);
     addTx(`escrow-${action} #${caseId}`, h);
     void refreshModeration();
-  }, [requireAdmin, demo, setDemo, addTx, refreshModeration]);
+  }, [requireAdmin, addTx, refreshModeration]);
 
   const isOwner = isOwnerAddress(address);
   // Editable profile (display name + owned-badge avatar), local per wallet.
@@ -527,18 +499,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setProfileBox({ key, profile: saveUserProfile(key, prof) });
   }, []);
   const value = useMemo<AppCtx>(() => ({
-    lang, setLang, t, route, go, section, demo, setDemo, resetDemo,
+    lang, setLang, t, route, go, section,
     address, chainId, connecting, connect, disconnect, switchChain,
-    isOwner, demoAdmin, setDemoAdmin, adminUnlocked: isOwner || (!isDeployed && demoAdmin),
-    deployed: isDeployed, onchainBalances, onchainPoints, onchainPools, onchainStaking, refreshOnchain,
+    isOwner, adminUnlocked: isOwner,
+    onchainBalances, onchainPoints, onchainPools, onchainStaking, refreshOnchain,
     favorites, toggleFavorite, slippage, setSlippage, txs, addTx, setTxOwnerOverride, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, dismissWarning: () => setWarnDismissed(true),
-    invalidCodeAttempts: isDeployed ? chainInvalidAttempts : demo.moderation.invalidCodeAttempts,
+    invalidCodeAttempts: chainInvalidAttempts,
     refreshModeration, doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,
     walletStatus, savedAddress, walletKind, saveWallet, openSaved, deleteWallet, revealSecret,
     userProfile, saveUserProfile: saveProfile,
-  }), [lang, setLang, t, route, go, section, demo, setDemo, resetDemo, address, chainId, connecting,
-    connect, disconnect, switchChain, isOwner, demoAdmin, onchainBalances, onchainPoints, onchainPools, onchainStaking,
+  }), [lang, setLang, t, route, go, section, address, chainId, connecting,
+    connect, disconnect, switchChain, isOwner, onchainBalances, onchainPoints, onchainPools, onchainStaking,
     refreshOnchain, favorites, toggleFavorite, slippage, setSlippage, txs, addTx, setTxOwnerOverride, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, chainInvalidAttempts, refreshModeration,
     doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,

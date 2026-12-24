@@ -38,7 +38,9 @@ p { margin: 0 0 var(--sp-3); }
   border-bottom: 1px solid var(--border-soft);
 }
 .header-in {
-  direction: ltr; /* hamburger stays on the physical right in RTL + LTR */
+  direction: ltr; /* header layout never flips: hamburger stays on the
+     physical right in every language, exactly as in Arabic; only the
+     label language changes */
   max-width: var(--maxw); margin: 0 auto; height: 100%; padding: 0 var(--sp-4);
   display: flex; align-items: center; gap: var(--sp-3); min-width: 0;
 }
@@ -75,7 +77,7 @@ p { margin: 0 0 var(--sp-3); }
   border: 1px solid var(--border-soft); color: var(--muted); background: var(--card);
 }
 .badge.testnet { color: var(--gold-text); background: linear-gradient(135deg, var(--gold-2), var(--gold)); border-color: transparent; }
-.badge.demo { color: var(--warn); border-color: rgba(255, 210, 122, 0.45); background: rgba(255, 210, 122, 0.08); }
+.badge.warn { color: var(--warn); border-color: rgba(255, 210, 122, 0.45); background: rgba(255, 210, 122, 0.08); }
 .badge.live { color: var(--success); border-color: rgba(123, 227, 168, 0.45); background: rgba(123, 227, 168, 0.08); }
 .badge.locked { color: var(--danger); border-color: rgba(255, 122, 122, 0.45); background: rgba(255, 122, 122, 0.08); }
 .badge .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: 0 0 8px; }
@@ -323,6 +325,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); min
 }
 .drawer-back.open { opacity: 1; pointer-events: auto; }
 .drawer {
+  /* Drawer layout is pinned to the Arabic (RTL) arrangement in every
+     language: same side (physical right), same internal order — only
+     the label language changes. Arabic itself is unchanged. */
+  direction: rtl;
   position: fixed; top: 0; bottom: 0; right: 0; z-index: 111;
   width: min(320px, 85vw); max-width: 85vw; height: 100dvh;
   overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
@@ -913,7 +919,14 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
 .bn-caret { color: #848e9c; font-size: 15px; }
 .bn-perp { background: #2b3139; color: #eaecef; border-radius: 4px;
   padding: 2px 6px; font-size: 12px; font-weight: 700; }
-.bn-change { font-size: 14px; font-weight: 700; margin-top: -4px; }
+.bn-change { font-size: 14px; font-weight: 700; }
+.bn-price-now { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  margin-top: 2px; min-width: 0; }
+.bn-price-label { color: #848e9c; font-size: 13px; font-weight: 700; }
+.bn-price-value { font-size: 30px; font-weight: 900; line-height: 1.1;
+  overflow-wrap: anywhere; }
+.bn-price-unit { color: #848e9c; font-size: 13px; font-weight: 700; }
+.bn-change-24h { color: #848e9c; font-size: 12px; }
 .bn-exec { text-align: end; }
 .bn-top { display: grid; grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
   gap: 14px; margin-top: 10px; align-items: start; }
@@ -972,3 +985,14 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
   .bn-card { padding: 10px; }
   .bn-addr-value { font-size: 11px; }
 }
+
+/* Referral code: tap copies with no selection, highlight or focus mark. */
+.referral-code {
+  user-select: none; -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  caret-color: transparent; outline: none;
+}
+.referral-code:focus, .referral-code:focus-visible {
+  outline: none; box-shadow: none;
+}
+.referral-code::selection { background: transparent; }
