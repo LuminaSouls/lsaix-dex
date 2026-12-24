@@ -4,6 +4,7 @@ import { DemoBadge, LanguageSelect, NavIcon, TestnetBadge, type NavIconName } fr
 import { shortAddr } from '../lib/format';
 import type { InfoSection } from '../content/info';
 import { useBadgeArt } from '../assets/badgeArt';
+import { uidForAddress } from '../lib/uid';
 
 interface DrawerItem {
   key: string; icon: NavIconName; label: string; route: Route | '';
@@ -140,6 +141,11 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
           <span className="grow" style={{ minWidth: 0 }}>
             <b className="drawer-name">{profileName}</b>
             <span className="small muted drawer-sub">{profileSub}</span>
+            {address && uidForAddress(address) && (
+              <span className="small drawer-sub">
+                UID: <b className="mono num" dir="ltr">{uidForAddress(address)}</b>
+              </span>
+            )}
           </span>
           <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label={t('closeMenu')}>✕</button>
         </div>

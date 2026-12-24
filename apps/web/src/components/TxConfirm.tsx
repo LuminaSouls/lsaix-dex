@@ -2,13 +2,14 @@ import { useRef, useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { shortAddr } from '../lib/format';
 import { waitForTx } from '../lib/onchain';
+import { explorerTxUrl } from '../config';
 
 /**
  * Wallet-style (MetaMask-like) transaction confirmation modal. Every
  * value-moving action goes through this before execution: type, from,
- * amounts, platform fee in SOUL (own line), Sepolia ETH network fee
+ * amounts, platform fee in SOUL (own line), ETH network fee
  * (own line), total, Confirm/Reject. After confirming: pending →
- * success/failed with the Etherscan Sepolia link when a hash exists.
+ * success/failed with the Robinhood Chain explorer link when a hash exists.
  */
 export interface TxRequest {
   title: string;
@@ -95,7 +96,7 @@ export function useTxConfirm() {
         <div className="tx-head">
           <div className="tx-crown" aria-hidden>♛</div>
           <h2>{req.title}</h2>
-          <p className="xs muted">{req.local ? t('futuresLocalBadge') : `Sepolia Testnet · ${deployed ? 'Ethereum Sepolia' : t('demoBadge')}`}</p>
+          <p className="xs muted">{req.local ? t('futuresLocalBadge') : `Robinhood Chain Testnet · ${deployed ? t('liveBadge') : t('demoBadge')}`}</p>
         </div>
         <div className="tx-group">
           <div className="kv"><span className="k">{t('txFrom')}</span>
@@ -138,7 +139,7 @@ export function useTxConfirm() {
                 {x.state === 'pending' ? (x.local ? t('futuresLocalBadge') : t('txPending')) : x.state === 'success' ? (x.local ? t('futuresLocalBadge') : deployed ? t('txSuccess') : t('demoBadge')) : (x.err ?? t('txFailed'))}
               </span>
               {x.hash && (
-                <a target="_blank" rel="noopener noreferrer" href={`https://sepolia.etherscan.io/tx/${x.hash}`}>{t('viewTx')} ↗</a>
+                <a target="_blank" rel="noopener noreferrer" href={explorerTxUrl(x.hash)}>{t('viewTx')} ↗</a>
               )}
             </span>
             {x.state !== 'pending' && (

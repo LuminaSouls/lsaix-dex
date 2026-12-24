@@ -11,7 +11,7 @@ import {
 import { uidForAddress } from '../lib/uid';
 import {
   decryptDriveBackup, deleteDriveBackup, downloadDriveBackup,
-  encryptDriveBackup, uploadDriveBackup, type DriveBackupPayload,
+  encryptDriveBackup, peekDriveBackupAddress, uploadDriveBackup, type DriveBackupPayload,
 } from '../lib/driveBackup';
 import { shortAddr } from '../lib/format';
 
@@ -54,6 +54,10 @@ export function WalletStartCard({ gate = false, onDone }: {
   const [keyInput, setKeyInput] = useState('');
   const [drivePassword, setDrivePassword] = useState('');
   const [drivePayload, setDrivePayload] = useState<DriveBackupPayload | null>(null);
+  // Drive restore order: Google sign-in first, find the wallet, THEN
+  // ask for the registered backup password. Ciphertext held in memory.
+  const [driveJson, setDriveJson] = useState<string | null>(null);
+  const [driveFoundAddress, setDriveFoundAddress] = useState<string | null>(null);
   // Open-wallet management
   const [deleteType, setDeleteType] = useState('');
   const [showDelete, setShowDelete] = useState(false);
@@ -114,11 +118,18 @@ export function WalletStartCard({ gate = false, onDone }: {
   const overwrites = !!savedAddress && !!recoverPreview
     && recoverPreview.addr.toLowerCase() !== savedAddress.toLowerCase();
 
-  const driveRestore = () => run(async () => {
-    if (drivePassword.length < 8) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
+  const driveFind = () => run(async () => {
+    // Step 1: Google sign-in + look for the encrypted wallet backup.
     const json = await downloadDriveBackup();
     if (!json) { toast(t('driveNone'), 'info'); return; }
-    setDrivePayload(await decryptDriveBackup(json, drivePassword));
+    setDriveJson(json);
+    setDriveFoundAddress(peekDriveBackupAddress(json));
+    setDrivePassword(''); setDrivePayload(null);
+  });
+  const driveRestore = () => run(async () => {
+    // Step 2: only after the wallet is found, the registered password.
+    if (!driveJson) return;
+    setDrivePayload(await decryptDriveBackup(driveJson, drivePassword));
   });
   const driveUpload = () => run(async () => {
     if (drivePassword.length < 8) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
@@ -438,15 +449,27 @@ export function WalletStartCard({ gate = false, onDone }: {
           {tab === 'drive' && (
             <>
               <p className="small muted">{t('driveNote')}</p>
-              <label className="field"><span>{t('drivePassword')}</span>
-                <input className="input" type="password" maxLength={128}
-                  placeholder={t('drivePassword')} value={drivePassword}
-                  onChange={(e) => { setDrivePassword(e.target.value); setDrivePayload(null); }} />
-              </label>
-              {!drivePayload && (
-                <button className="btn block" disabled={busy || drivePassword.length < 8}
-                  onClick={() => void driveRestore()}>{t('driveRestore')}</button>
+              {!driveJson && (
+                <button className="btn primary block" disabled={busy}
+                  onClick={() => void driveFind()}>{t('driveGoogleFirst')}</button>
               )}
+              {driveJson && !drivePayload && (<>
+                <div className="notice ok">✓ {t('driveFoundWallet')}
+                  {driveFoundAddress && <> · <span className="mono small" dir="ltr">
+                    {shortAddr(driveFoundAddress)}</span></>}</div>
+                <label className="field"><span>{t('driveEnterRegisteredPassword')}</span>
+                  <input className="input" type="password" maxLength={128}
+                    placeholder={t('drivePassword')} value={drivePassword} autoFocus
+                    onChange={(e) => setDrivePassword(e.target.value)} />
+                </label>
+                <button className="btn primary block"
+                  disabled={busy || drivePassword.length < 6}
+                  onClick={() => void driveRestore()}>{t('driveRestore')}</button>
+                <button className="btn ghost block" disabled={busy}
+                  onClick={() => {
+                    setDriveJson(null); setDriveFoundAddress(null); setDrivePassword('');
+                  }}>{t('back')}</button>
+              </>)}
               {drivePayload && (
                 <div className="kv">
                   <span className="k">{t('addressLabel')}</span>
@@ -473,7 +496,7 @@ export function WalletStartCard({ gate = false, onDone }: {
               onClick={() => void run(async () => {
                 if (tab === 'drive' && drivePayload) {
                   await app.saveWallet(drivePayload.kind, drivePayload.secret);
-                  setDrivePayload(null); setDrivePassword('');
+                  setDrivePayload(null); setDriveJson(null); setDrivePassword('');
                 } else if (recoverPreview) {
                   await app.saveWallet(recoverPreview.kind, recoverPreview.secret);
                   setPhraseInput(''); setKeyInput('');

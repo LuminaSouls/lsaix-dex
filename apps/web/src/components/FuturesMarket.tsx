@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FUTURES_COINS } from '../lib/futures';
 import {
   CANDLE_INTERVALS, fetchChanges24h, fetchMarketSnapshot,
@@ -9,23 +9,30 @@ const fmt = (v: number, d: number) =>
   v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtQty = (v: number) =>
   v >= 1000 ? `${(v / 1000).toFixed(2)}K` : v.toLocaleString('en-US', { maximumFractionDigits: 3 });
+const GREEN = '#0ecb81'; const RED = '#f6465d';
 
 /**
- * Binance-style futures market header: symbol with a small ▼ that
- * opens a searchable list of the 20 listed markets, a live candlestick
- * chart (tap the candle button / price to show-hide) and a live order
- * book. Chart/book data is live public market reference data; the
- * execution price stays the LuminaFutures contract price, labeled
- * separately by the parent.
+ * Binance USD-M futures screen layout (web):
+ *   header: SYMBOLUSDT Perp ▾ + 24h change (tap ▾ = listed markets)
+ *   top split: order book (asks / mid / bids / ratio) | order form
+ *   positions (passed in) under the split, like Binance's tabs
+ *   candlestick chart ALWAYS visible below (no candle button): the
+ *   live up/down candles move with the market, interval tabs,
+ *   MA(7)/MA(25)/MA(99), price axis, time axis, volume, last-price tag.
+ * Chart/book are live public market reference data; execution stays
+ * at the LuminaFutures contract price, labeled in the header.
  */
-export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect }: {
+export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect, children, positions }: {
   symbol: string; contractPrice: number;
   prices: Record<string, number>; ar: boolean;
   onSelect: (symbol: string) => void;
+  /** Order form (Buy/Sell, leverage, margin, TP/SL, open button). */
+  children?: ReactNode;
+  /** Positions tab content, rendered between the split and the chart. */
+  positions?: ReactNode;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [chartOpen, setChartOpen] = useState(true);
   const [interval, setChartInterval] = useState<CandleInterval>('15m');
   const [snap, setSnap] = useState<MarketSnapshot | null>(null);
   const [changes, setChanges] = useState<Record<string, number>>({});
@@ -51,96 +58,114 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect }: {
       || c.nameEn.toLowerCase().includes(q) || c.nameAr.includes(q));
   }, [query]);
   const change = snap?.changePct24h ?? changes[symbol] ?? null;
-  const maxQty = Math.max(1e-9,
-    ...(snap?.bids.map((b) => b.qty) ?? []), ...(snap?.asks.map((a) => a.qty) ?? []));
+  const asks = (snap?.asks ?? []).slice(0, 6);
+  const bids = (snap?.bids ?? []).slice(0, 6);
+  const maxQty = Math.max(1e-9, ...asks.map((a) => a.qty), ...bids.map((b) => b.qty));
+  const bidQty = bids.reduce((a, b) => a + b.qty, 0);
+  const askQty = asks.reduce((a, b) => a + b.qty, 0);
+  const bidPct = bidQty + askQty > 0 ? (bidQty / (bidQty + askQty)) * 100 : 50;
+  const midUp = !snap || snap.candles.length < 2
+    || snap.lastPrice >= snap.candles[snap.candles.length - 2]!.c;
 
   return (
-    <div className="futures-market">
-      <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
-        <button type="button" className="futures-symbol-btn" aria-haspopup="dialog"
+    <div className="futures-market bn">
+      {/* ---- header: symbol + Perp + caret, 24h change under it ---- */}
+      <div className="bn-head">
+        <button type="button" className="bn-symbol" aria-haspopup="dialog"
           aria-label={ar ? 'اختر عملة من العملات المدرجة' : 'Choose a listed market'}
           onClick={() => { setQuery(''); setPickerOpen(true); }}>
+          <span className="bn-caret" aria-hidden="true">▾</span>
+          <span className="bn-perp">Perp</span>
           <b dir="ltr">{symbol}USDT</b>
-          <span className="badge live">Perp</span>
-          <span aria-hidden="true" className="futures-caret">▾</span>
-        </button>
-        <button type="button" className="btn sm" aria-pressed={chartOpen}
-          aria-label={ar ? 'الشموع الحية' : 'Live candles'}
-          onClick={() => setChartOpen((v) => !v)}>
-          🕯 {ar ? 'الشموع' : 'Candles'}
         </button>
         <span className="grow" />
-        {change !== null && (
-          <b className="num" dir="ltr"
-            style={{ color: change >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-            {change >= 0 ? '+' : ''}{change.toFixed(2)}%
-          </b>
-        )}
-      </div>
-      <p className="small muted" style={{ margin: '6px 0 0' }}>
-        {ar ? coin.nameAr : coin.nameEn} · {ar
-          ? 'سعر التنفيذ من عقد Sepolia' : 'Execution price from the Sepolia contract'}
-      </p>
-      <button type="button" className="futures-price-btn" onClick={() => setChartOpen((v) => !v)}
-        aria-label={ar ? 'إظهار أو إخفاء الشموع الحية' : 'Toggle live candles'}>
-        <span className="num futures-price" dir="ltr">
-          {fmt(contractPrice, coin.decimals)} <span className="small muted">USDT</span>
+        <span className="bn-exec small muted">
+          {ar ? 'سعر التنفيذ (عقد Robinhood Chain)' : 'Execution price (Robinhood Chain contract)'}{' '}
+          <b className="num" dir="ltr">{fmt(contractPrice, coin.decimals)} USDT</b>
         </span>
-        {snap && (
-          <span className="small muted num" dir="ltr">
-            {ar ? 'السوق الحي' : 'Live market'}: {fmt(snap.lastPrice, coin.decimals)}
-          </span>
-        )}
-      </button>
-
-      {chartOpen && (
-        <>
-          <div className="row wrap" style={{ gap: 6, marginTop: 8 }} role="group"
-            aria-label={ar ? 'إطار الشموع' : 'Candle interval'}>
-            {CANDLE_INTERVALS.map((iv) => (
-              <button key={iv} type="button"
-                className={`chip${interval === iv ? ' active' : ''}`}
-                aria-pressed={interval === iv} onClick={() => setChartInterval(iv)}>
-                {iv}
-              </button>
-            ))}
-          </div>
-          {snap ? <CandleChart snap={snap} decimals={coin.decimals} />
-            : <p className="small muted">{ar
-              ? 'جارٍ تحميل الشموع الحية… إن تعذّر الاتصال بالسوق يبقى سعر العقد ظاهرًا.'
-              : 'Loading live candles… if the market feed is unreachable the contract price stays shown.'}</p>}
-          {snap && (snap.bids.length > 0 || snap.asks.length > 0) && (
-            <div className="futures-book" dir="ltr" aria-label={ar ? 'دفتر الأوامر' : 'Order book'}>
-              <div className="futures-book-head">
-                <span>{ar ? 'السعر (USDT)' : 'Price (USDT)'}</span>
-                <span>{ar ? 'الكمية' : 'Amount'}</span>
-              </div>
-              {[...snap.asks].reverse().map((a, i) => (
-                <div key={`a${i}`} className="futures-book-row ask">
-                  <span className="futures-book-bar"
-                    style={{ width: `${(a.qty / maxQty) * 100}%` }} />
-                  <span className="num">{fmt(a.price, coin.decimals)}</span>
-                  <span className="num">{fmtQty(a.qty)}</span>
-                </div>
-              ))}
-              <div className="futures-book-mid num">{fmt(snap.lastPrice, coin.decimals)}</div>
-              {snap.bids.map((b, i) => (
-                <div key={`b${i}`} className="futures-book-row bid">
-                  <span className="futures-book-bar"
-                    style={{ width: `${(b.qty / maxQty) * 100}%` }} />
-                  <span className="num">{fmt(b.price, coin.decimals)}</span>
-                  <span className="num">{fmtQty(b.qty)}</span>
-                </div>
-              ))}
-              <p className="xs muted" style={{ marginTop: 6 }}>
-                {ar
-                  ? 'الشموع ودفتر الأوامر بيانات سوق حية مرجعية؛ التنفيذ بسعر عقد Sepolia الظاهر أعلى.'
-                  : 'Candles and order book are live market reference data; execution uses the Sepolia contract price above.'}
-              </p>
-            </div>
-          )}
-        </>
+      </div>
+      {change !== null && (
+        <div className="bn-change num" dir="ltr"
+          style={{ color: change >= 0 ? GREEN : RED }}>
+          {change >= 0 ? '+' : ''}{change.toFixed(2)}%
+        </div>
       )}
+
+      {/* ---- top split: order book | order form ---- */}
+      <div className="bn-top">
+        <div className="bn-book" dir="ltr" aria-label={ar ? 'دفتر الأوامر' : 'Order book'}>
+          <div className="bn-book-head">
+            <span>{ar ? 'المبلغ (USDT)' : 'Amount (USDT)'}</span>
+            <span>{ar ? 'السعر (USDT)' : 'Price (USDT)'}</span>
+          </div>
+          {snap ? (
+            <>
+              {[...asks].reverse().map((a, i) => (
+                <div key={`a${i}`} className="bn-book-row">
+                  <span className="bn-book-bar ask" style={{ width: `${(a.qty / maxQty) * 100}%` }} />
+                  <span className="num bn-qty">{fmtQty(a.qty * a.price)}</span>
+                  <span className="num" style={{ color: RED }}>{fmt(a.price, coin.decimals)}</span>
+                </div>
+              ))}
+              <div className="bn-mid num" style={{ color: midUp ? GREEN : RED }}>
+                {fmt(snap.lastPrice, coin.decimals)}
+              </div>
+              <div className="bn-mid-sub num">{fmt(contractPrice, coin.decimals)}</div>
+              {bids.map((b, i) => (
+                <div key={`b${i}`} className="bn-book-row">
+                  <span className="bn-book-bar bid" style={{ width: `${(b.qty / maxQty) * 100}%` }} />
+                  <span className="num bn-qty">{fmtQty(b.qty * b.price)}</span>
+                  <span className="num" style={{ color: GREEN }}>{fmt(b.price, coin.decimals)}</span>
+                </div>
+              ))}
+              <div className="bn-ratio" dir="ltr">
+                <span className="num" style={{ color: RED }}>{(100 - bidPct).toFixed(2)}%</span>
+                <span className="bn-ratio-bar">
+                  <span style={{ width: `${100 - bidPct}%`, background: RED }} />
+                  <span style={{ width: `${bidPct}%`, background: GREEN }} />
+                </span>
+                <span className="num" style={{ color: GREEN }}>{bidPct.toFixed(2)}%</span>
+              </div>
+            </>
+          ) : (
+            <p className="small muted">{ar
+              ? 'جارٍ تحميل دفتر الأوامر الحي…'
+              : 'Loading the live order book…'}</p>
+          )}
+        </div>
+        <div className="bn-form">{children}</div>
+      </div>
+
+      {/* ---- positions, Binance tabs style ---- */}
+      {positions}
+
+      {/* ---- candlesticks: always visible below, moving with market ---- */}
+      <section className="bn-chart" aria-label={ar ? 'الرسم البياني' : 'Chart'}>
+        <div className="bn-chart-head">
+          <b dir="ltr">{symbol}USDT</b>
+          <span className="bn-perp">Perp</span>
+          <span>{ar ? 'الرسم البياني' : 'Chart'}</span>
+          <span className="grow" />
+          <span className="xs muted">{ar
+            ? 'شموع السوق الحية؛ التنفيذ بسعر عقد Robinhood Chain'
+            : 'Live market candles; execution at the Robinhood Chain contract price'}</span>
+        </div>
+        <div className="bn-intervals" role="group"
+          aria-label={ar ? 'إطار الشموع' : 'Candle interval'}>
+          {CANDLE_INTERVALS.map((iv) => (
+            <button key={iv} type="button"
+              className={`bn-iv${interval === iv ? ' active' : ''}`}
+              aria-pressed={interval === iv} onClick={() => setChartInterval(iv)}>
+              {iv}
+            </button>
+          ))}
+        </div>
+        {snap
+          ? <CandleChart snap={snap} decimals={coin.decimals} />
+          : <p className="small muted">{ar
+            ? 'جارٍ تحميل الشموع الحية… إن تعذّر الاتصال بالسوق يبقى سعر العقد ظاهرًا أعلى.'
+            : 'Loading live candles… if the market feed is unreachable the contract price stays shown above.'}</p>}
+      </section>
 
       {pickerOpen && (
         <div className="modal-back" role="dialog" aria-modal="true"
@@ -175,7 +200,7 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect }: {
                         {fmt(prices[c.symbol] ?? c.refPrice, c.decimals)}</b>
                       {ch !== undefined && (
                         <><br /><span className="small num" dir="ltr"
-                          style={{ color: ch >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                          style={{ color: ch >= 0 ? GREEN : RED }}>
                           {ch >= 0 ? '+' : ''}{ch.toFixed(2)}%</span></>
                       )}
                     </span>
@@ -193,41 +218,102 @@ export function FuturesMarket({ symbol, contractPrice, prices, ar, onSelect }: {
   );
 }
 
+const ma = (closes: number[], period: number): (number | null)[] =>
+  closes.map((_, i) => (i + 1 < period ? null
+    : closes.slice(i + 1 - period, i + 1).reduce((a, b) => a + b, 0) / period));
+
 function CandleChart({ snap, decimals }: { snap: MarketSnapshot; decimals: number }) {
-  const candles = snap.candles;
-  const W = 640; const H = 240; const PAD = 8;
-  const hi = Math.max(...candles.map((c) => c.h));
-  const lo = Math.min(...candles.map((c) => c.l));
+  const all = snap.candles;
+  const shown = all.slice(-60);
+  const offset = all.length - shown.length;
+  const closes = all.map((c) => c.c);
+  const mas = [
+    { period: 7, color: '#f0b90b', values: ma(closes, 7) },
+    { period: 25, color: '#e91e9c', values: ma(closes, 25) },
+    { period: 99, color: '#9b6bff', values: ma(closes, 99) },
+  ];
+  const W = 720; const H = 340; const AXIS = 64; const TIME = 22; const VOL = 44;
+  const plotW = W - AXIS; const plotH = H - TIME - VOL;
+  const hi = Math.max(...shown.map((c) => c.h));
+  const lo = Math.min(...shown.map((c) => c.l));
   const span = Math.max(hi - lo, hi * 1e-6);
-  const y = (p: number) => PAD + ((hi - p) / span) * (H - PAD * 2);
-  const step = (W - PAD * 2) / candles.length;
+  const pad = span * 0.08;
+  const y = (p: number) => 8 + ((hi + pad - p) / (span + pad * 2)) * (plotH - 16);
+  const step = plotW / shown.length;
   const bodyW = Math.max(2, step * 0.62);
+  const maxVol = Math.max(1e-9, ...shown.map((c) => c.v));
+  const last = shown[shown.length - 1]!;
+  const lastUp = last.c >= last.o;
+  const timeLabel = (t: number) => {
+    const d = new Date(t);
+    return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${
+      String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
   return (
-    <svg className="futures-chart" viewBox={`0 0 ${W} ${H}`} role="img"
-      aria-label={`Candlestick chart, last ${fmt(snap.lastPrice, decimals)} USDT`}>
-      {[0.25, 0.5, 0.75].map((f) => (
-        <line key={f} x1={PAD} x2={W - PAD} y1={H * f} y2={H * f}
-          stroke="rgba(155,107,255,.18)" strokeWidth="1" />
-      ))}
-      {candles.map((c, i) => {
-        const x = PAD + i * step + step / 2;
-        const up = c.c >= c.o;
-        const color = up ? '#2ebd85' : '#f6465d';
-        const top = y(Math.max(c.o, c.c)); const bottom = y(Math.min(c.o, c.c));
-        return (
-          <g key={c.t}>
-            <line x1={x} x2={x} y1={y(c.h)} y2={y(c.l)} stroke={color} strokeWidth="1.4" />
-            <rect x={x - bodyW / 2} y={top} width={bodyW}
-              height={Math.max(1.6, bottom - top)} fill={color} rx="1" />
-          </g>
-        );
-      })}
-      <text x={W - PAD} y={14} textAnchor="end" fill="rgba(245,238,221,.75)" fontSize="13">
-        {fmt(hi, decimals)}
-      </text>
-      <text x={W - PAD} y={H - 6} textAnchor="end" fill="rgba(245,238,221,.75)" fontSize="13">
-        {fmt(lo, decimals)}
-      </text>
-    </svg>
+    <>
+      <div className="bn-ma-legend num" dir="ltr">
+        {mas.map((m) => {
+          const v = m.values[m.values.length - 1];
+          return (
+            <span key={m.period} style={{ color: m.color }}>
+              MA({m.period}): {v ? fmt(v, decimals) : '—'}
+            </span>
+          );
+        })}
+      </div>
+      <svg className="futures-chart bn-svg" viewBox={`0 0 ${W} ${H}`} role="img"
+        aria-label={`Candlestick chart, last ${fmt(snap.lastPrice, decimals)} USDT`}>
+        {[0, 0.25, 0.5, 0.75, 1].map((f) => {
+          const p = hi - span * f;
+          return (
+            <g key={f}>
+              <line x1={0} x2={plotW} y1={y(p)} y2={y(p)}
+                stroke="rgba(132,142,156,.16)" strokeWidth="1" />
+              <text x={W - 4} y={y(p) + 4} textAnchor="end"
+                fill="#848e9c" fontSize="12">{fmt(p, decimals)}</text>
+            </g>
+          );
+        })}
+        {shown.map((c, i) => {
+          const x = i * step + step / 2;
+          const color = c.c >= c.o ? GREEN : RED;
+          const top = y(Math.max(c.o, c.c)); const bottom = y(Math.min(c.o, c.c));
+          const vh = (c.v / maxVol) * (VOL - 6);
+          return (
+            <g key={c.t}>
+              <line x1={x} x2={x} y1={y(c.h)} y2={y(c.l)} stroke={color} strokeWidth="1.3" />
+              <rect x={x - bodyW / 2} y={top} width={bodyW}
+                height={Math.max(1.6, bottom - top)} fill={color} rx="1" />
+              <rect x={x - bodyW / 2} y={H - TIME - vh} width={bodyW} height={vh}
+                fill={color} opacity="0.45" />
+            </g>
+          );
+        })}
+        {mas.map((m) => {
+          const pts = shown.map((_, i) => {
+            const v = m.values[offset + i];
+            return v ? `${i * step + step / 2},${y(v)}` : null;
+          }).filter(Boolean).join(' ');
+          return pts
+            ? <polyline key={m.period} points={pts} fill="none"
+              stroke={m.color} strokeWidth="1.4" /> : null;
+        })}
+        <line x1={0} x2={plotW} y1={y(last.c)} y2={y(last.c)}
+          stroke={lastUp ? GREEN : RED} strokeWidth="1" strokeDasharray="4 4" />
+        <rect x={plotW + 2} y={y(last.c) - 10} width={AXIS - 4} height={20} rx={3}
+          fill={lastUp ? GREEN : RED} />
+        <text x={W - 4} y={y(last.c) + 4} textAnchor="end"
+          fill="#fff" fontSize="12" fontWeight="700">{fmt(last.c, decimals)}</text>
+        {[0, 0.33, 0.66, 0.99].map((f) => {
+          const i = Math.min(shown.length - 1, Math.floor(f * shown.length));
+          return (
+            <text key={f} x={Math.min(plotW - 4, i * step)} y={H - 6}
+              textAnchor={f > 0.9 ? 'end' : 'start'} fill="#848e9c" fontSize="11">
+              {timeLabel(shown[i]!.t)}
+            </text>
+          );
+        })}
+      </svg>
+    </>
   );
 }

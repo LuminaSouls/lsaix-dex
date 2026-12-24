@@ -3,7 +3,7 @@ import { formatUnits, parseUnits, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from './TxConfirm';
 import { DemoBadge, Empty, Progress, TestnetBadge } from './ui';
-import { badgesDeployed } from '../config';
+import { TRADING_CHAIN_ID, badgesDeployed } from '../config';
 import { fmtDate } from '../lib/format';
 import { boundedInt, isAddressLike, sanitizeText } from '../lib/security';
 import {
@@ -52,7 +52,7 @@ function conditionText(t: T, b: BadgeView): string {
   return `${label}: ${fmtAmt(target, thresholdDecimals(b.conditionType), 4)} ${unitOf(t, b.conditionType)}`.trim();
 }
 const priceText = (t: T, b: BadgeView): string =>
-  b.claimPriceWei === 0n ? t('badgeFree') : `${fmtAmt(b.claimPriceWei, 18)} Sepolia ETH`;
+  b.claimPriceWei === 0n ? t('badgeFree') : `${fmtAmt(b.claimPriceWei, 18)} ETH`;
 function windowText(t: T, b: BadgeView, lang: string): string {
   const start = Number(b.claimStart); const end = Number(b.claimEnd);
   if (!start && !end) return t('badgeWindowOpen');
@@ -136,7 +136,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
   // below; the Achievement grid shows only the remaining badges.
   const achievementBadges = badges.filter((b) => !hasOwnBadgeSection(b));
   const banned = modRecord?.status === 2;
-  const wrongChain = deployed && !!address && chainId !== null && chainId !== 11155111;
+  const wrongChain = deployed && !!address && chainId !== null && chainId !== TRADING_CHAIN_ID;
   const nowSec = Math.floor(Date.now() / 1000);
 
   const doClaim = async (b: BadgeView) => {
@@ -248,7 +248,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
             <div className="kv"><span className="k">{t('txFrom')}</span>
               <span className="v mono">{address ?? '—'}</span></div>
             <div className="kv"><span className="k">{t('faucetEstFee')}</span>
-              <span className="v num">{deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH'}</span></div>
+              <span className="v num">{deployed ? t('gasPaidInEth') : '~0.0003 ETH'}</span></div>
             <div className="kv"><span className="k"><b>{t('txTotal')}</b></span>
               <span className="v num" style={{ color: 'var(--gold)' }}><b>{priceText(t, confirmBadge)}</b></span></div>
             <p className="small muted">
@@ -327,7 +327,7 @@ export function BadgeAdminManager() {
   const run = (fn: () => Promise<void>, okMsg: string, after?: () => void) => {
     tx.confirm({ title: t('badgesTitle'), rows: [[t('badgesTitle'), okMsg]],
       platformFeeSoul: null,
-      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 Sepolia ETH',
+      networkFee: deployed ? t('gasPaidInEth') : '~0.0003 ETH',
       action: async () => {
         setBusy(true); setErr(null);
         try {
@@ -561,7 +561,7 @@ export function BadgeAdminManager() {
               <span className="v">{t(COND_KEYS[confirmParams.conditionType]!)}</span></div>
             <div className="kv"><span className="k">{t('badgePrice')}</span>
               <span className="v num">{confirmParams.claimPriceWei === 0n
-                ? t('badgeFree') : `${fmtAmt(confirmParams.claimPriceWei, 18)} Sepolia ETH`}</span></div>
+                ? t('badgeFree') : `${fmtAmt(confirmParams.claimPriceWei, 18)} ETH`}</span></div>
             <div className="kv"><span className="k">{t('badgeSupply')}</span>
               <span className="v num">{confirmParams.maxSupply === 0n
                 ? t('badgeUnlimited') : confirmParams.maxSupply.toString()}</span></div>

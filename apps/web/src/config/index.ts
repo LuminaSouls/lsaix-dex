@@ -1,8 +1,12 @@
-import type { Address } from 'viem';
+import { defineChain, type Address } from 'viem';
 
-/** LuminaSouls DEX web config. Sepolia (11155111) is the ONLY trading chain;
- *  Ethereum mainnet is shown for reference and hard-locked for value transfer.
- *  Live Sepolia deployment (block 12391590, 2026-12-22) is baked in; VITE_* env vars override.
+/** LuminaSouls DEX web config. Robinhood Chain Testnet (46630) is the
+ *  ONLY trading chain; value transfer on any other network is hard-locked.
+ *  Contracts are NOT deployed on Robinhood Chain Testnet yet: every
+ *  contract address defaults to ZERO (unpublished) and must be injected
+ *  via VITE_* env vars after deployment, so the UI never talks to
+ *  contracts from a previous network. Until then isDeployed=false and
+ *  the app runs the clearly labeled local simulator.
  *  No keys/seeds/secrets in config: the user's local wallet (recovery
  *  phrase, encrypted on-device) is created/recovered in the browser. */
 
@@ -11,94 +15,83 @@ const env = import.meta.env as Record<string, string | undefined>;
 const envAddr = (v: string | undefined): Address =>
   v && /^0x[0-9a-fA-F]{40}$/.test(v.trim()) ? (v.trim() as Address) : ZERO;
 
-export type ChainId = 11155111 | 1;
+export type ChainId = 46630;
 export interface ChainInfo {
   id: ChainId; nameAr: string; nameEn: string; rpcUrl: string;
   explorer: string; testnet: boolean; tradingEnabled: boolean;
 }
 // RPC must be https (plaintext http = MITM fake balances/quotes).
-const rpcFromEnv = env.VITE_SEPOLIA_RPC_URL;
-export const SEPOLIA_RPC = rpcFromEnv && /^https:\/\/[^\s]+$/.test(rpcFromEnv.trim())
-  ? rpcFromEnv.trim() : 'https://ethereum-sepolia-rpc.publicnode.com';
+const rpcFromEnv = env.VITE_ROBINHOOD_RPC_URL;
+export const ROBINHOOD_RPC = rpcFromEnv && /^https:\/\/[^\s]+$/.test(rpcFromEnv.trim())
+  ? rpcFromEnv.trim() : 'https://rpc.testnet.chain.robinhood.com';
+export const EXPLORER_URL = 'https://explorer.testnet.chain.robinhood.com';
+/** Official Robinhood Chain Testnet gas faucet (test ETH for fees). */
+export const GAS_FAUCET_URL = 'https://faucet.testnet.chain.robinhood.com';
+/** viem chain object for Robinhood Chain Testnet, defined locally so the
+ *  native currency / explorer naming stays under our control on any viem
+ *  2.x version. Gas currency is ETH. */
+export const TRADING_CHAIN = defineChain({
+  id: 46630,
+  name: 'Robinhood Chain Testnet',
+  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+  rpcUrls: { default: { http: [ROBINHOOD_RPC] } },
+  blockExplorers: { default: { name: 'Robinhood Chain Explorer', url: EXPLORER_URL } },
+  contracts: { multicall3: { address: '0xca11bde05977b3631167028862be2a173976ca11' } },
+  testnet: true,
+});
 export const CHAINS: ChainInfo[] = [
-  { id: 11155111, nameAr: 'Ethereum Sepolia (اختبار)', nameEn: 'Ethereum Sepolia (testnet)', rpcUrl: SEPOLIA_RPC, explorer: 'https://sepolia.etherscan.io', testnet: true, tradingEnabled: true },
-  // Mainnet is READ-ONLY by design. Never enable value transfer here.
-  { id: 1, nameAr: 'إيثيريوم الرئيسية (قراءة فقط)', nameEn: 'Ethereum Mainnet (read-only)', rpcUrl: 'https://ethereum-rpc.publicnode.com', explorer: 'https://etherscan.io', testnet: false, tradingEnabled: false },
+  { id: 46630, nameAr: 'شبكة Robinhood Chain التجريبية', nameEn: 'Robinhood Chain Testnet', rpcUrl: ROBINHOOD_RPC, explorer: EXPLORER_URL, testnet: true, tradingEnabled: true },
 ];
 export const chainById = (id: number): ChainInfo => CHAINS.find((c) => c.id === id) ?? CHAINS[0]!;
-export const TRADING_CHAIN_ID: ChainId = 11155111;
-/** Hard lock used by every write path. Throws on mainnet / wrong chain. */
+export const TRADING_CHAIN_ID: ChainId = 46630;
+/** Hard lock used by every write path. Throws on any other chain. */
 export const assertTradingChain = (id: number | null | undefined): void => {
   if (id !== TRADING_CHAIN_ID) {
-    throw new Error('MAINNET_LOCKED: value transfer is disabled outside Ethereum Sepolia testnet in this app.');
+    throw new Error('MAINNET_LOCKED: value transfer is disabled outside Robinhood Chain Testnet in this app.');
   }
 };
+export const explorerTxUrl = (hash: string): string => `${EXPLORER_URL}/tx/${hash}`;
+export const explorerAddressUrl = (address: string): string => `${EXPLORER_URL}/address/${address}`;
 
-const DEPLOYED = {
-  "weth": "0x07ec1690f9caa59b525612dc23d8407e3b5db061",
-  "soul": "0x1a0b384566ecfcca6b155e5485f8ea368dce333a",
-  "tusdc": "0x097041a10d64af2e9ce726f5b4a07e4f73bd945b",
-  "tusdt": "0xa6a4ce50e5940ae45eadc2525d0243e198d00e34",
-  "tdai": "0x86c693c92b1f30991d214e734329da82ceac0b38",
-  "twbtc": "0x671914a0f6d3376846edf93b628ae1b9d45067ab",
-  "tlink": "0xd31fe3f33686bc202b244b64e5a11e1a8abda838",
-  "factory": "0xcd1b0c2149b666ac0f3fe7d6d8691d567cd61f8a",
-  "router": "0xa929cfec0bc4a4d99644c5b6d08536aecb2aebf5",
-  "faucet": "0xae33da00b188cd4809558caf52566d4278b61bc7",
-  "faucetV2": "0x436189ba208212e5f11c459737f90b6e72405983",
-  "points": "0x7dd620131e02c56b3d46a5c318d5df9f890d2d09",
-  "staking": "0xc566db31f9a89c91f5b7da4a52ec69c0f7617f47",
-  "dailyCheckIn": "0xb6586f11f522551c483c18d1b7c51fd5c3df9d86",
-  "tokenFactory": "0xd641ace8b8a4bbe47919b4e45756163f1fe544bb",
-  "lpLocker": "0x1b9528ccb4c590fee8984a70f5df0f0b4df41977",
-  "launchpad": "0x421fb94857da93592ec5fdfe790cad92d060894c",
-  "moderation": "0x03bcac6e3204b9f7abd4d44830d959c902db6447",
-  "confiscationEscrow": "0x4bc89c1daaebc71f1fe873221dfbd0b71ebc11c6",
-  "badges": "0xafd9feb6122ea93f0c730867db80a571e21f75b4",
-  "futures": "0xcaaa98753e11951373d9a6ada9a4492f73a101c7",
-  "fusdt": "0xd5e16aeec585ed8dc3df564ff56045f7cc96bdda",
-  "checkin": "0xb6586f11f522551c483c18d1b7c51fd5c3df9d86",
-  "locker": "0x1b9528ccb4c590fee8984a70f5df0f0b4df41977",
-  "escrow": "0x4bc89c1daaebc71f1fe873221dfbd0b71ebc11c6"
-} as const;
-export const DEPLOYMENT_BLOCK = 12391590n;
-export const PAIRS = {
-  "SOUL_WETH": "0x838ceaad408c46c5e35c6adc106bc4481fbada78",
-  "SOUL_tUSDC": "0x73f2259ad9a69e2d9bea60e5c3ec1694b6f1e000",
-  "SOUL_tUSDT": "0x10f2877a0800c53122e7830e7f27af4f2907eb97",
-  "tUSDC_tUSDT": "0xb59393a1586af1bba981afb606c7e35460ef1085",
-  "WETH_tUSDC": "0x57db32911b7f2e67b439d30139b142cd4b84a4d0",
-  "SOUL_tWBTC": "0xf49fa8126e41db912e6056eec8c4fe1ff5714444",
-  "SOUL_tLINK": "0x7775c56944e5fdf826e938ca6e8e8744d74049da"
-} as const;
+/** Deployment block on Robinhood Chain Testnet; 0 until contracts are
+ *  deployed and VITE_DEPLOYMENT_BLOCK is set alongside the addresses. */
+const deploymentBlockFromEnv = env.VITE_DEPLOYMENT_BLOCK;
+export const DEPLOYMENT_BLOCK: bigint =
+  deploymentBlockFromEnv && /^\d+$/.test(deploymentBlockFromEnv.trim())
+    ? BigInt(deploymentBlockFromEnv.trim()) : 0n;
+/** Pair addresses are unknown until deployment; pools are resolved
+ *  on-chain through the factory (getPair) once addresses are injected. */
+export const PAIRS = {} as const;
+/** Contract addresses: env-injected only, ZERO = not deployed yet.
+ *  No baked-in defaults — a previous network's contracts must never be
+ *  called from this build. */
 export const CONTRACTS = {
-  factory: envAddr(env.VITE_FACTORY_ADDRESS || DEPLOYED.factory),
-  router: envAddr(env.VITE_ROUTER_ADDRESS || DEPLOYED.router),
-  faucet: envAddr(env.VITE_FAUCET_ADDRESS || DEPLOYED.faucet),
-  // FaucetV2 deployed by the owner (2026-12-23): 0.01 SOUL only, funded
-  // balance, 24h cooldown. Baked in as the default active faucet;
-  // VITE_FAUCET_V2_ADDRESS can still override it.
-  faucetV2: envAddr(env.VITE_FAUCET_V2_ADDRESS || DEPLOYED.faucetV2),
-  soul: envAddr(env.VITE_SOUL_ADDRESS || DEPLOYED.soul),
-  weth: envAddr(env.VITE_WETH_ADDRESS || DEPLOYED.weth),
-  tusdc: envAddr(env.VITE_TUSDC_ADDRESS || DEPLOYED.tusdc),
-  tusdt: envAddr(env.VITE_TUSDT_ADDRESS || DEPLOYED.tusdt),
-  tdai: envAddr(env.VITE_TDAI_ADDRESS || DEPLOYED.tdai),
-  twbtc: envAddr(env.VITE_TWBTC_ADDRESS || DEPLOYED.twbtc),
-  tlink: envAddr(env.VITE_TLINK_ADDRESS || DEPLOYED.tlink),
-  points: envAddr(env.VITE_POINTS_ADDRESS || DEPLOYED.points),
-  staking: envAddr(env.VITE_STAKING_ADDRESS || DEPLOYED.staking),
-  checkin: envAddr(env.VITE_CHECKIN_ADDRESS || DEPLOYED.checkin),
-  tokenFactory: envAddr(env.VITE_TOKEN_FACTORY_ADDRESS || DEPLOYED.tokenFactory),
-  launchpad: envAddr(env.VITE_LAUNCHPAD_ADDRESS || DEPLOYED.launchpad),
-  locker: envAddr(env.VITE_LOCKER_ADDRESS || DEPLOYED.locker),
-  moderation: envAddr(env.VITE_MODERATION_ADDRESS || DEPLOYED.moderation),
-  escrow: envAddr(env.VITE_ESCROW_ADDRESS || DEPLOYED.escrow),
-  badges: envAddr(env.VITE_BADGES_ADDRESS || DEPLOYED.badges),
-  // LuminaFutures + fUSDT deployed on Sepolia by the owner
-  // (2026-12-24); baked in as defaults, env can still override.
-  futures: envAddr(env.VITE_FUTURES_ADDRESS || DEPLOYED.futures),
-  fusdt: envAddr(env.VITE_FUSDT_ADDRESS || DEPLOYED.fusdt),
+  factory: envAddr(env.VITE_FACTORY_ADDRESS),
+  router: envAddr(env.VITE_ROUTER_ADDRESS),
+  faucet: envAddr(env.VITE_FAUCET_ADDRESS),
+  // FaucetV2 (0.01 SOUL, 24h cooldown) once deployed on Robinhood Chain
+  // Testnet and injected via VITE_FAUCET_V2_ADDRESS.
+  faucetV2: envAddr(env.VITE_FAUCET_V2_ADDRESS),
+  soul: envAddr(env.VITE_SOUL_ADDRESS),
+  weth: envAddr(env.VITE_WETH_ADDRESS),
+  tusdc: envAddr(env.VITE_TUSDC_ADDRESS),
+  tusdt: envAddr(env.VITE_TUSDT_ADDRESS),
+  tdai: envAddr(env.VITE_TDAI_ADDRESS),
+  twbtc: envAddr(env.VITE_TWBTC_ADDRESS),
+  tlink: envAddr(env.VITE_TLINK_ADDRESS),
+  points: envAddr(env.VITE_POINTS_ADDRESS),
+  staking: envAddr(env.VITE_STAKING_ADDRESS),
+  checkin: envAddr(env.VITE_CHECKIN_ADDRESS),
+  tokenFactory: envAddr(env.VITE_TOKEN_FACTORY_ADDRESS),
+  launchpad: envAddr(env.VITE_LAUNCHPAD_ADDRESS),
+  locker: envAddr(env.VITE_LOCKER_ADDRESS),
+  moderation: envAddr(env.VITE_MODERATION_ADDRESS),
+  escrow: envAddr(env.VITE_ESCROW_ADDRESS),
+  badges: envAddr(env.VITE_BADGES_ADDRESS),
+  // LuminaFutures + fUSDT once deployed on Robinhood Chain Testnet and
+  // injected via VITE_FUTURES_ADDRESS / VITE_FUSDT_ADDRESS.
+  futures: envAddr(env.VITE_FUTURES_ADDRESS),
+  fusdt: envAddr(env.VITE_FUSDT_ADDRESS),
 } as const;
 export type ContractKey = keyof typeof CONTRACTS;
 export const futuresDeployed = CONTRACTS.futures !== ZERO;
@@ -178,10 +171,10 @@ export interface Token {
   symbol: TokenSymbol; name: string; decimals: number;
   address: Address | null; native?: boolean; color: string; glyph: string;
 }
-/** All built-in tokens are Sepolia TEST tokens with no real value. */
+/** All built-in tokens are Robinhood Chain Testnet TEST tokens with no real value. */
 export const BUILTIN_TOKENS: Token[] = [
   { symbol: 'SOUL', name: 'Lumina Soul (test)', decimals: 18, address: CONTRACTS.soul, color: '#F5C451', glyph: '✦' },
-  { symbol: 'ETH', name: 'Sepolia Ether (test)', decimals: 18, address: null, native: true, color: '#9B6BFF', glyph: 'Ξ' },
+  { symbol: 'ETH', name: 'Ether (test)', decimals: 18, address: null, native: true, color: '#9B6BFF', glyph: 'Ξ' },
   { symbol: 'WETH', name: 'Wrapped Ether (test)', decimals: 18, address: CONTRACTS.weth, color: '#c9b8e8', glyph: 'Ξ' },
   { symbol: 'tUSDC', name: 'Test USD Coin', decimals: 6, address: CONTRACTS.tusdc, color: '#6bb8ff', glyph: '$' },
   { symbol: 'tUSDT', name: 'Test Tether USD', decimals: 6, address: CONTRACTS.tusdt, color: '#4fd8b0', glyph: '₮' },
@@ -198,7 +191,7 @@ export const DEMO_LAUNCH_TOKENS: Token[] = [
 export const ALL_TOKENS: Token[] = [...BUILTIN_TOKENS, ...DEMO_LAUNCH_TOKENS];
 /** Token display name in ONE language (symbol stays as-is). */
 const TOKEN_NAMES_AR: Record<string, string> = {
-  SOUL: 'روح لومينا (تجريبي)', ETH: 'Ethereum Sepolia (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
+  SOUL: 'روح لومينا (تجريبي)', ETH: 'إيثيريوم (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
   tUSDC: 'دولار تجريبي', tUSDT: 'تيثر تجريبي', tDAI: 'داي تجريبي',
   tWBTC: 'بيتكوين مغلف تجريبي', tLINK: 'Chainlink تجريبي',
 };
@@ -213,16 +206,15 @@ export const POOL_PAIRS: [TokenSymbol, TokenSymbol][] = [
   ['SOUL', 'WETH'], ['SOUL', 'tUSDC'], ['SOUL', 'tUSDT'], ['tUSDC', 'tUSDT'],
   ['WETH', 'tUSDC'], ['SOUL', 'tWBTC'], ['SOUL', 'tLINK'], ['tUSDC', 'tDAI'],
 ];
-/** Launch reference: 1 SOUL = 1 Sepolia ETH = 3,000 tUSDC (ETH ref 3,000). */
+/** Launch reference: 1 SOUL = 1 ETH = 3,000 tUSDC (ETH ref 3,000). */
 export const SOUL_REF = { eth: 1, tusdc: 3000, twbtc: 0.03, tlink: 150 } as const;
-/** Faucet claim: 0.01 SOUL once every 24h; user pays Sepolia ETH gas. */
+/** Faucet claim: 0.01 SOUL once every 24h; user pays ETH gas. */
 export const FAUCET_AMOUNTS: { symbol: TokenSymbol; amount: string }[] = [
   { symbol: 'SOUL', amount: '0.01' },
 ];
-/** Official Sepolia ETH faucets (for gas). */
-export const SEPOLIA_FAUCETS: { name: string; url: string }[] = [
-  { name: 'Google Cloud Sepolia Faucet', url: 'https://cloud.google.com/application/web3/faucet/ethereum/sepolia' },
-  { name: 'Alchemy Sepolia Faucet', url: 'https://www.alchemy.com/faucets/ethereum-sepolia' },
+/** Official Robinhood Chain Testnet gas faucet (test ETH for fees). */
+export const GAS_FAUCETS: { name: string; url: string }[] = [
+  { name: 'Robinhood Chain Testnet Faucet', url: GAS_FAUCET_URL },
 ];
 /** Trading fee: 2.5% default to the project wallet, admin-capped at 5%. */
 export const DEFAULT_FEE_BPS = 250;
