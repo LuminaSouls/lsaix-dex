@@ -96,14 +96,33 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
           </Text>
         </View>
       </View>
-      {change !== null && (
-        <Text style={{
-          color: change >= 0 ? GREEN : RED, fontWeight: '800', fontSize: 14,
-          writingDirection: 'ltr', textAlign: rtl ? 'right' : 'left', marginTop: -6,
-        }}>
-          {change >= 0 ? '+' : ''}{change.toFixed(2)}%
+      {/* current price, big, like Binance: live market price + 24h change */}
+      <View style={{
+        flexDirection: dir, alignItems: 'baseline', gap: 8, flexWrap: 'wrap',
+        marginTop: -4, minWidth: 0,
+      }}>
+        <Text style={{ color: MUTED, fontSize: 13, fontWeight: '700' }}>
+          {ar ? 'السعر الآن' : 'Price now'}
         </Text>
-      )}
+        <Text style={{
+          color: change === null || change >= 0 ? GREEN : RED,
+          fontSize: 30, fontWeight: '900', writingDirection: 'ltr', flexShrink: 1,
+        }}>
+          {fmt(snap?.lastPrice ?? contractPrice)}
+        </Text>
+        <Text style={{ color: MUTED, fontSize: 13, fontWeight: '700', writingDirection: 'ltr' }}>
+          USDT
+        </Text>
+        {change !== null && (
+          <Text style={{
+            color: change >= 0 ? GREEN : RED, fontWeight: '800', fontSize: 14,
+            writingDirection: 'ltr',
+          }}>
+            {change >= 0 ? '+' : ''}{change.toFixed(2)}%
+            <Text style={{ color: MUTED, fontSize: 12 }}> 24h</Text>
+          </Text>
+        )}
+      </View>
 
       {/* candlesticks: directly under the header, always visible, moving with the market */}
       <View style={{ borderTopWidth: 1, borderTopColor: LINE, paddingTop: 12, gap: 8 }}
@@ -115,7 +134,7 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
             <Text style={{ color: TEXT, fontSize: 12, fontWeight: '800' }}>Perp</Text>
           </View>
           <Text style={{ color: TEXT, fontWeight: '800' }}>
-            {ar ? 'الرسم البياني' : 'Chart'}</Text>
+            {ar ? 'الرسم البياني · الشموع' : 'Chart · Candles'}</Text>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 4, flexDirection: 'row' }}>

@@ -25,14 +25,14 @@ const PRIVACY_EN = [
   'Your wallet keys and recovery phrase are generated and stored encrypted on your device only. They are never sent to us, and never sent to Google in readable form.',
   'There is no Google sign-in: the app does not receive your Google name, email or picture, and admin access is by the owner wallet only. Only if you explicitly choose the optional Drive backup does Google grant the app access to its private Drive folder; the backup is encrypted on your device with your password before upload.',
   'Blockchain activity on Robinhood Chain Testnet is public by nature (wallet address, transactions, points events).',
-  'App preferences (language, platform settings), your encrypted local wallet, its per-wallet history and the local futures test state are stored on your device. There is no external-wallet connection.',
+  'App preferences (language, platform settings), your encrypted local wallet, its per-wallet history are stored on your device. There is no external-wallet connection.',
   'We do not sell personal data. For questions or deletion requests: support@luminasouls.xyz',
 ];
 const PRIVACY_AR = [
   'مفاتيح محفظتك وعبارة الاسترداد تُنشأ وتُحفظ مشفرة على جهازك فقط، ولا تُرسل إلينا أبدًا ولا إلى جوجل بصورة مقروءة.',
   'لا يوجد تسجيل دخول بجوجل: التطبيق لا يستلم اسمك أو بريدك أو صورتك من جوجل، وصلاحية الإدارة لمحفظة المالك فقط. فقط إن اخترت صراحة نسخة Drive الاحتياطية الاختيارية يمنح جوجل التطبيق الوصول إلى مجلده الخاص في Drive؛ والنسخة مشفرة على جهازك بكلمة سرك قبل الرفع.',
   'نشاط سلسلة الكتل على شبكة اختبار Robinhood Chain عام بطبيعته (عنوان المحفظة والمعاملات وأحداث النقاط).',
-  'تفضيلات التطبيق (اللغة، إعدادات المنصة) ومحفظتك المحلية المشفرة وسجلها وحالة العقود الآجلة التجريبية المحلية محفوظة على جهازك. لا يوجد ربط بمحفظة خارجية.',
+  'تفضيلات التطبيق (اللغة، إعدادات المنصة) ومحفظتك المحلية المشفرة وسجلها محفوظة على جهازك. لا يوجد ربط بمحفظة خارجية.',
   'لا نبيع بيانات شخصية. للأسئلة أو طلبات الحذف: support@luminasouls.xyz',
 ];
 

@@ -70,9 +70,11 @@ export function GlobalHeader({ onMenu }: { onMenu: () => void }) {
   );
 }
 
-/** Right-side drawer (slides from the physical right in both RTL and LTR).
- *  Closes on item tap, backdrop tap, and Android back (Modal onRequestClose).
- *  Admin item follows the existing gating: demo simulation admin or the
+/** Right-side drawer (slides from the physical right in every language).
+ *  The whole drawer layout is pinned to the Arabic arrangement — panel,
+ *  rows and text alignment never flip with the language; only the text
+ *  itself changes. Closes on item tap, backdrop tap, and Android back
+ *  (Modal onRequestClose). Admin item follows the existing gating: the
  *  unlocked owner wallet only (app.adminUnlocked) — never weakened here. */
 export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelect }: {
   open: boolean;
@@ -82,7 +84,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
   lastKey: string | null;
   onSelect: (key: string) => void;
 }) {
-  const app = useApp(); const { t, rtl } = app;
+  const app = useApp(); const { t } = app;
   const width = Math.min(320, Dimensions.get('window').width * 0.85);
   const [mounted, setMounted] = useState(false);
   const slide = useRef(new Animated.Value(width)).current;
@@ -205,7 +207,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
       }}>
         <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 44, gap: 6, paddingBottom: 32 }}>
           <View style={{
-            flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 12,
+            flexDirection: 'row-reverse', alignItems: 'center', gap: 12,
           }}>
             {avatarSource ? (
               <Image source={avatarSource} onError={() => setAvatarIdx((i) => i + 1)} resizeMode="cover"
@@ -221,15 +223,15 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={{
                 color: colors.text, fontWeight: '800', fontSize: 16,
-                textAlign: rtl ? 'right' : 'left',
+                textAlign: 'right',
               }} numberOfLines={1}>{profileName}</Text>
               <Text style={{
-                color: colors.muted, fontSize: 12, textAlign: rtl ? 'right' : 'left',
+                color: colors.muted, fontSize: 12, textAlign: 'right',
               }} numberOfLines={1}>{profileSub}</Text>
               {!!app.address && !!uidForAddress(app.address) && (
                 <Text selectable style={{
                   color: colors.text, fontSize: 13, fontWeight: '800',
-                  textAlign: rtl ? 'right' : 'left', writingDirection: 'ltr',
+                  textAlign: 'right', writingDirection: 'ltr',
                 }} numberOfLines={1}>UID: {uidForAddress(app.address)}</Text>
               )}
             </View>
@@ -247,7 +249,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
             <View key={title} style={{ gap: 2 }}>
               <Text style={{
                 color: '#E6DBFF', fontSize: 12, fontWeight: '800', marginTop: 10, marginBottom: 4,
-                textAlign: rtl ? 'right' : 'left',
+                textAlign: 'right',
               }}>{title}</Text>
               {items.map((item) => {
                 const active = isActive(item);
@@ -255,7 +257,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
                   <Pressable key={item.key} onPress={item.action}
                     accessibilityRole="button" accessibilityState={{ selected: active }}
                     style={({ pressed }) => ({
-                      flexDirection: rtl ? 'row-reverse' : 'row', alignItems: 'center', gap: 12,
+                      flexDirection: 'row-reverse', alignItems: 'center', gap: 12,
                       paddingVertical: 11, paddingHorizontal: 12, borderRadius: 12,
                       backgroundColor: active ? 'rgba(245,196,81,0.16)' : 'transparent',
                       borderColor: active ? colors.goldDark : 'transparent', borderWidth: 1,
@@ -268,7 +270,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
                     <Text style={{
                       flex: 1, minWidth: 0, fontSize: 15, lineHeight: 21, fontWeight: active ? '800' : '600',
                       color: item.danger ? colors.danger : active ? colors.gold : colors.text,
-                      textAlign: rtl ? 'right' : 'left',
+                      textAlign: 'right',
                     }}>{item.label}</Text>
                     {active && <Text style={{ color: colors.gold, fontWeight: '900' }}>●</Text>}
                   </Pressable>

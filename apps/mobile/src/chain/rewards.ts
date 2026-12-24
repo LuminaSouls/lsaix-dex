@@ -22,6 +22,32 @@ const write = (account: LocalAccount, address: Address, abi: unknown, functionNa
 };
 const need = (a: Address, name: string) => { if (a === ZERO) throw new Error(`${name}_NOT_DEPLOYED`); };
 
+/** Contract-mirroring constants (display/fallback values; the contracts
+ *  on Robinhood Chain Testnet are the source of truth when read). */
+export const STAKE_TIERS = [
+  { tier: 0, days: 0, aprBps: 500, multiplierBps: 10000 },
+  { tier: 1, days: 30, aprBps: 1200, multiplierBps: 15000 },
+  { tier: 2, days: 60, aprBps: 2000, multiplierBps: 20000 },
+  { tier: 3, days: 90, aprBps: 3000, multiplierBps: 30000 },
+  { tier: 4, days: 120, aprBps: 4500, multiplierBps: 40000 },
+] as const;
+export const VOLUME_THRESHOLD_TUSDC = 10000; // tUSDC (human units)
+export const POINTS_PER_THRESHOLD = 10;
+export const SOCIAL_POINTS = 50;
+export const DISCORD_POINTS = 50;
+/** Faucet cooldown: exactly 24h per wallet (contract-enforced). */
+export const FAUCET_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+/** Estimated network fee shown for a faucet claim (ETH, testnet). */
+export const FAUCET_EST_FEE_ETH = '0.00021';
+export const codeHashOf = (code: string): string => keccak256(toBytes(code.trim().toUpperCase()));
+export const utcDay = (ms = Date.now()): number => Math.floor(ms / 86400000);
+export function pointsForCycleDay(cycleDay: number, schedule: [number, number, number] = [10, 50, 100]): number {
+  if (cycleDay === 30) return schedule[2];
+  if (cycleDay === 7 || cycleDay === 15) return schedule[1];
+  return schedule[0];
+}
+export const cycleDayOfStreak = (streak: number): number => (streak <= 0 ? 0 : ((streak - 1) % 30) + 1);
+
 /* ---------------- chunked eth_getLogs ---------------- */
 export interface RawLog { address: Address; topics: Hex[]; data: Hex; transactionHash: Hash; blockNumber: bigint; }
 const CHUNK = 5000n;

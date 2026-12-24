@@ -5,7 +5,7 @@ import { useApp } from '../state/AppContext';
 import { Card, Field, GhostButton, GoldButton, Row, Sub, Title, s } from './ui';
 import { colors } from '../theme';
 import { badgesDeployed } from '../config/contracts';
-import { demoBadgeView, fetchBadges, safeBadgeImageUri, type BadgeView } from '../chain/badges';
+import { fetchBadges, safeBadgeImageUri, type BadgeView } from '../chain/badges';
 import { sanitizeText } from '../utils/security';
 import { shortAddr } from '../utils/format';
 import { badgeArtKey, badgeDisplayName } from '../chain/referral';
@@ -24,12 +24,12 @@ export function ProfileEditor() {
     namePh: ar ? 'أدخل اسم العرض…' : 'Write your name…',
     avatar: ar ? 'صورة الملف الشخصي من شاراتك' : 'Profile picture from your NFT badges',
     hint: ar
-      ? 'اختر صورة من الشارات التي قمت بسكها وحصلت عليها فقط، أو حمّل صورة من جهازك. لا يُسمح باستخدام الشارات المقفلة أو غير المسكوكة. تُحفظ البيانات محليًا على جهازك وترتبط بمحفظتك.'
-      : 'Pick a picture only from badges you have minted and own, or upload your own. Locked/unminted badges are not allowed. Saved locally on your device, tied to your wallet.',
+      ? 'اختر صورة من الشارات التي قمت بسكها وحصلت عليها فقط، أو اختر صورة بنفسك. لا يُسمح باستخدام الشارات المقفلة أو غير المسكوكة. تُحفظ البيانات محليًا على جهازك وترتبط بمحفظتك.'
+      : 'Pick a picture only from badges you have minted and own, or choose your own picture. Locked/unminted badges are not allowed. Saved locally on your device, tied to your wallet.',
     none: ar ? 'لا توجد لديك شارات بعد. قم بسك شارة من قسم الشارات وستظهر هنا.' : 'No badges yet. Mint one from the Badges section and it will appear here.',
     loading: ar ? 'جارٍ تحميل شاراتك…' : 'Loading your badges…',
     defaultPic: ar ? 'الصورة الافتراضية' : 'Default picture',
-    upload: ar ? '⬆ حمّل صورة من جهازك' : '⬆ Upload your own picture',
+    upload: ar ? 'اختر صورة' : 'Choose image',
     uploadErr: ar ? 'هذه الصورة كبيرة جدًا أو غير صالحة. يرجى اختيار صورة أخرى.' : 'That image is too large or invalid, try another one.',
     save: ar ? 'حفظ الملف الشخصي' : 'Save profile',
     saved: ar ? 'تم حفظ الملف الشخصي ✅' : 'Profile saved ✅',
@@ -50,13 +50,6 @@ export function ProfileEditor() {
   }, [app.userProfile]);
 
   const load = useCallback(async () => {
-    if (app.demoMode) {
-      const demo = app.demo;
-      setOwned(demo ? demo.badges.list
-        .filter((b) => demo.badges.owned.includes(b.id))
-        .map((b) => demoBadgeView(b, true, false)) : []);
-      return;
-    }
     if (!badgesDeployed || !app.address) { setOwned([]); return; }
     try {
       const all = await fetchBadges(app.address);
@@ -68,7 +61,7 @@ export function ProfileEditor() {
         seen.add(k); return true;
       }));
     } catch { setOwned([]); }
-  }, [app.demoMode, app.demo, app.address]);
+  }, [app.address]);
   useEffect(() => { void load(); }, [load]);
 
   if (!app.address) {

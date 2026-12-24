@@ -10,10 +10,9 @@ import { boundedInt, sanitizeText } from '../utils/security';
 import { badgesDeployed } from '../config/contracts';
 import * as ImagePicker from 'expo-image-picker';
 import {
-  demoBadgeView, fetchBadges, safeBadgeImageUri, thresholdDecimals,
+  fetchBadges, safeBadgeImageUri, thresholdDecimals,
   type BadgeParams, type BadgeView,
 } from '../chain/badges';
-import { demoBadgeEligible, demoBadgeProgress } from '../chain/demo';
 import type { Dict } from '../i18n';
 import { CheckinBadges, ReferralBadges } from './Referral';
 import { badgeArtKey, badgeDisplayDescription, badgeDisplayName, hasOwnBadgeSection } from '../chain/referral';
@@ -126,14 +125,13 @@ function Kv({ k, v, rtl, gold }: { k: string; v: string; rtl: boolean; gold?: bo
 
 /** Wallet NFTs section: ONLY the badges this wallet has actually minted
  * (owned), with their artwork — locked/unclaimed badges never show here.
- * Demo mode reads the labeled local simulator; on-chain mode reads
- * LuminaBadges via fetchBadges and filters on `owned`. */
+ * Reads LuminaBadges on-chain via fetchBadges and filters on `owned`. */
 export function OwnedNfts() {
   const app = useApp(); const { t, rtl } = app;
   const [chain, setChain] = useState<BadgeView[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const onChain = !app.demoMode && badgesDeployed;
+  const onChain = badgesDeployed;
   const load = useCallback(async () => {
     if (!onChain) return;
     setLoading(true);
@@ -144,23 +142,18 @@ export function OwnedNfts() {
   }, [onChain, app.address]);
   useEffect(() => { void load(); }, [load, app.activity.length]);
 
-  const demo = app.demo;
-  const owned: BadgeView[] = (app.demoMode && demo
-    ? demo.badges.list.map((b) => demoBadgeView(
-      b, demo.badges.owned.includes(b.id), demoBadgeEligible(demo, b, app.address)))
-    : (chain ?? [])).filter((b) => b.owned);
+  const owned: BadgeView[] = (chain ?? []).filter((b) => b.owned);
   // Website wallet grid: repeat(auto-fill, minmax(min(140px,100%),1fr)), gap 12.
   const grid = useGridLayout({ gap: 12, minItem: 140 });
   return (
     <>
       <Row><Title>{t.walletNftsTitle}</Title>
         {onChain && <GhostButton label={t.refresh} onPress={() => void load()} />}</Row>
-      <Sub>{t.badgeWalletNote}{app.demoMode ? ` (${t.simulated})` : ''}</Sub>
-      {app.demoMode && <Sub>✦ {t.badgeDemoNote}</Sub>}
-      {!app.demoMode && !badgesDeployed && <Sub>{t.badgeNotDeployed}</Sub>}
+      <Sub>{t.badgeWalletNote}</Sub>
+      {!badgesDeployed && <Sub>{t.badgeNotDeployed}</Sub>}
       {loading && <ActivityIndicator color={colors.gold} />}
       <ErrorText text={err} />
-      {!loading && owned.length === 0 && (app.demoMode || badgesDeployed) && (
+      {!loading && owned.length === 0 && badgesDeployed && (
         <Sub>{t.walletNftsEmpty}</Sub>
       )}
       {owned.length > 0 && (
@@ -180,7 +173,7 @@ export function OwnedNfts() {
               <Text style={{
                 color: colors.muted, fontSize: 12,
                 textAlign: rtl ? 'right' : 'left',
-              }}>#{b.id} · {t.badgeOwned}{b.demo ? ` · ${t.demo}` : ''}</Text>
+              }}>#{b.id} · {t.badgeOwned}</Text>
             </View>
           ))}
         </View>
@@ -189,8 +182,8 @@ export function OwnedNfts() {
   );
 }
 
-/** Badges gallery (Rewards section; drawer deep-links here). Demo mode reads
- * the labeled local simulator; on-chain mode reads LuminaBadges via viem. */
+/** Badges gallery (Rewards section; drawer deep-links here).
+ * Reads LuminaBadges on-chain via viem. */
 export function BadgesGallery({ stats }: { stats: BadgeStats }) {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
@@ -199,7 +192,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const onChain = !app.demoMode && badgesDeployed;
+  const onChain = badgesDeployed;
   const load = useCallback(async () => {
     if (!onChain) return;
     setLoading(true);
@@ -210,16 +203,8 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
   }, [onChain, app.address]);
   useEffect(() => { void load(); }, [load, app.activity.length]);
 
-  const demo = app.demo;
-  const badges: BadgeView[] = app.demoMode && demo
-    ? demo.badges.list.map((b) => demoBadgeView(
-      b, demo.badges.owned.includes(b.id), demoBadgeEligible(demo, b, app.address)))
-    : (chain ?? []);
+  const badges: BadgeView[] = chain ?? [];
   const progressOf = (b: BadgeView): { current: bigint; target: bigint } | null => {
-    if (app.demoMode && demo) {
-      const db = demo.badges.list.find((x) => x.id === b.id);
-      return db ? demoBadgeProgress(demo, db) : null;
-    }
     switch (b.conditionType) {
       case 0: return { current: stats.points, target: b.threshold };
       case 1: return { current: BigInt(stats.streak), target: b.threshold };
@@ -240,10 +225,10 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
       title: `${t.badgeClaim} — ${badgeDisplayName(b.name, app.lang)}`,
       rows: [[t.badgePrice, priceText(t, b)]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
+      networkFee: t.gasPaidInEth,
       total: priceText(t, b),
       action: async () => { setBusyId(b.id); try { await app.doClaimBadge(b.id, b.claimPriceWei); } finally { setBusyId(null); } },
-      after: () => { setMsg(`${t.badgeClaimSuccess}${app.demoMode ? ` (${t.simulated})` : ''}`); void load(); },
+      after: () => { setMsg(t.badgeClaimSuccess); void load(); },
     });
   };
 
@@ -252,11 +237,10 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
   return (
     <Card>
       <Row><Title>⬟ {t.badgesTitle}</Title>
-        {!app.demoMode && badgesDeployed && <GhostButton label={t.refresh} onPress={() => void load()} />}</Row>
+        {badgesDeployed && <GhostButton label={t.refresh} onPress={() => void load()} />}</Row>
       <Sub>{t.badgesSub}</Sub>
-      {app.demoMode && <Sub>✦ {t.badgeDemoNote}</Sub>}
-      {!app.demoMode && !badgesDeployed && <Sub>{t.badgeNotDeployed}</Sub>}
-      {!app.demoMode && badgesDeployed && !app.unlocked && <Sub>{t.badgeConnectFirst}</Sub>}
+      {!badgesDeployed && <Sub>{t.badgeNotDeployed}</Sub>}
+      {badgesDeployed && !app.unlocked && <Sub>{t.badgeConnectFirst}</Sub>}
       {loading && <ActivityIndicator color={colors.gold} />}
       <ErrorText text={err} />
       {msg && <Text style={{ color: colors.success, fontWeight: '800' }}>{msg}</Text>}
@@ -297,7 +281,6 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
               }}>{stateLabel}</Text>
             </Row>
             {!!badgeDisplayDescription(b.description, app.lang) && <Sub>{badgeDisplayDescription(b.description, app.lang)}</Sub>}
-            {b.demo && <Sub>✦ {t.demo}{b.id > 1 ? ` · ${t.badgeDemoExample}` : ''}</Sub>}
             <View style={{ gap: 0 }}>
             <Kv k={t.badgeCondition} v={conditionText(t, b)} rtl={app.rtl} />
             {prog && pct !== null && !b.owned && (
@@ -349,7 +332,7 @@ const secToDate = (sec: bigint): string =>
 const amountPattern = /^\d+(\.\d+)?$|^\.\d+$/;
 
 /** Admin badge manager. Rendered only inside the gated Admin screen; writes
- * additionally pass requireAdmin() in AppContext (owner wallet / demo). */
+ * additionally pass requireAdmin() in AppContext (owner wallet only). */
 export function BadgeAdminManager() {
   const app = useApp(); const { t } = app;
   const tx = useTxConfirm();
@@ -367,7 +350,7 @@ export function BadgeAdminManager() {
   const [wlBadgeId, setWlBadgeId] = useState<number | null>(null);
   const [wlText, setWlText] = useState('');
   const locked = app.chainId === 1;
-  const onChain = !app.demoMode && badgesDeployed;
+  const onChain = badgesDeployed;
 
   const load = useCallback(async () => {
     if (!onChain) return;
@@ -377,18 +360,15 @@ export function BadgeAdminManager() {
   }, [onChain, app.address]);
   useEffect(() => { void load(); }, [load, app.activity.length]);
 
-  const demo = app.demo;
-  const badges: BadgeView[] = app.demoMode && demo
-    ? demo.badges.list.map((b) => demoBadgeView(b, demo.badges.owned.includes(b.id), false))
-    : (chain ?? []);
+  const badges: BadgeView[] = chain ?? [];
 
   const run = (fn: () => Promise<void>, okMsg: string, after?: () => void) => {
     setErr(null); setMsg(null);
     tx.confirm({ title: t.badgesTitle, rows: [[t.badgesTitle, okMsg]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
+      networkFee: t.gasPaidInEth,
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } },
-      after: () => { setMsg(`${okMsg}${app.demoMode ? ` (${t.simulated})` : ''}`); after?.(); void load(); } });
+      after: () => { setMsg(okMsg); after?.(); void load(); } });
   };
   const resetForm = () => {
     setEditingId(null); setName(''); setDesc(''); setImageUrl(''); setKeptImage('');
@@ -471,10 +451,9 @@ export function BadgeAdminManager() {
 
   return (
     <Card>
-      <Row><Title>⬟ {t.badgeAdminTitle}{app.demoMode ? ` (${t.demo})` : ''}</Title>
+      <Row><Title>⬟ {t.badgeAdminTitle}</Title>
         {onChain && <GhostButton label={t.refresh} onPress={() => void load()} />}</Row>
-      {app.demoMode && <Sub>✦ {t.badgeDemoNote}</Sub>}
-      {!app.demoMode && !badgesDeployed && <Sub>{t.badgeNotDeployed}</Sub>}
+      {!badgesDeployed && <Sub>{t.badgeNotDeployed}</Sub>}
       <ErrorText text={err} />
       {msg && <Text style={{ color: colors.success, fontWeight: '800' }}>{msg}</Text>}
 
@@ -537,7 +516,7 @@ export function BadgeAdminManager() {
         </View>
         <Text style={s.value}>{t.badgeActiveToggle}: {active ? t.active : t.badgeInactive}</Text>
       </Pressable>
-      <GoldButton busy={busy} disabled={locked || (!app.demoMode && !badgesDeployed)}
+      <GoldButton busy={busy} disabled={locked || !badgesDeployed}
         label={editingId ? t.badgeSave : t.badgeCreate} onPress={submit} />
       {editingId !== null && <GhostButton label={t.badgeCancelEdit} onPress={resetForm} />}
 
@@ -556,7 +535,7 @@ export function BadgeAdminManager() {
           <Text style={s.label}>{conditionText(t, b)} · {t.badgePrice}: {priceText(t, b)}
             {' · '}{t.badgeMinted}: {b.minted.toString()}
             /{b.maxSupply === 0n ? '∞' : b.maxSupply.toString()}
-            {' · '}{windowText(t, b)}{b.demo ? ` · ${t.demo}` : ''}</Text>
+            {' · '}{windowText(t, b)}</Text>
           <Row>
             <GhostButton label={t.badgeEdit} disabled={busy} onPress={() => startEdit(b)} />
             <GhostButton label={b.active ? t.badgePause : t.badgeActivate}
