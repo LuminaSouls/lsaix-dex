@@ -11,7 +11,7 @@ import type { Address, Hash, LocalAccount } from 'viem';
 import { assertTradingChain } from '../config/chains';
 import { CONTRACTS, ZERO } from '../config/contracts';
 import { erc20Abi } from '../abi';
-import { publicClient, walletClient } from '../chain/client';
+import { ensureAllowance, publicClient, walletClient } from '../chain/client';
 
 export const futuresAbi = [
   { type: 'function', name: 'claimFaucet', stateMutability: 'nonpayable', inputs: [], outputs: [] },
@@ -21,6 +21,7 @@ export const futuresAbi = [
   { type: 'function', name: 'closePosition', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'triggerClose', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'liquidate', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'deposit', stateMutability: 'nonpayable', inputs: [{ name: 'amount', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'withdraw', stateMutability: 'nonpayable', inputs: [{ name: 'amount', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'transferBalance', stateMutability: 'nonpayable', inputs: [{ name: 'to', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'balance', stateMutability: 'view', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256' }] },
@@ -100,9 +101,9 @@ export async function fetchFuturesMarkets(): Promise<OnchainMarket[]> {
 }
 
 export interface OnchainFuturesAccount {
-  /** Available fUSDT inside the futures contract (human units + raw). */
+  /** Available USDT inside the futures contract (human units + raw). */
   balance: number; balanceRaw: bigint;
-  /** fUSDT already withdrawn to the wallet itself. */
+  /** USDT already withdrawn to the wallet itself. */
   walletFusdt: number;
   lastFaucetAtMs: number; // 0 = never claimed
   cumulativeVolume: number; // USDT notional, open + close
@@ -201,7 +202,18 @@ export const triggerCloseFuturesOnChain = (account: LocalAccount, id: bigint): P
   write(account, 'triggerClose', [id]);
 export const liquidateFuturesOnChain = (account: LocalAccount, id: bigint): Promise<Hash> =>
   write(account, 'liquidate', [id]);
-/** Withdraw available fUSDT from the contract balance to the wallet. */
+/** Deposit USDT from the wallet into the futures contract balance:
+ *  approve on the USDT (fUSDT) token for the futures contract first
+ *  (ensureAllowance waits for it), then deposit(amount) on-chain. */
+export async function depositFuturesOnChain(
+  account: LocalAccount, amountUsdt: number,
+): Promise<Hash> {
+  needDeployed();
+  if (CONTRACTS.fusdt === ZERO) throw new Error('FUTURES_NOT_DEPLOYED');
+  await ensureAllowance(account, CONTRACTS.fusdt, CONTRACTS.futures, usdt6(amountUsdt));
+  return write(account, 'deposit', [usdt6(amountUsdt)]);
+}
+/** Withdraw available USDT from the contract balance to the wallet. */
 export const withdrawFuturesOnChain = (account: LocalAccount, amountUsdt: number): Promise<Hash> =>
   write(account, 'withdraw', [usdt6(amountUsdt)]);
 /** Free internal transfer to another account (withdraw by UID). */

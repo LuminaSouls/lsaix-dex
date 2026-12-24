@@ -8,6 +8,8 @@ export interface Token {
   symbol: TokenSymbol; name: string; decimals: number;
   address: Address | null; native?: boolean; color: string; glyph: string;
   custom?: boolean;
+  /** Wallet/balance display only (no AMM pool): excluded from swap pickers. */
+  walletOnly?: boolean;
 }
 
 /** All built-in tokens are Robinhood Chain Testnet TEST tokens with no real value. */
@@ -20,6 +22,9 @@ export const BUILTIN_TOKENS: Token[] = [
   { symbol: 'tDAI', name: 'Test Dai', decimals: 18, address: CONTRACTS.tdai, color: '#f5b84f', glyph: '◈' },
   { symbol: 'tWBTC', name: 'Test Wrapped BTC', decimals: 8, address: CONTRACTS.twbtc, color: '#ff9a3d', glyph: '₿' },
   { symbol: 'tLINK', name: 'Test Chainlink', decimals: 18, address: CONTRACTS.tlink, color: '#7a9bff', glyph: '⬡' },
+  // Futures USDT (fUSDT contract): shown in the wallet/balances so faucet
+  // withdrawals are visible; it has no AMM pool, so swap pickers skip it.
+  { symbol: 'USDT', name: 'Futures USDT', decimals: 6, address: CONTRACTS.fusdt, color: '#26a17b', glyph: '₮', walletOnly: true },
 ];
 
 /** User-imported tokens (persisted locally, registered by AppContext). */
@@ -67,7 +72,7 @@ export const MAX_FEE_BPS = 500;
 const TOKEN_NAMES_AR: Record<string, string> = {
   SOUL: 'روح لومينا (تجريبي)', ETH: 'Robinhood Chain Testnet (تجريبي)', WETH: 'إيثيريوم مغلف (تجريبي)',
   tUSDC: 'دولار تجريبي', tUSDT: 'تيثر تجريبي', tDAI: 'داي تجريبي',
-  tWBTC: 'بيتكوين مغلف تجريبي', tLINK: 'Chainlink تجريبي',
+  tWBTC: 'بيتكوين مغلف تجريبي', tLINK: 'Chainlink تجريبي', USDT: 'USDT العقود الآجلة (تجريبي)',
 };
 export const tokenDisplayName = (t: { symbol: string; name: string }, lang: string): string =>
   lang === 'ar' ? (TOKEN_NAMES_AR[t.symbol] ?? t.name) : t.name;

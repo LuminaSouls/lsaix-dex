@@ -754,28 +754,26 @@ async function freshInstallChecks() {
 }
 
 async function marketDataChecks() {
-  // Live candles + order book parsing (Binance public REST shape),
+  // Live candles parsing (no order book) (Binance public REST shape),
   // with fetch stubbed so the check is deterministic offline.
   const realFetch = globalThis.fetch;
   const replies: Record<string, unknown> = {
     klines: [[1700000000000, '100', '110', '95', '105', '12.5'],
              [1700000900000, '105', '108', '101', '102', '9']],
-    depth: { bids: [['101.9', '2.5'], ['101.8', '1']], asks: [['102.1', '3'], ['102.2', '0.5']] },
     ticker: { priceChangePercent: '-1.58' },
   };
   globalThis.fetch = (async (url: string) => ({
     ok: true,
-    json: async () => (url.includes('klines') ? replies.klines
-      : url.includes('depth') ? replies.depth : replies.ticker),
+    json: async () => (url.includes('klines') ? replies.klines : replies.ticker),
   })) as typeof fetch;
   try {
     const snap = await fetchMarketSnapshot('BTC', '15m');
     assert(!!snap && snap.candles.length === 2 && snap.lastPrice === 102);
-    assert(snap!.bids[0]!.price === 101.9 && snap!.asks[0]!.price === 102.1);
+    assert(!('bids' in snap!) && !('asks' in snap!), 'snapshot must carry no order-book data');
     assert(snap!.changePct24h === -1.58);
-    pass++; results.push('PASS live candles + order book snapshot parsing');
+    pass++; results.push('PASS live candles snapshot parsing (no order book)');
   } catch (e) {
-    fail++; results.push(`FAIL live candles + order book snapshot parsing: ${e instanceof Error ? e.message : String(e)}`);
+    fail++; results.push(`FAIL live candles snapshot parsing (no order book): ${e instanceof Error ? e.message : String(e)}`);
   } finally { globalThis.fetch = realFetch; }
 }
 

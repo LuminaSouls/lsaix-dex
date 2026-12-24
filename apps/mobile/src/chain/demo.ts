@@ -134,7 +134,7 @@ export function seedLaunch(): DemoLaunch {
 export const seedDemo = (): DemoState => ({
   balances: {
     ETH: U(2.5, 'ETH'), SOUL: U(100, 'SOUL'), tUSDC: U(20000, 'tUSDC'), WETH: U(1, 'WETH'),
-    tUSDT: U(20000, 'tUSDT'), PULSE: '0', NOVA: '0', ORBIT: '0', tDAI: U(20000, 'tDAI'), tWBTC: U(0.05, 'tWBTC'), tLINK: U(1000, 'tLINK'),
+    tUSDT: U(20000, 'tUSDT'), USDT: '0', PULSE: '0', NOVA: '0', ORBIT: '0', tDAI: U(20000, 'tDAI'), tWBTC: U(0.05, 'tWBTC'), tLINK: U(1000, 'tLINK'),
   },
   // Seeded at launch reference: 1 SOUL = 1 WETH = 3,000 tUSDC/tUSDT/tDAI
   // = 0.03 tWBTC = 150 tLINK; ETH ref 3,000 tUSDC.

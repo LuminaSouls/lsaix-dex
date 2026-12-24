@@ -382,7 +382,7 @@ export function TokenPicker({ value, onChange, exclude }: { value: TokenSymbol; 
     setFavs(next); void AsyncStorage.setItem('lsaix.favTokens.v1', JSON.stringify(next));
   };
   const visibleTokens = app.tokens
-    .filter((tok) => tok.symbol !== exclude)
+    .filter((tok) => tok.symbol !== exclude && !tok.walletOnly)
     .filter((tok) => !query || tok.symbol.toLowerCase().includes(query.toLowerCase()) || tok.name.toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => Number(favs.includes(b.symbol)) - Number(favs.includes(a.symbol)));
   return (

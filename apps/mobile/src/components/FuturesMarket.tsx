@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Clipboard from 'expo-clipboard';
 import Svg, { Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import { Field, GhostButton, Row, Sub, s } from './ui';
 import { colors } from '../theme';
@@ -12,22 +14,20 @@ export interface MarketCoin { symbol: string; name: string; price: number }
 const fmt = (v: number) => v >= 100
   ? v.toLocaleString('en-US', { maximumFractionDigits: 2 })
   : v >= 1 ? v.toFixed(3) : v.toFixed(4);
-const fmtQty = (v: number) => v >= 1000
-  ? `${(v / 1000).toFixed(2)}K`
-  : v.toLocaleString('en-US', { maximumFractionDigits: 3 });
 const GREEN = '#0ecb81'; const RED = '#f6465d'; const PANEL = '#0b0e11';
 const LINE = '#1e2329'; const MUTED = '#848e9c'; const TEXT = '#eaecef';
 
 /**
- * Binance USD-M futures screen layout (mobile):
+ * Futures screen layout (mobile):
  *   header: SYMBOLUSDT Perp ▾ + 24h change (tap ▾ = listed markets)
- *   top split: order book (asks / mid / bids / ratio) | order form
- *   positions (passed in) under the split, like Binance's tabs
- *   candlestick chart ALWAYS visible below (no candle button): the
- *   live up/down candles move with the market, interval tabs,
- *   MA(7)/MA(25)/MA(99), price axis, time axis, volume, last-price tag.
- * Chart/book are live public market reference data; execution stays
- * at the LuminaFutures contract price, labeled in the header.
+ *   candlestick chart DIRECTLY under the header, always visible for
+ *   every coin (live up/down candles, interval tabs, MA(7)/MA(25)/
+ *   MA(99), price axis, time axis, volume, last-price tag)
+ *   split under the chart: saved address book | order form
+ *   positions (passed in) under the split
+ * There is NO live order book. Candles are live public market
+ * reference data; execution stays at the LuminaFutures contract
+ * price, labeled in the header.
  */
 export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect, children, positions }: {
   symbol: string; contractPrice: number; coins: MarketCoin[];
@@ -62,14 +62,6 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
       || c.name.toLowerCase().includes(q));
   }, [coins, query]);
   const change = snap?.changePct24h ?? changes[symbol] ?? null;
-  const asks = (snap?.asks ?? []).slice(0, 6);
-  const bids = (snap?.bids ?? []).slice(0, 6);
-  const maxQty = Math.max(1e-9, ...asks.map((a) => a.qty), ...bids.map((b) => b.qty));
-  const bidQty = bids.reduce((a, b) => a + b.qty, 0);
-  const askQty = asks.reduce((a, b) => a + b.qty, 0);
-  const bidPct = bidQty + askQty > 0 ? (bidQty / (bidQty + askQty)) * 100 : 50;
-  const midUp = !snap || snap.candles.length < 2
-    || snap.lastPrice >= snap.candles[snap.candles.length - 2]!.c;
   const dir = rtl ? 'row-reverse' : 'row';
 
   return (
@@ -113,55 +105,7 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
         </Text>
       )}
 
-      {/* top split: order book | order form */}
-      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', width: '100%' }}>
-        <View style={{ flex: 40, minWidth: 0, gap: 1 }}
-          accessibilityLabel={ar ? 'دفتر الأوامر' : 'Order book'}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 6, paddingHorizontal: 2 }}>
-            <Text style={{ color: MUTED, fontSize: 11 }}>{ar ? 'المبلغ' : 'Amount'}</Text>
-            <Text style={{ color: MUTED, fontSize: 11 }}>{ar ? 'السعر' : 'Price'}</Text>
-          </View>
-          {snap ? (
-            <>
-              {[...asks].reverse().map((a, i) => (
-                <BookRow key={`a${i}`} price={a.price} amount={a.qty * a.price}
-                  qty={a.qty} maxQty={maxQty} ask />
-              ))}
-              <Text style={{
-                color: midUp ? GREEN : RED, fontSize: 19, fontWeight: '900',
-                writingDirection: 'ltr', paddingTop: 4,
-              }}>{fmt(snap.lastPrice)}</Text>
-              <Text style={{ color: MUTED, fontSize: 12, writingDirection: 'ltr', paddingBottom: 4 }}>
-                {contractPrice > 0 ? fmt(contractPrice) : '—'}
-              </Text>
-              {bids.map((b, i) => (
-                <BookRow key={`b${i}`} price={b.price} amount={b.qty * b.price}
-                  qty={b.qty} maxQty={maxQty} ask={false} />
-              ))}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 8 }}>
-                <Text style={{ color: RED, fontSize: 11, writingDirection: 'ltr' }}>
-                  {(100 - bidPct).toFixed(1)}%</Text>
-                <View style={{ flex: 1, flexDirection: 'row', height: 4, borderRadius: 2, overflow: 'hidden', minWidth: 0 }}>
-                  <View style={{ width: `${100 - bidPct}%`, backgroundColor: RED }} />
-                  <View style={{ width: `${bidPct}%`, backgroundColor: GREEN }} />
-                </View>
-                <Text style={{ color: GREEN, fontSize: 11, writingDirection: 'ltr' }}>
-                  {bidPct.toFixed(1)}%</Text>
-              </View>
-            </>
-          ) : (
-            <Text style={{ color: MUTED, fontSize: 12 }}>
-              {ar ? 'جارٍ تحميل دفتر الأوامر الحي…' : 'Loading the live order book…'}
-            </Text>
-          )}
-        </View>
-        <View style={{ flex: 60, minWidth: 0, gap: 10 }}>{children}</View>
-      </View>
-
-      {/* positions */}
-      {positions}
-
-      {/* candlesticks: always visible below, moving with the market */}
+      {/* candlesticks: directly under the header, always visible, moving with the market */}
       <View style={{ borderTopWidth: 1, borderTopColor: LINE, paddingTop: 12, gap: 8 }}
         accessibilityLabel={ar ? 'الرسم البياني' : 'Chart'}>
         <View style={{ flexDirection: dir, alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -198,10 +142,21 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
         )}
         <Text style={{ color: MUTED, fontSize: 11 }}>
           {ar
-            ? 'شموع ودفتر السوق الحية مرجعية؛ التنفيذ بسعر عقد Robinhood Chain.'
-            : 'Live market candles/book are reference data; execution uses the Robinhood Chain contract price.'}
+            ? 'شموع السوق الحية مرجعية؛ التنفيذ بسعر عقد Robinhood Chain.'
+            : 'Live market candles are reference data; execution uses the Robinhood Chain contract price.'}
         </Text>
       </View>
+
+      {/* split under the chart: saved address book | order form */}
+      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', width: '100%' }}>
+        <View style={{ flex: 40, minWidth: 0 }}>
+          <AddressBook ar={ar} rtl={rtl} />
+        </View>
+        <View style={{ flex: 60, minWidth: 0, gap: 10 }}>{children}</View>
+      </View>
+
+      {/* positions */}
+      {positions}
 
       <Modal visible={pickerOpen} transparent animationType="slide"
         onRequestClose={() => setPickerOpen(false)}>
@@ -272,27 +227,108 @@ export function FuturesMarket({ symbol, contractPrice, coins, ar, rtl, onSelect,
   );
 }
 
-function BookRow({ price, amount, qty, maxQty, ask }: {
-  price: number; amount: number; qty: number; maxQty: number; ask: boolean;
-}) {
+interface AddressEntry { name: string; value: string }
+const ADDRESS_BOOK_KEY = 'lsaix.addressBook.v1';
+const isValidEntryValue = (v: string): boolean =>
+  /^0x[0-9a-fA-F]{40}$/.test(v) || /^\d{10}$/.test(v);
+
+/**
+ * Saved address book (replaces the old live order book): name +
+ * wallet address or 10-digit UID, stored ONLY on this device
+ * (AsyncStorage). Add / copy / delete; no market data at all.
+ */
+function AddressBook({ ar, rtl }: { ar: boolean; rtl: boolean }) {
+  const [entries, setEntries] = useState<AddressEntry[]>([]);
+  const [name, setName] = useState('');
+  const [value, setValue] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    AsyncStorage.getItem(ADDRESS_BOOK_KEY).then((raw) => {
+      if (!live || !raw) return;
+      try {
+        const list = (JSON.parse(raw) as AddressEntry[]).filter((e) =>
+          e && typeof e.name === 'string' && typeof e.value === 'string'
+          && isValidEntryValue(e.value.trim())).slice(0, 100);
+        setEntries(list);
+      } catch { /* corrupted local copy: start empty */ }
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+  const persist = (next: AddressEntry[]) => {
+    setEntries(next);
+    void AsyncStorage.setItem(ADDRESS_BOOK_KEY, JSON.stringify(next));
+  };
+  const add = () => {
+    const n = name.trim().slice(0, 40);
+    const v = value.trim();
+    if (!n || !isValidEntryValue(v)) {
+      setErr(ar
+        ? 'اكتب اسمًا وعنوان محفظة صحيحًا أو UID من 10 أرقام.'
+        : 'Enter a name and a valid wallet address or 10-digit UID.');
+      return;
+    }
+    if (entries.some((e) => e.value.toLowerCase() === v.toLowerCase())) {
+      setErr(ar ? 'هذا العنوان/الـUID محفوظ بالفعل.' : 'That address/UID is already saved.');
+      return;
+    }
+    setErr(null); setName(''); setValue('');
+    persist([...entries, { name: n, value: v }]);
+  };
+  const smallBtn = (label: string, onPress: () => void, danger = false) => (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
+      style={({ pressed }) => ({
+        minHeight: 44, justifyContent: 'center', paddingHorizontal: 10,
+        borderRadius: 8, borderWidth: 1, borderColor: LINE, backgroundColor: '#1e2329',
+        opacity: pressed ? 0.82 : 1,
+      })}>
+      <Text style={{ color: danger ? RED : TEXT, fontSize: 12, fontWeight: '800' }}>{label}</Text>
+    </Pressable>
+  );
   return (
-    <View style={{
-      position: 'relative', flexDirection: 'row', justifyContent: 'space-between',
-      gap: 6, paddingVertical: 3, paddingHorizontal: 2, overflow: 'hidden',
-      width: '100%', maxWidth: '100%',
-    }}>
-      <View style={{
-        position: 'absolute', top: 0, bottom: 0, right: 0,
-        width: `${Math.min(100, (qty / maxQty) * 100)}%`,
-        backgroundColor: ask ? 'rgba(246,70,93,0.16)' : 'rgba(14,203,129,0.16)',
-      }} />
-      <Text style={{
-        color: TEXT, fontSize: 12, writingDirection: 'ltr', flexShrink: 1, minWidth: 0,
-      }}>{fmtQty(amount)}</Text>
-      <Text style={{
-        color: ask ? RED : GREEN, fontSize: 12, fontWeight: '700',
-        writingDirection: 'ltr', flexShrink: 1, minWidth: 0,
-      }}>{fmt(price)}</Text>
+    <View style={{ gap: 8, minWidth: 0 }}
+      accessibilityLabel={ar ? 'دفتر العناوين' : 'Address book'}>
+      <Text style={{ color: TEXT, fontWeight: '900', fontSize: 14, textAlign: rtl ? 'right' : 'left' }}>
+        {ar ? 'دفتر العناوين' : 'Address book'}
+      </Text>
+      <Text style={{ color: MUTED, fontSize: 11, textAlign: rtl ? 'right' : 'left' }}>
+        {ar ? 'محفوظ على هذا الجهاز فقط.' : 'Saved on this device only.'}
+      </Text>
+      <Field value={name} onChangeText={setName} maxLength={40}
+        placeholder={ar ? 'الاسم' : 'Name'} />
+      <Field value={value} onChangeText={setValue} autoCapitalize="none" autoCorrect={false}
+        placeholder={ar ? 'العنوان أو UID' : 'Address or UID'} />
+      {!!err && <Text style={{ color: RED, fontSize: 12 }}>{err}</Text>}
+      {smallBtn(ar ? 'إضافة' : 'Add', add)}
+      {entries.length === 0 && (
+        <Text style={{ color: MUTED, fontSize: 12 }}>
+          {ar ? 'لا عناوين محفوظة بعد.' : 'No saved addresses yet.'}
+        </Text>
+      )}
+      {entries.map((e) => (
+        <View key={e.value.toLowerCase()} style={{
+          gap: 4, borderWidth: 1, borderColor: LINE, borderRadius: 10, padding: 8, minWidth: 0,
+        }}>
+          <Text style={{ color: TEXT, fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
+            {e.name}
+          </Text>
+          <Text selectable style={{
+            color: MUTED, fontSize: 11, writingDirection: 'ltr',
+          }} numberOfLines={1}>
+            {/^\d{10}$/.test(e.value) ? `UID ${e.value}` : e.value}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+            {smallBtn(copied === e.value
+              ? (ar ? 'تم النسخ ✓' : 'Copied ✓')
+              : (ar ? 'نسخ' : 'Copy'), () => {
+              void Clipboard.setStringAsync(e.value).then(() => setCopied(e.value));
+            })}
+            {smallBtn(ar ? 'حذف' : 'Delete',
+              () => persist(entries.filter((x) => x.value !== e.value)), true)}
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
