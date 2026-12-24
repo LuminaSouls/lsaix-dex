@@ -210,6 +210,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (has('INVALID_MNEMONIC')) return t('invalidPhrase');
     if (has('INVALID_KEY')) return t('invalidPrivateKey');
     if (has('BACKUP_DECRYPT_FAILED', 'INVALID_BACKUP')) return t('driveWrongPassword');
+    if (has('BACKUP_PASSWORD_ARABIC')) {
+      return lang === 'ar'
+        ? 'كلمة سر عربية غير مقبولة عند الرفع: اكتبها بحروف وأرقام إنجليزية فقط.'
+        : 'An Arabic backup password is not accepted at upload: use English letters and digits only.';
+    }
     if (has('BACKUP_PASSWORD_TOO_SHORT')) return t('backupPasswordShort');
     if (has('WALLET_PASSWORD_WRONG')) return t('walletPasswordWrong');
     if (has('WALLET_PASSWORD_TOO_WEAK')) return t('walletPasswordWeak');
@@ -227,7 +232,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (/insufficient funds|exceeds balance|INSUFFICIENT/i.test(msg)) return t('insufficient');
     if (/network|fetch|timeout|RPC|HTTP request failed/i.test(msg)) return t('networkError');
     return t('error');
-  }, [t]);
+  }, [t, lang]);
   const refreshOnchain = useCallback(async () => {
     // Guests still see live pools/staking totals (zero-address reads);
     // only balances/points need a wallet. Independent reads: a staking/

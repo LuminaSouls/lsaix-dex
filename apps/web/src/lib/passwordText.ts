@@ -25,3 +25,24 @@ export function passwordVariants(password: string): string[] {
     password.trim(),
   ])].filter((p) => p.length > 0);
 }
+
+/** Arabic-script letters/digits in a NEW Drive backup password.
+ *  Uploads must use English letters/digits (upper/lower case) so the
+ *  same password can be typed identically on web and mobile; Arabic
+ *  keyboards can silently produce Arabic-Indic digits or letters that
+ *  look like the intended secret but are different bytes. Restoring an
+ *  OLD backup is not blocked: decrypt/verify still accept Arabic forms
+ *  through passwordVariants above. */
+const ARABIC_SCRIPT = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+export function hasArabicPasswordText(password: string): boolean {
+  return ARABIC_SCRIPT.test(password);
+}
+
+/** Error code for a Drive backup password being SET at upload time. */
+export function backupPasswordUploadError(password: string): string | null {
+  if (hasArabicPasswordText(password)) return 'BACKUP_PASSWORD_ARABIC';
+  if (normalizePasswordText(password).length < 8) {
+    return 'BACKUP_PASSWORD_TOO_SHORT';
+  }
+  return null;
+}

@@ -10,11 +10,13 @@ import {
 } from '../lib/localWallet';
 import { uidForAddress } from '../lib/uid';
 import {
-  decryptDriveBackup, deleteDriveBackup, downloadDriveBackup,
+  decryptAnyDriveBackup, deleteDriveBackup, downloadDriveBackups,
   encryptDriveBackup, peekDriveBackupAddress, uploadDriveBackup, type DriveBackupPayload,
 } from '../lib/driveBackup';
 import { shortAddr } from '../lib/format';
-import { normalizePasswordText } from '../lib/passwordText';
+import {
+  backupPasswordUploadError, hasArabicPasswordText, normalizePasswordText,
+} from '../lib/passwordText';
 
 type Mode = 'choose' | 'phrase' | 'verify' | 'recover';
 type RecoverTab = 'phrase' | 'key' | 'drive';
@@ -59,7 +61,7 @@ export function WalletStartCard({ gate = false, onDone, onCancel }: {
   const [drivePayload, setDrivePayload] = useState<DriveBackupPayload | null>(null);
   // Drive restore order: Google sign-in first, find the wallet, THEN
   // ask for the registered backup password. Ciphertext held in memory.
-  const [driveJson, setDriveJson] = useState<string | null>(null);
+  const [driveJsons, setDriveJsons] = useState<string[]>([]);
   const [driveFoundAddress, setDriveFoundAddress] = useState<string | null>(null);
   const [driveNoneFound, setDriveNoneFound] = useState(false);
 
@@ -121,20 +123,24 @@ export function WalletStartCard({ gate = false, onDone, onCancel }: {
 
   const driveFind = () => run(async () => {
     // Step 1: Google sign-in + look for the encrypted wallet backup.
-    const json = await downloadDriveBackup();
-    if (!json) { setDriveNoneFound(true); toast(t('driveNone'), 'info'); return; }
+    const jsons = await downloadDriveBackups();
+    if (!jsons.length) { setDriveNoneFound(true); toast(t('driveNone'), 'info'); return; }
     setDriveNoneFound(false);
-    setDriveJson(json);
-    setDriveFoundAddress(peekDriveBackupAddress(json));
+    setDriveJsons(jsons);
+    // Newest copy first; restore tries every copy of this wallet.
+    setDriveFoundAddress(
+      jsons.map(peekDriveBackupAddress).find((a) => a !== null) ?? null);
     setDrivePassword(''); setDrivePayload(null);
   });
   const driveRestore = () => run(async () => {
     // Step 2: only after the wallet is found, the registered password.
-    if (!driveJson) return;
-    setDrivePayload(await decryptDriveBackup(driveJson, drivePassword));
+    if (!driveJsons.length) return;
+    setDrivePayload(await decryptAnyDriveBackup(driveJsons, drivePassword));
   });
   const driveUpload = () => run(async () => {
-    if (normalizePasswordText(drivePassword).length < 8) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
+    const uploadError = backupPasswordUploadError(drivePassword)
+      ?? backupPasswordUploadError(drivePassword2);
+    if (uploadError) throw new Error(uploadError);
     if (normalizePasswordText(drivePassword) !== normalizePasswordText(drivePassword2)) {
       throw new Error('WALLET_PASSWORD_WRONG');
     }
@@ -172,8 +178,8 @@ export function WalletStartCard({ gate = false, onDone, onCancel }: {
         <h3 style={{ marginTop: 18 }}>{t('driveTitle')} <span className="badge warn">{t('driveOptional')}</span></h3>
         <p className="small muted">{t('driveNote')}</p>
         <p className="small muted">{lang === 'ar'
-          ? 'كلمة سر نسخة Drive: اخترها الآن واكتبها مرتين، وهي اللي هتفتح النسخة عند الاستعادة. ممكن تكون مختلفة عن الرقم السري للمحفظة اللي عملته عند إنشائها — الخانتين اللي تحت مختلفتين.'
-          : 'Drive backup password: choose it now and type it twice; it opens the backup on restore. It may differ from the wallet PIN you set at creation — the two fields below are different.'}</p>
+          ? 'كلمة سر نسخة Drive: اخترها الآن واكتبها مرتين بحروف وأرقام إنجليزية فقط (كبيرة وصغيرة) — كلمة سر عربية لن تُقبل عند الرفع. وهي اللي هتفتح النسخة عند الاستعادة، وممكن تكون مختلفة عن الرقم السري للمحفظة اللي عملته عند إنشائها — الخانتين اللي تحت مختلفتين.'
+          : 'Drive backup password: choose it now and type it twice using English letters and digits only (upper and lower case) — an Arabic password will not be accepted at upload. It opens the backup on restore and may differ from the wallet PIN you set at creation — the two fields below are different.'}</p>
         <label className="field"><span>{lang === 'ar'
           ? '١) كلمة سر نسخة Drive (اخترها الآن)' : '1) Drive backup password (choose it now)'}</span>
           <input className="input" type="password" maxLength={128} placeholder={t('drivePassword')}
@@ -185,6 +191,11 @@ export function WalletStartCard({ gate = false, onDone, onCancel }: {
             aria-label={lang === 'ar' ? 'أعد إدخال كلمة سر نسخة Drive' : 'Re-enter the Drive backup password'}
             value={drivePassword2} autoComplete="new-password"
             onChange={(e) => setDrivePassword2(e.target.value)} /></label>
+        {(hasArabicPasswordText(drivePassword)
+          || hasArabicPasswordText(drivePassword2)) && (
+          <p className="small danger">{lang === 'ar'
+            ? 'كلمة سر عربية غير مقبولة عند الرفع: اكتبها بحروف وأرقام إنجليزية فقط.'
+            : 'An Arabic backup password is not accepted at upload: use English letters and digits only.'}</p>)}
         {!!drivePassword2
           && normalizePasswordText(drivePassword) !== normalizePasswordText(drivePassword2) && (
           <p className="small danger">{t('walletPasswordMismatch')}</p>)}
@@ -199,7 +210,8 @@ export function WalletStartCard({ gate = false, onDone, onCancel }: {
         )}
         <div className="row wrap" style={{ justifyContent: 'center' }}>
           <button className="btn"
-            disabled={busy || normalizePasswordText(drivePassword).length < 8
+            disabled={busy || !!backupPasswordUploadError(drivePassword)
+              || hasArabicPasswordText(drivePassword2)
               || normalizePasswordText(drivePassword) !== normalizePasswordText(drivePassword2)
               || (hasWalletPassword(address) && !walletPassword)}
             onClick={() => void driveUpload()}>{t('driveUpload')}</button>
@@ -430,7 +442,7 @@ export function WalletStartCard({ gate = false, onDone, onCancel }: {
           {tab === 'drive' && (
             <>
               <p className="small muted">{t('driveNote')}</p>
-              {!driveJson && (<>
+              {!driveJsons.length && (<>
                 {driveNoneFound && (
                   <div className="notice danger">⚠️ {t('driveNone')}
                     {' '}{lang === 'ar'
@@ -444,7 +456,7 @@ export function WalletStartCard({ gate = false, onDone, onCancel }: {
                     ? (lang === 'ar' ? 'جرّب حساب Google آخر' : 'Try another Google account')
                     : t('driveGoogleFirst')}</button>
               </>)}
-              {driveJson && !drivePayload && (<>
+              {!!driveJsons.length && !drivePayload && (<>
                 <div className="notice ok">✓ {t('driveFoundWallet')}
                   {driveFoundAddress && <> · <span className="mono small" dir="ltr">
                     {shortAddr(driveFoundAddress)}</span></>}</div>
@@ -464,7 +476,7 @@ export function WalletStartCard({ gate = false, onDone, onCancel }: {
                     one back button for the whole recover screen. */}
                 <button className="btn ghost block" disabled={busy}
                   onClick={() => {
-                    setDriveJson(null); setDriveFoundAddress(null); setDrivePassword('');
+                    setDriveJsons([]); setDriveFoundAddress(null); setDrivePassword('');
                   }}>{lang === 'ar' ? 'جرّب حساب Google آخر' : 'Try another Google account'}</button>
               </>)}
               {drivePayload && (
@@ -495,7 +507,7 @@ export function WalletStartCard({ gate = false, onDone, onCancel }: {
               onClick={() => void run(async () => {
                 if (tab === 'drive' && drivePayload) {
                   await app.saveWallet(drivePayload.kind, drivePayload.secret);
-                  setDrivePayload(null); setDriveJson(null); setDrivePassword('');
+                  setDrivePayload(null); setDriveJsons([]); setDrivePassword('');
                 } else if (recoverPreview) {
                   await app.saveWallet(recoverPreview.kind, recoverPreview.secret);
                   setPhraseInput(''); setKeyInput('');

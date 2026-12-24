@@ -16,7 +16,9 @@
 import {
   accountFromSecret, type SecretKind, type WalletSecret,
 } from './localWallet';
-import { normalizePasswordText, passwordVariants } from './passwordText';
+import {
+  backupPasswordUploadError, normalizePasswordText, passwordVariants,
+} from './passwordText';
 
 const GOOGLE_CLIENT_ID = (import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined)
   || '940494595333-pnilf9qk3jnd5dj0163dko12morvsv6i.apps.googleusercontent.com'; // public ID, project luminasouls-dex
@@ -49,7 +51,12 @@ async function deriveKey(password: string, salt: Uint8Array, iterations: number)
 export async function encryptDriveBackup(
   payload: DriveBackupPayload, password: string,
 ): Promise<string> {
-  if (normalizePasswordText(password).length < 8) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
+  // Setting a backup password at upload: English letters/digits only.
+  // An Arabic-script password is refused here (not silently normalized)
+  // so the user retypes it in English and can enter the exact same
+  // bytes on web and mobile at restore time.
+  const uploadError = backupPasswordUploadError(password);
+  if (uploadError) throw new Error(uploadError);
   // Validate before encrypting so a corrupt secret is never backed up.
   const account = accountFromSecret(payload.kind, payload.secret);
   if (account.address.toLowerCase() !== payload.address.toLowerCase()) {
@@ -143,6 +150,35 @@ export async function decryptDriveBackup(
   };
 }
 
+/** Try EVERY Drive copy of the found wallet, newest first.
+ *  Drive can hold several copies for one wallet (the old mobile file
+ *  name, the web file name, duplicates from re-uploads), each possibly
+ *  encrypted with a different backup password. Trying only the newest
+ *  copy told the user his correct English password was wrong when it
+ *  opened another copy of the same wallet. Copies of a DIFFERENT
+ *  wallet are never tried, so restore cannot silently open another
+ *  address than the one shown. */
+export async function decryptAnyDriveBackup(
+  jsons: string[], password: string,
+): Promise<DriveBackupPayload> {
+  const candidates = jsons.filter((j) => typeof j === 'string' && j.length <= 16_384);
+  if (!candidates.length) throw new Error('INVALID_BACKUP');
+  const expectedAddress = candidates
+    .map(peekDriveBackupAddress).find((a) => a !== null) ?? null;
+  const sameWallet = expectedAddress
+    ? candidates.filter((j) => {
+      const a = peekDriveBackupAddress(j);
+      return a !== null && a.toLowerCase() === expectedAddress.toLowerCase();
+    })
+    : candidates;
+  let lastError: unknown = null;
+  for (const json of sameWallet) {
+    try { return await decryptDriveBackup(json, password); }
+    catch (e) { lastError = e; }
+  }
+  throw lastError instanceof Error ? lastError : new Error('BACKUP_DECRYPT_FAILED');
+}
+
 /* ---- Drive access token (GIS token client, memory only) ---- */
 interface GisOauth2 {
   initTokenClient: (cfg: Record<string, unknown>) => { requestAccessToken: (o?: object) => void };
@@ -217,9 +253,6 @@ async function listBackupFiles(token: string): Promise<DriveFile[]> {
     String(b.modifiedTime ?? b.createdTime ?? '')
       .localeCompare(String(a.modifiedTime ?? a.createdTime ?? '')));
 }
-async function findBackupFile(token: string): Promise<DriveFile | null> {
-  return (await listBackupFiles(token))[0] ?? null;
-}
 export async function uploadDriveBackup(payload: string): Promise<void> {
   const token = await ensureDriveToken();
   const files = await listBackupFiles(token);
@@ -240,23 +273,38 @@ export async function uploadDriveBackup(payload: string): Promise<void> {
     body,
   });
   if (!r.ok) throw new Error(`DRIVE_UPLOAD_${r.status}`);
-  // Migration cleanup: drop legacy-named copies once the canonical
-  // file holds the new backup (best effort; reads prefer newest).
+  // Cleanup: drop every other copy (legacy name AND duplicate
+  // canonical files) once the canonical file holds the new backup, so
+  // no stale backup encrypted with an older password can shadow it.
+  // Best effort only — restore tries every remaining copy anyway.
   await Promise.all(files
-    .filter((f) => f.name !== FILE_NAME)
+    .filter((f) => !existing || f.id !== existing.id)
     .map((f) => fetch(`${API}/files/${encodeURIComponent(f.id)}`, {
       method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
     }).catch(() => undefined)));
 }
-/** Download the encrypted backup JSON, or null when none exists. */
-export async function downloadDriveBackup(): Promise<string | null> {
+/** Download EVERY backup copy, newest first. Drive may hold several
+ *  copies of one wallet (old mobile name, web name, duplicates), each
+ *  possibly encrypted with a different password; restore must try
+ *  them all instead of declaring the correct password wrong because
+ *  it does not open the newest copy. */
+export async function downloadDriveBackups(): Promise<string[]> {
   const token = await ensureDriveToken();
-  const file = await findBackupFile(token);
-  if (!file) return null;
-  const r = await fetch(`${API}/files/${encodeURIComponent(file.id)}?alt=media`,
-    { headers: { Authorization: `Bearer ${token}` } });
-  if (!r.ok) throw new Error(`DRIVE_DOWNLOAD_${r.status}`);
-  return r.text();
+  const files = await listBackupFiles(token);
+  const jsons: string[] = [];
+  for (const file of files) {
+    const r = await fetch(`${API}/files/${encodeURIComponent(file.id)}?alt=media`,
+      { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) continue;
+    const text = await r.text();
+    if (text.length <= 16_384) jsons.push(text);
+  }
+  return jsons;
+}
+
+/** Download the newest encrypted backup JSON, or null when none. */
+export async function downloadDriveBackup(): Promise<string | null> {
+  return (await downloadDriveBackups())[0] ?? null;
 }
 export async function deleteDriveBackup(): Promise<boolean> {
   const token = await ensureDriveToken();
