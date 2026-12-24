@@ -46,7 +46,7 @@ There is **no Connect Wallet** anywhere (mobile or web). Signing in with
 Google provisions the automatic in-app wallet; its address and balances
 are what the header, ☰ drawer and Wallet screen show, and every
 transaction is confirmed in the in-app wallet-style confirmation sheet
-(platform fee in SOUL and Sepolia ETH network fee on separate lines)
+(platform fee in SOUL and Robinhood Chain testnet ETH network fee on separate lines)
 before it is sent on-chain.
 
 ## Release signing (stable key)
