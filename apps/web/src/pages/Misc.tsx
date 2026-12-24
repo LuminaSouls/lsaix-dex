@@ -3,7 +3,7 @@ import { OfficialLinksList } from '../components/OfficialLinks';
 import {
   BUILTIN_TOKENS, CHAINS, CONTRACTS, FAUCET_AMOUNTS, FAUCET_EST_FEE_ETH, GAS_FAUCETS, MAX_FEE_BPS, OFFICIAL_LINKS,
   LOGO_IMAGE, contractLabel, refPriceTusdc, tokenDisplayName,
-  EXPLORER_URL, GAS_FAUCET_URL, OWNER_ADDRESS, SUPPORT_EMAIL, TRADING_CHAIN_ID, ZERO, explorerAddressUrl, explorerTxUrl, type ContractKey,
+  EXPLORER_URL, GAS_FAUCET_URL, OWNER_ADDRESS, SUPPORT_EMAIL, TRADING_CHAIN_ID, ZERO, explorerAddressUrl, explorerTxUrl, tokenBySymbol, type ContractKey, type TokenSymbol,
 } from '../config';
 import { formatUnits, type Address } from 'viem';
 import {
@@ -22,8 +22,12 @@ import { useTxConfirm } from '../components/TxConfirm';
 import { Empty, NavIcon, Stat, TestnetBadge, TokenIcon } from '../components/ui';
 import { WalletStartCard } from '../components/WalletStart';
 import { fmtDate, fmtNum, fmtRaw, fmtUsdCompact, parseAmount, shortAddr, timeAgo } from '../lib/format';
-import { awardPointsOnchain, claimFaucetOnchain, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, registerReferralCodeOnchain, resolveUidOnchain, sendOnchain, readFeeBps, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
+import { addAdminLiquidityOnchain, awardPointsOnchain, claimFaucetOnchain, estimateAddLiquidityFeeWei, createCodeOnchain, readFaucetInventory, readFaucetStatus, refillFaucetOnchain, registerReferralCodeOnchain, resolveUidOnchain, sendOnchain, readFeeBps, setFeeBpsOnchain, waitForTx, type FaucetInventoryItem } from '../lib/onchain';
 import { fetchBadges, safeBadgeImageUri, type BadgeView } from '../lib/badges';
+import {
+  FUTURES_FAUCET_AMOUNT_USDT, claimFuturesFaucetOnchain,
+  fetchFuturesFaucetStatus, withdrawFuturesOnchain,
+} from '../lib/futuresOnchain';
 import { qrMatrix } from '../lib/qr';
 import { addressFromUid, isNumericUid, uidForAddress } from '../lib/uid';
 import {
@@ -48,6 +52,11 @@ export function WalletPage() {
   const [now, setNow] = useState(Date.now());
   const [faucetReadyAt, setFaucetReadyAt] = useState(0);
   const [faucetCooldownSec, setFaucetCooldownSec] = useState(86400);
+  // Combined faucet: SOUL leg + futures USDT leg in one flow.
+  const [futuresReadyAt, setFuturesReadyAt] = useState(0);
+  // null = inventory unknown (read failed); true only on a confirmed
+  // on-chain zero — never claim "empty" from a failed read.
+  const [soulFaucetEmpty, setSoulFaucetEmpty] = useState<boolean | null>(null);
   const ar = lang === 'ar';
   // Refresh real balances every time the wallet page opens (and when the
   // account changes); until they land, balances are "loading".
@@ -64,11 +73,21 @@ export function WalletPage() {
   const total = rows.reduce((a, r) => a + r.val, 0);
   const loadFaucetStatus = useCallback(async () => {
     if (!address) return;
-    const st = await readFaucetStatus(address).catch(() => null);
-    if (!st) return;
-    setFaucetCooldownSec(Number(st.cooldownSec));
-    // Never let a lagging RPC read erase the just-claimed countdown.
-    setFaucetReadyAt((prev) => Math.max(prev, st.readyAtMs));
+    const [st, fut, inv] = await Promise.all([
+      readFaucetStatus(address).catch(() => null),
+      fetchFuturesFaucetStatus(address).catch(() => null),
+      readFaucetInventory().catch(() => null),
+    ]);
+    if (st) {
+      setFaucetCooldownSec(Number(st.cooldownSec));
+      // Never let a lagging RPC read erase the just-claimed countdown.
+      setFaucetReadyAt((prev) => Math.max(prev, st.readyAtMs));
+    }
+    if (fut) setFuturesReadyAt((prev) => Math.max(prev, fut.readyAtMs));
+    if (inv) {
+      const soul = inv.find((x) => x.symbol === 'SOUL');
+      setSoulFaucetEmpty(!!soul && soul.claimsLeft !== null && soul.claimsLeft === 0n);
+    }
   }, [address]);
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -76,10 +95,17 @@ export function WalletPage() {
   }, []);
   useEffect(() => {
     setFaucetReadyAt(0);
+    setFuturesReadyAt(0);
+    setSoulFaucetEmpty(null);
     void loadFaucetStatus();
   }, [loadFaucetStatus]);
   const cooldownLeft = faucetReadyAt - now;
-  const cooldownText = `${String(Math.floor(Math.max(0, cooldownLeft) / 3600000)).padStart(2, '0')}:${String(Math.floor(Math.max(0, cooldownLeft) / 60000) % 60).padStart(2, '0')}:${String(Math.floor(Math.max(0, cooldownLeft) / 1000) % 60).padStart(2, '0')}`;
+  const fmtLeft = (ms: number) => `${String(Math.floor(Math.max(0, ms) / 3600000)).padStart(2, '0')}:${String(Math.floor(Math.max(0, ms) / 60000) % 60).padStart(2, '0')}:${String(Math.floor(Math.max(0, ms) / 1000) % 60).padStart(2, '0')}`;
+  const cooldownText = fmtLeft(cooldownLeft);
+  const futuresCooldownLeft = futuresReadyAt - now;
+  const soulLegReady = cooldownLeft <= 0 && soulFaucetEmpty !== true;
+  const futuresLegReady = futuresCooldownLeft <= 0;
+  const anyLegReady = soulLegReady || futuresLegReady;
   // Faucet gating uses ONLY the confirmed real ETH balance, and
   // never while balances are still loading.
   const realEth = onchainBalances?.ETH;
@@ -157,30 +183,87 @@ export function WalletPage() {
     return () => { live = false; };
   }, [address, errText]);
   const qr = address ? qrMatrix(address) : null;
+  // One button, both faucets, one confirmation frame: 0.01 SOUL from
+  // the SOUL faucet + 1,000 USDT from the futures faucet, withdrawn
+  // straight into this wallet (USDT row) in the same flow. A leg on
+  // cooldown (or a confirmed-empty SOUL faucet) is skipped with a
+  // clear line in the frame; the available leg still runs.
   const claim = () => {
     if (!address) { go('settings'); return; }
-    if (ethConfirmedZero || cooldownLeft > 0) return;
+    if (ethConfirmedZero || !anyLegReady) return;
+    const soulReady = soulLegReady;
+    const futReady = futuresLegReady;
+    const soulSkip = soulFaucetEmpty === true
+      ? (ar ? 'صنبور SOUL فارغ حاليًا — بانتظار إعادة التمويل من الإدارة' : 'SOUL faucet is empty right now — awaiting refill by the team')
+      : (ar ? `SOUL في فترة انتظار (${cooldownText})` : `SOUL on cooldown (${cooldownText})`);
+    const futSkip = ar
+      ? `USDT العقود الآجلة في فترة انتظار (${fmtLeft(futuresCooldownLeft)})`
+      : `Futures USDT on cooldown (${fmtLeft(futuresCooldownLeft)})`;
     tx.confirm({
       title: t('claimFaucet'),
-      // Only the claim itself: +0.01 SOUL, no extra rows.
       minimal: true,
-      rows: FAUCET_AMOUNTS.map((f) => [f.symbol, `+${f.amount} ${f.symbol}`] as [string, string]),
+      rows: [
+        ['SOUL', soulReady ? '+0.01 SOUL' : soulSkip],
+        ['USDT', futReady
+          ? `+${FUTURES_FAUCET_AMOUNT_USDT.toLocaleString('en-US')} USDT ${ar ? 'إلى محفظتك' : 'to your wallet'}`
+          : futSkip],
+      ] as [string, string][],
       platformFeeSoul: null,
       networkFee: `~${FAUCET_EST_FEE_ETH} ETH`,
       closeOnSuccess: true,
       after: () => {
-        // Countdown appears as soon as the form closes; the contract read
-        // then replaces this estimate with the exact ready time.
-        setFaucetReadyAt(Date.now() + faucetCooldownSec * 1000);
+        if (soulReady) setFaucetReadyAt(Date.now() + faucetCooldownSec * 1000);
+        if (futReady) setFuturesReadyAt(Date.now() + 24 * 3600 * 1000);
         void loadFaucetStatus();
       },
       action: async () => {
         setBusy(true);
+        const arrived: string[] = [];
+        const failures: unknown[] = [];
+        let lastHash: string | undefined;
         try {
           if (!address) { await connect(); throw new Error('NO_WALLET'); }
-          const h = await claimFaucetOnchain();
-          await waitForTx(h);
-          addTx(t('claimFaucet'), h); toast(t('txSent'), 'ok'); void refreshOnchain(); return h;
+          if (soulReady) {
+            try {
+              const h = await claimFaucetOnchain();
+              await waitForTx(h);
+              lastHash = h;
+              addTx(`${t('claimFaucet')} · +0.01 SOUL`, h);
+              arrived.push('+0.01 SOUL');
+            } catch (e) { failures.push(e); }
+          }
+          if (futReady) {
+            try {
+              const h = await claimFuturesFaucetOnchain();
+              await waitForTx(h);
+              lastHash = h;
+              addTx(`${t('claimFaucet')} · +${FUTURES_FAUCET_AMOUNT_USDT} USDT`, h);
+              // The futures faucet credits the internal futures
+              // balance; withdraw the claimed amount into the wallet
+              // in the same flow so it shows in the USDT row.
+              try {
+                const wh = await withdrawFuturesOnchain(FUTURES_FAUCET_AMOUNT_USDT);
+                await waitForTx(wh);
+                lastHash = wh;
+                addTx(ar ? 'سحب USDT إلى المحفظة' : 'Withdraw USDT to wallet', wh);
+                arrived.push(`+${FUTURES_FAUCET_AMOUNT_USDT} USDT`);
+              } catch (e) {
+                toast(ar
+                  ? `وصل ${FUTURES_FAUCET_AMOUNT_USDT} USDT إلى رصيد العقود الآجلة، وتعذّر سحبه للمحفظة الآن — اسحبه من صفحة العقود الآجلة.`
+                  : `${FUTURES_FAUCET_AMOUNT_USDT} USDT reached your futures balance, but withdrawing to the wallet failed — withdraw it from the Futures page.`, 'err');
+                failures.push(e);
+              }
+            } catch (e) { failures.push(e); }
+          }
+          void refreshOnchain();
+          void loadFaucetStatus();
+          if (arrived.length) {
+            toast(ar
+              ? `وصل إلى محفظتك: ${arrived.join(' · ')} ✓`
+              : `Arrived in your wallet: ${arrived.join(' · ')} ✓`, 'ok');
+          }
+          if (failures.length) throw failures[0];
+          return lastHash;
         } finally { setBusy(false); }
       },
     });
@@ -456,8 +539,15 @@ export function WalletPage() {
                 <div className="row wrap">
                   <button className="btn sm" onClick={() => { void navigator.clipboard?.writeText(address); toast(t('copied'), 'ok'); }}>{t('copyAddress')}</button>
                   <a className="btn sm" target="_blank" rel="noopener noreferrer" href={explorerAddressUrl(address)}>{t('viewExplorer')} ↗</a>
-                  <button className="btn sm" onClick={disconnect}>{t('disconnect')}</button>
-                  <button className="btn sm danger" onClick={() => go('settings')}>{t('deleteWallet')}</button>
+                  <button className="btn sm danger" onClick={() => {
+                    // Sign-out deletes the wallet from this device
+                    // (Drive backup untouched) — warn first.
+                    if (window.confirm(ar
+                      ? 'تسجيل الخروج يحذف المحفظة من هذا الجهاز تلقائيًا: النسخة المشفرة وكلمة سرها وبياناتها. نسخة Google Drive (إن وجدت) تبقى على Drive كما هي. العودة بعبارة الاسترداد أو المفتاح الخاص أو نسخة Drive.'
+                      : 'Signing out automatically deletes the wallet from this device: the encrypted copy, its password and its data. Your Google Drive backup (if any) stays on Drive untouched. Return with your recovery phrase, private key, or the Drive backup.')) {
+                      disconnect();
+                    }
+                  }}>{t('signOutLock')}</button>
                 </div>
               </>
             ) : (
@@ -475,11 +565,34 @@ export function WalletPage() {
               {FAUCET_AMOUNTS.map((f) => (
                 <div key={f.symbol} className="list-item">
                   <TokenIcon sym={f.symbol} size={26} />
-                  <span className="grow"><b>{f.symbol}</b></span>
+                  <span className="grow"><b>{f.symbol}</b>
+                    {address && soulFaucetEmpty === true && (
+                      <><br /><span className="xs danger">{ar
+                        ? 'الصنبور فارغ حاليًا — بانتظار إعادة التمويل من الإدارة'
+                        : 'Faucet empty right now — awaiting refill by the team'}</span></>)}
+                    {address && soulFaucetEmpty !== true && cooldownLeft > 0 && (
+                      <><br /><span className="xs muted">⏳ {t('faucetCooldown')}{' '}
+                        <span className="num" dir="ltr">{cooldownText}</span></span></>)}
+                  </span>
                   <span className="num">+{f.amount}</span>
                 </div>
               ))}
+              <div className="list-item">
+                <TokenIcon sym="USDT" size={26} />
+                <span className="grow"><b>USDT</b>
+                  <br /><span className="xs muted">{ar
+                    ? 'صنبور العقود الآجلة — يوصل في محفظتك (صف USDT)'
+                    : 'Futures faucet — lands in your wallet (USDT row)'}</span>
+                  {address && futuresCooldownLeft > 0 && (
+                    <><br /><span className="xs muted">⏳ {t('faucetCooldown')}{' '}
+                      <span className="num" dir="ltr">{fmtLeft(futuresCooldownLeft)}</span></span></>)}
+                </span>
+                <span className="num">+{FUTURES_FAUCET_AMOUNT_USDT.toLocaleString('en-US')}</span>
+              </div>
             </div>
+            <p className="small muted">{ar
+              ? 'زر واحد يطالب بالصنبورين معًا مرة واحدة كل 24 ساعة، ويوصلان في محفظتك. إن كان أحدهما في فترة انتظار أو فارغًا يُطلب المتاح فقط.'
+              : 'One button claims both faucets together once every 24 hours, delivered to your wallet. If one is on cooldown or empty, only the available one is claimed.'}</p>
             {(
               <div className="kv"><span className="k">{ar ? 'رصيد ETH الحقيقي' : 'Real ETH balance'}</span>
                 <span className="v num">{!address ? '—'
@@ -503,10 +616,12 @@ export function WalletPage() {
                 {t('connectWallet')}
               </button>
             ) : (
-              <button className="btn violet big block" disabled={busy || ethConfirmedZero || cooldownLeft > 0} onClick={() => void claim()}>
-                {cooldownLeft > 0
-                  ? <>⏳ {t('faucetCooldown')} <span className="num" dir="ltr">{cooldownText}</span></>
-                  : t('claimFaucet')}
+              <button className="btn violet big block" disabled={busy || ethConfirmedZero || !anyLegReady} onClick={() => void claim()}>
+                {!anyLegReady
+                  ? <>⏳ {t('faucetCooldown')} <span className="num" dir="ltr">{fmtLeft(Math.min(
+                      cooldownLeft > 0 ? cooldownLeft : Infinity,
+                      futuresCooldownLeft > 0 ? futuresCooldownLeft : Infinity))}</span></>
+                  : (ar ? 'المطالبة بالصنبورين معًا' : 'Claim both faucets')}
               </button>
             )}
             {address && (
@@ -828,6 +943,226 @@ function FaucetAdminMonitor() {
 }
 
 
+
+/** Admin liquidity top-up: pick any existing Robinhood pool, see its
+ *  reserves and the owner wallet balances, enter one side (the other is
+ *  quoted at the current pool ratio, still editable), quick amounts /
+ *  balance percentages, then the equal accept/reject confirmation frame
+ *  (amounts actually pulled, expected LP, share after, network fee)
+ *  before approve + addLiquidity through the router. Owner wallet only:
+ *  without it open, a clear message shows and nothing executes. The
+ *  WETH side is paid in native ETH (addLiquidityETH wraps it), since
+ *  the owner wallet holds ETH, not WETH. */
+function AdminLiquidity() {
+  const app = useApp();
+  const { t, address, isOwner, toast, addTx, refreshOnchain } = app;
+  const tx = useTxConfirm();
+  const pools = app.onchainPools;
+  const balances = app.onchainBalances;
+  const [sel, setSel] = useState('');
+  const [amtA, setAmtA] = useState('');
+  const [amtB, setAmtB] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void refreshOnchain(); }, [refreshOnchain]);
+  const pool = pools?.find((x) => `${x.a}/${x.b}` === sel)
+    ?? pools?.find((x) => x.a === 'SOUL' && x.b === 'tUSDC') ?? pools?.[0] ?? null;
+  const key = pool ? `${pool.a}/${pool.b}` : '';
+  const execSym = (sym: TokenSymbol): TokenSymbol => (sym === 'WETH' ? 'ETH' : sym);
+  const balOf = (sym: TokenSymbol): bigint => balances?.[execSym(sym)] ?? 0n;
+  const balEff = (sym: TokenSymbol): bigint => {
+    const bal = balOf(sym);
+    // Keep a gas buffer when the side itself is paid in native ETH.
+    return execSym(sym) === 'ETH' && bal > 10n ** 16n ? bal - 10n ** 16n : bal;
+  };
+  const rawToInput = (raw: bigint, sym: TokenSymbol): string =>
+    formatUnits(raw, tokenBySymbol(execSym(sym)).decimals);
+  const hasReserves = !!pool && pool.reserveA > 0n && pool.reserveB > 0n;
+  const maxPossibleA = (): bigint => {
+    if (!pool || !hasReserves) return balEff(pool?.a ?? 'SOUL');
+    const byB = (balEff(pool.b) * pool.reserveA) / pool.reserveB;
+    const byA = balEff(pool.a);
+    return byA < byB ? byA : byB;
+  };
+  const setFromA = (rawA: bigint) => {
+    if (!pool) return;
+    setAmtA(rawA > 0n ? rawToInput(rawA, pool.a) : '');
+    if (hasReserves && rawA > 0n) setAmtB(rawToInput((rawA * pool.reserveB) / pool.reserveA, pool.b));
+  };
+  // Prefill a substantial default once per selected pool: 10x the
+  // current reserve of side A, capped at half of what the owner
+  // balances can fund on both sides. Empty pool: 1,000 of side A with
+  // side B at the reference ratio (both editable; they set the price).
+  const prefilledFor = useRef('');
+  useEffect(() => {
+    if (!pool || !balances || prefilledFor.current === key) return;
+    prefilledFor.current = key;
+    if (hasReserves) {
+      const cap = maxPossibleA() / 2n;
+      const want = pool.reserveA * 10n;
+      setFromA(want < cap ? want : cap > 0n ? cap : maxPossibleA());
+    } else {
+      const aRaw = parseAmount('1000', execSym(pool.a));
+      const useA = aRaw <= balEff(pool.a) ? aRaw : balEff(pool.a) / 2n;
+      setAmtA(useA > 0n ? rawToInput(useA, pool.a) : '');
+      const refA = refPriceTusdc(pool.a), refB = refPriceTusdc(pool.b);
+      if (useA > 0n && refA > 0 && refB > 0) {
+        const bNum = (Number(formatUnits(useA, tokenBySymbol(execSym(pool.a)).decimals)) * refA) / refB;
+        setAmtB(String(bNum));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, balances]);
+  if (!pool) {
+    return (
+      <div className="card glow">
+        <h2>💧 {t('addLiquidity')}</h2>
+        <p className="small muted">{t('liqAdminNote')}</p>
+        <Empty text={pools === null ? t('loading') : t('noPositions')} />
+      </div>
+    );
+  }
+  const eA = execSym(pool.a), eB = execSym(pool.b);
+  const labelOf = (sym: TokenSymbol): string => (sym === 'WETH' ? 'ETH (WETH)' : sym);
+  const amtARaw = parseAmount(amtA, eA), amtBRaw = parseAmount(amtB, eB);
+  // Router-optimal pulled amounts (mirrors the router): editing one
+  // side off-ratio never pulls more than the proportional amount.
+  let optA = amtARaw, optB = amtBRaw;
+  if (hasReserves && amtARaw > 0n && amtBRaw > 0n) {
+    const bOptimal = (amtARaw * pool.reserveB) / pool.reserveA;
+    if (bOptimal <= amtBRaw) optB = bOptimal; else optA = (amtBRaw * pool.reserveA) / pool.reserveB;
+  }
+  const sqrt = (v: bigint): bigint => {
+    if (v <= 0n) return 0n;
+    let x = v, y = (x + 1n) / 2n;
+    while (y < x) { x = y; y = (x + v / x) / 2n; }
+    return x;
+  };
+  const minted = optA <= 0n || optB <= 0n ? 0n
+    : hasReserves && pool.lpTotal > 0n
+      ? (() => { const mA = (optA * pool.lpTotal) / pool.reserveA; const mB = (optB * pool.lpTotal) / pool.reserveB; return mA < mB ? mA : mB; })()
+      : sqrt(optA * optB);
+  const shareAfter = pool.lpTotal + minted > 0n
+    ? Number(((pool.lpMine + minted) * 10000n) / (pool.lpTotal + minted)) / 100 : 0;
+  const ethBal = balances?.ETH ?? 0n;
+  const insufficient = balances !== null && (optA > balOf(pool.a) || optB > balOf(pool.b)
+    || ethBal === 0n || (eA === 'ETH' && optA >= ethBal) || (eB === 'ETH' && optB >= ethBal));
+  const onAmtA = (v: string) => {
+    setAmtA(v);
+    if (hasReserves) {
+      const raw = parseAmount(v, eA);
+      if (raw > 0n) setAmtB(rawToInput((raw * pool.reserveB) / pool.reserveA, pool.b));
+    }
+  };
+  const onAmtB = (v: string) => {
+    setAmtB(v);
+    if (hasReserves) {
+      const raw = parseAmount(v, eB);
+      if (raw > 0n) setAmtA(rawToInput((raw * pool.reserveA) / pool.reserveB, pool.a));
+    }
+  };
+  const quickDisabled = (rawA: bigint): boolean => rawA <= 0n || rawA > balOf(pool.a)
+    || (hasReserves && (rawA * pool.reserveB) / pool.reserveA > balOf(pool.b));
+  const openConfirm = async () => {
+    if (!isOwner || !address) { toast(t('liqOwnerOnlyNote'), 'err'); return; }
+    const feeWei = await estimateAddLiquidityFeeWei(address, eA, eB, optA, optB).catch(() => null);
+    tx.confirm({
+      title: `${t('addLiquidity')}: ${key}`,
+      rows: [
+        [t('liqSelectPool'), key],
+        [labelOf(pool.a), `${fmtRaw(optA, eA, 8)} ${eA}`],
+        [labelOf(pool.b), `${fmtRaw(optB, eB, 8)} ${eB}`],
+        [t('liqExpectedLp'), `≈ ${fmtRaw(minted, 'SOUL', 8)} LP`],
+        [t('liqShareAfter'), `${shareAfter.toFixed(2)}%`],
+        [t('reserves'), `${fmtRaw(pool.reserveA + optA, pool.a, 4)} ${pool.a} / ${fmtRaw(pool.reserveB + optB, pool.b, 4)} ${pool.b}`],
+      ],
+      platformFeeSoul: null,
+      networkFee: feeWei !== null ? `≈ ${fmtRaw(feeWei, 'ETH', 8)} ETH` : t('gasPaidInEth'),
+      total: `${fmtRaw(optA, eA, 8)} ${eA} + ${fmtRaw(optB, eB, 8)} ${eB}`,
+      action: async () => {
+        setBusy(true);
+        try {
+          const hash = await addAdminLiquidityOnchain(eA, eB, amtARaw, amtBRaw);
+          addTx(`${t('addLiquidity')}: ${key}`, hash);
+          toast(t('txSent'), 'ok');
+          void refreshOnchain();
+          return hash;
+        } finally { setBusy(false); }
+      },
+    });
+  };
+  return (
+    <div className="card glow">
+      <div className="row between wrap">
+        <h2 style={{ margin: 0 }}>💧 {t('addLiquidity')}</h2>
+        <span className="badge testnet">{t('ownerWallet')}</span>
+      </div>
+      <p className="small muted">{t('liqAdminNote')}</p>
+      {!isOwner && <div className="notice danger">🔒 {t('liqOwnerOnlyNote')}</div>}
+      <label className="field"><span>{t('liqSelectPool')}</span></label>
+      <div className="row wrap" style={{ marginBottom: 12 }}>
+        {(pools ?? []).map((x) => {
+          const k = `${x.a}/${x.b}`;
+          return (
+            <button key={k} className={`chip${k === key ? ' active' : ''}`}
+              onClick={() => { prefilledFor.current = ''; setSel(k); }}>{k}</button>
+          );
+        })}
+      </div>
+      <div className="kv"><span className="k">{t('reserves')}</span>
+        <span className="v num">{fmtRaw(pool.reserveA, pool.a, 6)} {pool.a} / {fmtRaw(pool.reserveB, pool.b, 6)} {pool.b}</span></div>
+      <div className="kv"><span className="k">{t('liqOwnerBalance')}</span>
+        <span className="v num">{fmtRaw(balOf(pool.a), eA, 6)} {eA} / {fmtRaw(balOf(pool.b), eB, 6)} {eB}</span></div>
+      <div className="kv"><span className="k">{t('yourShare')}</span>
+        <span className="v num">{pool.lpTotal > 0n ? `${(Number((pool.lpMine * 10000n) / pool.lpTotal) / 100).toFixed(2)}% · ${fmtRaw(pool.lpMine, 'SOUL', 8)} LP` : '—'}</span></div>
+      {!hasReserves && <p className="small" style={{ color: 'var(--warn)' }}>⚠️ {t('liqEmptyPool')}</p>}
+      {(pool.a === 'WETH' || pool.b === 'WETH') && <p className="xs muted">{t('liqEthWethNote')}</p>}
+      <div className="grid cols-2">
+        <label className="field"><span>{labelOf(pool.a)} · {t('balance')}: <span className="num">{fmtRaw(balOf(pool.a), eA, 6)}</span></span>
+          <div className="row">
+            <input className="input grow" dir="ltr" inputMode="decimal" value={amtA} placeholder="0.0" aria-label={labelOf(pool.a)}
+              onChange={(e) => onAmtA(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <span className="token-btn"><TokenIcon sym={pool.a} size={26} />{labelOf(pool.a)}</span>
+          </div></label>
+        <label className="field"><span>{labelOf(pool.b)} · {t('balance')}: <span className="num">{fmtRaw(balOf(pool.b), eB, 6)}</span></span>
+          <div className="row">
+            <input className="input grow" dir="ltr" inputMode="decimal" value={amtB} placeholder="0.0" aria-label={labelOf(pool.b)}
+              onChange={(e) => onAmtB(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <span className="token-btn"><TokenIcon sym={pool.b} size={26} />{labelOf(pool.b)}</span>
+          </div></label>
+      </div>
+      <div className="xs muted">{t('liqQuickAmounts')} ({labelOf(pool.a)})</div>
+      <div className="row wrap" style={{ margin: '6px 0' }}>
+        {[100, 1000, 10000, 100000].map((n) => {
+          const raw = parseAmount(String(n), eA);
+          return <button key={n} className="chip" disabled={quickDisabled(raw)} onClick={() => setFromA(raw)}>{n.toLocaleString('en-US')}</button>;
+        })}
+        {[1, 5, 10, 25, 50].map((pct) => {
+          const raw = (balEff(pool.a) * BigInt(pct)) / 100n;
+          return <button key={pct} className="chip" disabled={quickDisabled(raw)} onClick={() => setFromA(raw)}>{pct}%</button>;
+        })}
+        {hasReserves && (
+          <button className="chip" disabled={maxPossibleA() <= 0n} onClick={() => setFromA(maxPossibleA())}>
+            {t('liqMaxPossible')}
+          </button>
+        )}
+      </div>
+      <div className="kv"><span className="k">{t('liqExpectedLp')}</span>
+        <span className="v num">≈ {fmtRaw(minted, 'SOUL', 8)} LP</span></div>
+      <div className="kv"><span className="k">{t('liqShareAfter')}</span>
+        <span className="v num">{shareAfter.toFixed(2)}%</span></div>
+      <p className="xs muted">{t('liqApproveNote')}</p>
+      <button className="btn primary big block"
+        disabled={busy || !isOwner || balances === null || amtARaw <= 0n || amtBRaw <= 0n || insufficient}
+        onClick={() => void openConfirm()}>
+        {balances === null ? t('loading')
+          : amtARaw <= 0n || amtBRaw <= 0n ? t('enterAmount')
+            : insufficient ? t('insufficient') : `${t('addLiquidity')}: ${key}`}
+      </button>
+      {tx.element}
+    </div>
+  );
+}
+
 export function AdminPage() {
   const app = useApp();
   const { t, address, isOwner, adminUnlocked, toast, errText, addTx, lang, go } = app;
@@ -854,7 +1189,7 @@ export function AdminPage() {
   if (!adminUnlocked) {
     return (
       <>
-        <div className="page-head"><h1>{t('admin')}</h1><p>{t('adminOnly')} {t('adminGateNote')}</p></div>
+        <div className="page-head"><h1>{t('admin')}</h1><p>{t('adminOnly')} {t('adminGateNote')}</p><p>💧 {t('liqOwnerOnlyNote')}</p></div>
         <div className="card glow" style={{ maxWidth: 560, marginInline: 'auto' }}>
           <div className="kv"><span className="k">{t('ownerWallet')}</span><span className="v mono">{OWNER_ADDRESS}</span></div>
           <div className="kv"><span className="k">{t('connected')}</span><span className="v mono">{address ?? '—'}</span></div>
@@ -877,6 +1212,8 @@ export function AdminPage() {
         <Stat k={t('statsPoints')} v="—" />
         <Stat k={t('feesCollected')} v="—" />
       </div>
+      <AdminLiquidity />
+      <div style={{ height: 16 }} />
       <div className="grid cols-2">
         <div className="card glow">
           <h2>{t('createPromo')}</h2>
@@ -1254,7 +1591,7 @@ export function SettingsPage() {
       <div style={{ height: 16 }} />
       {/* KYC placeholder: locked, coming soon. No identity documents
           are requested or collected until this opens. */}
-      <div className="card" aria-label={lang === 'ar' ? 'التحقق من الهوية KYC' : 'Identity verification (KYC)'}>
+      <div className="card" id="sec-kyc" aria-label={lang === 'ar' ? 'التحقق من الهوية KYC' : 'Identity verification (KYC)'}>
         <div className="row wrap">
           <h2 style={{ margin: 0 }}>🔒 {lang === 'ar' ? 'التحقق من الهوية (KYC)' : 'Identity Verification (KYC)'}</h2>
           <span className="grow" />

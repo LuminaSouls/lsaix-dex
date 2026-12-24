@@ -223,7 +223,8 @@ export function StakePage() {
     startTime: p.startTime, unlockTime: p.unlockTime, active: true,
     pendingRewards: p.pendingRewards, pendingPoints: p.pendingPoints,
   }));
-  const totalStaked = onchainStaking?.totalStaked ?? 0n;
+  const totalStaked = onchainStaking?.totalStaked ?? null;
+  const rewardsPool = onchainStaking?.rewardsPool ?? null;
   const [, setTick] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTick((x) => x + 1), 30000); return () => clearInterval(iv); }, []);
   const myStaked = active.reduce((a, x) => a + BigInt(x.amount), 0n);
@@ -270,9 +271,13 @@ export function StakePage() {
         <div className="stake-tiles">
           <div className="stake-tile"><span className="k">{t('pendingRewards')}</span><span className="v num">{`${fmtRaw(myPending, 'SOUL', 8)} SOUL`}</span></div>
           <div className="stake-tile"><span className="k">{t('pendingPoints')}</span><span className="v num">{`${myPendingPts.toString()} ${t('points')}`}</span></div>
-          <div className="stake-tile"><span className="k">{t('totalStaked')}</span><span className="v num">{`${fmtRaw(totalStaked, 'SOUL', 4)} SOUL`}</span></div>
-          <div className="stake-tile"><span className="k">{t('rewardsPool')}</span><span className="v num">{`${fmtRaw(onchainStaking?.rewardsPool ?? 0n, 'SOUL', 2)} SOUL`}</span></div>
+          <div className="stake-tile"><span className="k">{t('totalStaked')}</span><span className="v num">{totalStaked === null ? '…' : `${fmtRaw(totalStaked, 'SOUL', 4)} SOUL`}</span></div>
+          <div className="stake-tile"><span className="k">{t('rewardsPool')}</span><span className="v num">{rewardsPool === null ? '…' : `${fmtRaw(rewardsPool, 'SOUL', 2)} SOUL`}</span></div>
         </div>
+        {rewardsPool === 0n && (
+          <p className="small" style={{ marginTop: 10 }}>⚠️ {lang === 'ar'
+            ? 'مسبح المكافآت فارغ حاليًا على السلسلة (0 SOUL) — بانتظار تمويله من محفظة المشروع، فلا تُدفع مكافآت تخزين حتى يُموَّل.'
+            : 'The rewards pool is currently empty on-chain (0 SOUL) — awaiting funding from the project wallet, so no staking rewards are paid until it is funded.'}</p>)}
       </div>
       <h2>{t('choosePlan')}</h2>
       <div className="stake-plans">

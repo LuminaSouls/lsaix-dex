@@ -245,15 +245,43 @@ export async function openSavedWallet(): Promise<PrivateKeyAccount | null> {
   return account;
 }
 
-/** Delete the saved wallet from this device (ciphertext + meta). The
- *  recovery phrase/private key is then the ONLY way back. */
+async function idbDelete(key: string): Promise<void> {
+  const db = await idb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/** Delete the saved wallet from this device: ciphertext, meta, the
+ *  wallet-password verifier, the IndexedDB device key that decrypts
+ *  it, and any legacy Google-keyed copies / profile records. The
+ *  Google Drive backup (if any) is NOT touched — it stays on Drive.
+ *  Afterwards the recovery phrase/private key or that Drive backup
+ *  is the only way back. Sign-out uses this: leaving the app leaves
+ *  no wallet behind on the device. */
 export function deleteSavedWallet(): void {
   try {
-    const meta = savedWalletMeta();
     localStorage.removeItem(WALLET_KEY);
     localStorage.removeItem(META_KEY);
-    if (meta) localStorage.removeItem(passwordKey(meta.address));
+    localStorage.removeItem('lsaix.walletLocked.v1');
+    localStorage.removeItem('lsaix.googleProfile.v1');
+    localStorage.removeItem('lsaix.googleLinks.v1');
+    const doomed: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith(PASSWORD_PREFIX) || k.startsWith('lsaix.autowallet.'))) {
+        doomed.push(k);
+      }
+    }
+    for (const k of doomed) localStorage.removeItem(k);
   } catch { /* ignore */ }
+  // The device key is what makes the ciphertext readable; removing
+  // the ciphertext above already orphans it, deleting it too leaves
+  // nothing wallet-shaped on the device.
+  void idbDelete('device-key').catch(() => undefined);
 }
 
 /* ---- Wallet password / PIN (set at creation, gates secret reveal) ----

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
 import { Empty, Progress, Stat, TestnetBadge } from '../components/ui';
@@ -55,6 +55,10 @@ export function FuturesPage() {
   const [withdrawInput, setWithdrawInput] = useState('');
   const [depositInput, setDepositInput] = useState('');
   const [transferOpen, setTransferOpen] = useState(false);
+  // + panel direction: wallet -> Futures (deposit) or Futures ->
+  // wallet (withdraw fUSDT), flipped with the ⇄ swap button.
+  const [transferDir, setTransferDir] = useState<'toFutures' | 'toWallet'>('toFutures');
+  const [transferInput, setTransferInput] = useState('');
   const [withdrawMode, setWithdrawMode] = useState<'uid' | 'wallet'>('uid');
   const [withdrawUid, setWithdrawUid] = useState('');
   const [withdrawUidAddr, setWithdrawUidAddr] = useState<string | null>(null);
@@ -88,25 +92,50 @@ export function FuturesPage() {
   const [now, setNow] = useState(Date.now());
 
 
-  // Market prices + account state from the contract, refreshed on
-  // mount, every ~10s, and after every transaction.
-  const refreshLive = useCallback(async () => {
+  // Live market, never blocking the form: contract prices poll every
+  // 3s on their own (execution price, position marks and live PnL
+  // move with them), the heavier account read (balance + positions)
+  // polls every 8s, and the leverage cap is read on mount / after a
+  // transaction only. Every read is fire-and-forget with an
+  // in-flight guard, so a slow RPC round never stacks polls, never
+  // puts the form into a loading state and never disables buttons;
+  // a failed poll just keeps the last known values.
+  const pricesInFlight = useRef(false);
+  const accountInFlight = useRef(false);
+  const refreshPrices = useCallback(async () => {
+    if (pricesInFlight.current) return;
+    pricesInFlight.current = true;
     try {
-      setContractMaxLev(await fetchFuturesMaxLeverage().catch(() => 50));
       const markets = await fetchFuturesMarkets();
       setLivePrices(Object.fromEntries(markets.map((m) => [m.symbol, m.price])));
     } catch { /* keep last known prices */ }
-    if (address) {
-      try { setAccount(await fetchFuturesAccount(address)); }
-      catch { /* keep last known account state */ }
-    } else setAccount(null);
+    finally { pricesInFlight.current = false; }
+  }, []);
+  const refreshAccount = useCallback(async () => {
+    if (!address) { setAccount(null); return; }
+    if (accountInFlight.current) return;
+    accountInFlight.current = true;
+    try { setAccount(await fetchFuturesAccount(address)); }
+    catch { /* keep last known account state */ }
+    finally { accountInFlight.current = false; }
   }, [address]);
+  // Full refresh (mount, wallet switch, after every transaction):
+  // all reads in parallel instead of one awaited after another.
+  const refreshLive = useCallback(async () => {
+    await Promise.all([
+      fetchFuturesMaxLeverage().then(setContractMaxLev).catch(() => { /* keep cap */ }),
+      refreshPrices(),
+      refreshAccount(),
+    ]);
+  }, [refreshPrices, refreshAccount]);
   useEffect(() => {
     void refreshLive();
-    const id = setInterval(() => { void refreshLive(); }, 10_000);
+    const visible = () => document.visibilityState === 'visible';
+    const priceId = setInterval(() => { if (visible()) void refreshPrices(); }, 3_000);
+    const acctId = setInterval(() => { if (visible()) void refreshAccount(); }, 8_000);
     const tick = setInterval(() => setNow(Date.now()), 1_000);
-    return () => { clearInterval(id); clearInterval(tick); };
-  }, [refreshLive]);
+    return () => { clearInterval(priceId); clearInterval(acctId); clearInterval(tick); };
+  }, [refreshLive, refreshPrices, refreshAccount]);
 
   const maxLeverage = contractMaxLev;
   useEffect(() => { if (leverage > maxLeverage) setLeverage(maxLeverage); }, [leverage, maxLeverage]);
@@ -136,8 +165,18 @@ export function FuturesPage() {
     && (!isLimit || limitPrice > 0);
 
   const livePositions = account?.positions ?? [];
+  // PnL ticking with the 3s price poll between account reads:
+  // qty x (mark - entry), signed by direction, loss capped at the
+  // isolated margin. The contract pnlOf from the account poll
+  // re-anchors it every 8s.
+  const livePnlOf = (pos: OnchainPosition): number => {
+    const mark = prices[pos.symbol];
+    if (!mark || pos.qty <= 0) return pos.pnl;
+    const raw = pos.qty * (mark - pos.entryPrice) * (pos.isLong ? 1 : -1);
+    return Math.max(-pos.margin, raw);
+  };
   const marginUsed = livePositions.reduce((a, p) => a + p.margin, 0);
-  const uPnl = livePositions.reduce((a, p) => a + p.pnl, 0);
+  const uPnl = livePositions.reduce((a, p) => a + livePnlOf(p), 0);
   const equity = balance + marginUsed + uPnl;
   const volProgress = futuresVolumeProgress(
     account?.cumulativeVolume ?? 0, account?.volumePoints ?? 0);
@@ -260,6 +299,7 @@ export function FuturesPage() {
   // maintenance margin. All are real Robinhood Chain transactions.
   const liveClose = (pos: OnchainPosition, kind: 'close' | 'trigger' | 'liquidate') => {
     const mark = prices[pos.symbol] ?? pos.entryPrice;
+    const pnlNow = livePnlOf(pos);
     const c = coinOf(pos.symbol);
     const dirLabel = pos.isLong ? t('longBtn') : t('shortBtn');
     const closeFee = kind === 'liquidate' ? 0 : feeOf(pos.qty * mark);
@@ -273,13 +313,13 @@ export function FuturesPage() {
         [t('entryPrice'), `${fmtPrice(pos.entryPrice, c.decimals)} USDT`],
         [t('markPrice'), `${fmtPrice(mark, c.decimals)} USDT`],
         [t('marginLabel'), fmtUsdt(pos.margin)],
-        [t('pnlLabel'), fmtUsdt(pos.pnl)],
+        [t('pnlLabel'), fmtUsdt(pnlNow)],
         [t('closeFee'), fmtUsdt(closeFee)],
         [t('futuresVolume'), fmtUsdt(pos.margin * pos.leverage)],
       ],
       feeLabel: t('closeFee'), feeText: fmtUsdt(closeFee),
       networkFee: t('gasPaidInEth'),
-      total: fmtUsdt(Math.max(0, pos.margin + pos.pnl - closeFee)),
+      total: fmtUsdt(Math.max(0, pos.margin + pnlNow - closeFee)),
       after: () => { void refreshLive(); },
       action: async () => {
         const h = kind === 'trigger' ? await triggerCloseOnchain(pos.id)
@@ -296,6 +336,63 @@ export function FuturesPage() {
   // vs the futures balance inside the LuminaFutures contract.
   const walletUsdtRaw = app.onchainBalances?.USDT ?? null;
   const walletUsdt = walletUsdtRaw !== null ? Number(walletUsdtRaw) / 1e6 : null;
+
+  // + panel transfer, either direction (⇄ flips it): wallet ->
+  // Futures deposits fUSDT (approve + deposit); Futures -> wallet
+  // withdraws fUSDT back to the wallet (withdrawFuturesOnchain).
+  // Balances, max and the button all follow the chosen direction;
+  // both paths go through the same confirmation form.
+  const transferToFutures = transferDir === 'toFutures';
+  const transferFromMax = transferToFutures ? walletUsdt : balance;
+  const transferAmount = Number(transferInput) || 0;
+  const transfer = () => {
+    if (!address) { go('settings'); return; }
+    if (transferAmount <= 0 || transferFromMax === null
+      || transferAmount > transferFromMax) {
+      toast(ar
+        ? 'المبلغ أكبر من الرصيد المتاح في جهة الإرسال، أو غير صالح.'
+        : 'Amount exceeds the available balance on the sending side, or is invalid.', 'err');
+      return;
+    }
+    const amount = transferAmount;
+    const walletLabel = ar ? 'محفظتي (USDT)' : 'My wallet (USDT)';
+    tx.confirm({
+      title: transferToFutures
+        ? (ar ? 'نقل USDT إلى العقود الآجلة' : 'Transfer USDT to Futures')
+        : (ar ? 'سحب USDT إلى المحفظة' : 'Withdraw USDT to wallet'),
+      to: CONTRACTS.futures,
+      rows: [
+        [ar ? 'المبلغ' : 'Amount', fmtUsdt(amount)],
+        [ar ? 'من' : 'From', transferToFutures ? walletLabel : t('futuresBalance')],
+        [ar ? 'إلى' : 'To', transferToFutures ? t('futuresBalance') : walletLabel],
+        [walletLabel, walletUsdt !== null ? fmtUsdt(walletUsdt) : '…'],
+        [t('futuresBalance'), fmtUsdt(balance)],
+        [ar ? 'الرسوم' : 'Fee', ar
+          ? 'رسوم شبكة Robinhood Chain فقط'
+          : 'Robinhood Chain network gas only'],
+      ],
+      feeLabel: t('fee'), feeText: '0 USDT',
+      networkFee: t('gasPaidInEth'),
+      total: fmtUsdt(amount),
+      after: () => { void refreshLive(); },
+      action: async () => {
+        let h: string;
+        if (transferToFutures) {
+          await ensureAllowance('USDT', address, CONTRACTS.futures, usdt6(amount));
+          h = await depositFuturesOnchain(amount);
+        } else {
+          h = await withdrawFuturesOnchain(amount);
+        }
+        addTx(transferToFutures
+          ? `${ar ? 'نقل إلى العقود الآجلة' : 'Transfer to Futures'} ${fmtUsdt(amount)}`
+          : `${ar ? 'سحب إلى المحفظة' : 'Withdraw to wallet'} ${fmtUsdt(amount)}`, h);
+        toast(t('success'), 'ok');
+        setTransferInput('');
+        return h;
+      },
+    });
+  };
+
   const deposit = () => {
     if (!address) { go('settings'); return; }
     const amount = Number(depositInput) || 0;
@@ -411,7 +508,7 @@ export function FuturesPage() {
             ? <Empty text={t('futuresNoPositions')} />
             : livePositions.map((pos) => (
               <OnchainPositionRow key={pos.id.toString()} pos={pos}
-                mark={prices[pos.symbol] ?? pos.entryPrice}
+                mark={prices[pos.symbol] ?? pos.entryPrice} pnl={livePnlOf(pos)}
                 onClose={(kind) => liveClose(pos, kind)} />
             ))}
           {address && limitOrders.length > 0 && (
@@ -507,31 +604,61 @@ export function FuturesPage() {
             <span className="bn-avail-value">
               <b className="num" dir="ltr">{address ? fmtUsdt(available) : '— USDT'}</b>
               <button type="button" className="bn-transfer-plus" aria-expanded={transferOpen}
-                aria-label={ar ? 'تحويل USDT من المحفظة إلى العقود الآجلة' : 'Transfer USDT from wallet to Futures'}
-                title={ar ? 'تحويل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures'}
+                aria-label={ar ? 'تحويل USDT بين المحفظة والعقود الآجلة' : 'Transfer USDT between wallet and Futures'}
+                title={ar ? 'تحويل بين المحفظة والعقود الآجلة' : 'Transfer between wallet and Futures'}
                 onClick={() => (address ? setTransferOpen((v) => !v) : go('settings'))}>+</button>
             </span>
           </div>
           {transferOpen && address && (
             <div className="bn-transfer-panel">
-              <b>{ar ? 'تحويل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures'}</b>
-              <div className="kv"><span className="k">{ar ? 'USDT في محفظتي' : 'USDT in my wallet'}</span>
-                <span className="v num">{walletUsdt !== null ? fmtUsdt(walletUsdt) : '…'}</span></div>
-              <div className="kv"><span className="k">{t('futuresBalance')}</span>
-                <span className="v num">{fmtUsdt(balance)}</span></div>
+              <b>{transferToFutures
+                ? (ar ? 'تحويل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures')
+                : (ar ? 'تحويل من العقود الآجلة إلى المحفظة' : 'Transfer from Futures to wallet')}</b>
+              <div className="bn-transfer-route">
+                <div className="bn-transfer-side">
+                  <span className="k">{ar ? 'من' : 'From'} · {transferToFutures
+                    ? (ar ? 'محفظتي (USDT)' : 'My wallet (USDT)') : t('futuresBalance')}</span>
+                  <span className="v num" dir="ltr">{transferToFutures
+                    ? (walletUsdt !== null ? fmtUsdt(walletUsdt) : '…')
+                    : fmtUsdt(balance)}</span>
+                </div>
+                <button type="button" className="bn-transfer-swap"
+                  aria-label={ar ? 'تبديل اتجاه التحويل' : 'Swap transfer direction'}
+                  title={ar ? 'تبديل الاتجاه' : 'Swap direction'}
+                  onClick={() => setTransferDir((d) => (d === 'toFutures' ? 'toWallet' : 'toFutures'))}>
+                  ⇄</button>
+                <div className="bn-transfer-side">
+                  <span className="k">{ar ? 'إلى' : 'To'} · {transferToFutures
+                    ? t('futuresBalance')
+                    : (ar ? 'محفظتي (USDT)' : 'My wallet (USDT)')}</span>
+                  <span className="v num" dir="ltr">{transferToFutures
+                    ? fmtUsdt(balance)
+                    : (walletUsdt !== null ? fmtUsdt(walletUsdt) : '…')}</span>
+                </div>
+              </div>
               <label className="field"><span>{ar ? 'مبلغ التحويل (USDT)' : 'Transfer amount (USDT)'}</span>
                 <span className="row">
                   <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
-                    value={depositInput} onChange={(e) => setDepositInput(e.target.value)} />
-                  <button type="button" className="btn sm" disabled={walletUsdt === null}
-                    onClick={() => setDepositInput(String(Math.floor((walletUsdt ?? 0) * 100) / 100))}>
+                    value={transferInput} onChange={(e) => setTransferInput(e.target.value)} />
+                  <button type="button" className="btn sm" disabled={transferFromMax === null}
+                    onClick={() => setTransferInput(
+                      String(Math.floor((transferFromMax ?? 0) * 100) / 100))}>
                     {t('max')}</button>
                 </span></label>
+              <p className="small muted">{transferToFutures
+                ? (ar
+                  ? 'يُعتمد عقد العقود الآجلة ثم يُودع USDT من محفظتك في رصيد العقود الآجلة.'
+                  : 'Approves the futures contract, then deposits USDT from your wallet into your futures balance.')
+                : (ar
+                  ? 'يُسحب USDT من رصيد العقود الآجلة إلى محفظتك مباشرة، وتدفع رسوم الشبكة فقط.'
+                  : 'Withdraws USDT from your futures balance straight to your wallet; you pay network gas only.')}</p>
               <button type="button" className="btn primary big block"
-                disabled={!(Number(depositInput) > 0) || walletUsdt === null
-                  || Number(depositInput) > (walletUsdt ?? 0)}
-                onClick={deposit}>
-                {ar ? 'تحويل USDT إلى العقود الآجلة' : 'Transfer USDT to Futures'}</button>
+                disabled={!(transferAmount > 0) || transferFromMax === null
+                  || transferAmount > transferFromMax}
+                onClick={transfer}>
+                {transferToFutures
+                  ? (ar ? 'تحويل USDT إلى العقود الآجلة' : 'Transfer USDT to Futures')
+                  : (ar ? 'سحب USDT إلى المحفظة' : 'Withdraw USDT to wallet')}</button>
             </div>
           )}
           <label className="field" style={{ marginTop: 8 }}><span>{t('marginLabel')} (USDT)</span>
@@ -737,13 +864,14 @@ export function FuturesPage() {
  *  triggerClose button appears; when the mark reaches the contract
  *  liquidation price (pnl eaten to maintenance margin) a liquidate
  *  button appears. */
-function OnchainPositionRow({ pos, mark, onClose }: {
+function OnchainPositionRow({ pos, mark, pnl, onClose }: {
   pos: OnchainPosition; mark: number;
+  /** Live PnL at the current mark (ticks with the price poll). */
+  pnl: number;
   onClose: (kind: 'close' | 'trigger' | 'liquidate') => void;
 }) {
   const { t } = useApp();
   const c = coinOf(pos.symbol);
-  const pnl = pos.pnl;
   const roe = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
   const slCrossed = pos.stopLoss !== null
     && (pos.isLong ? mark <= pos.stopLoss : mark >= pos.stopLoss);

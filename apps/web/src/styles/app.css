@@ -944,14 +944,28 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
   color: #848e9c; font-size: 13px; margin-top: 10px; min-width: 0; }
 .bn-avail b { color: #eaecef; }
 .bn-avail-value { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.bn-transfer-plus { flex: 0 0 auto; width: 44px; height: 44px; border-radius: 999px;
+.bn-transfer-plus { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 999px;
   border: 1px solid #f0b90b; background: rgba(240,185,11,.14); color: #f0b90b;
-  font: inherit; font-size: 24px; font-weight: 900; line-height: 1; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center; }
+  font: inherit; font-size: 18px; font-weight: 900; line-height: 1; cursor: pointer;
+  padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .bn-transfer-plus[aria-expanded="true"] { background: #f0b90b; color: #0b0e11; }
 .bn-transfer-panel { margin-top: 10px; padding: 12px; border: 1px solid #2b3139;
   border-radius: 12px; background: #12161c; min-width: 0; max-width: 100%; }
 .bn-transfer-panel .field { margin-top: 8px; }
+.bn-transfer-route { display: flex; align-items: stretch; gap: 8px; margin-top: 10px;
+  min-width: 0; }
+.bn-transfer-side { flex: 1 1 0; min-width: 0; padding: 10px; border: 1px solid #2b3139;
+  border-radius: 10px; background: #0b0e11; }
+.bn-transfer-side .k { display: block; color: #848e9c; font-size: 12px;
+  overflow-wrap: anywhere; }
+.bn-transfer-side .v { display: block; margin-top: 4px; color: #eaecef;
+  font-weight: 800; overflow-wrap: anywhere; }
+.bn-transfer-swap { flex: 0 0 auto; align-self: center; width: 36px; height: 36px;
+  border-radius: 999px; border: 1px solid #f0b90b; background: rgba(240,185,11,.14);
+  color: #f0b90b; font: inherit; font-size: 18px; font-weight: 900; line-height: 1;
+  cursor: pointer; padding: 0; display: inline-flex; align-items: center;
+  justify-content: center; }
+.bn-transfer-swap:hover, .bn-transfer-swap:active { background: #f0b90b; color: #0b0e11; }
 .bn-open { width: 100%; min-height: 52px; border: 0; border-radius: 10px;
   color: #fff; font: inherit; font-size: 17px; font-weight: 800; cursor: pointer;
   padding: 12px; overflow-wrap: anywhere; }

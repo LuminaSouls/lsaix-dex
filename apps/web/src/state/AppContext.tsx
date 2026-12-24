@@ -76,7 +76,6 @@ interface AppCtx {
   /** Validate + save + open a created/recovered wallet secret. */
   saveWallet: (kind: SecretKind, secret: string, password?: string) => Promise<Address>;
   openSaved: () => Promise<void>;
-  deleteWallet: () => void;
   /** Reveal phrase/key: requires the wallet password when one is set
    *  for this address (always set at creation). The Drive-backup upload
    *  passes its own backup password field as the gate instead. */
@@ -244,7 +243,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     else setOnchainPools((prev) => prev ?? []);
     if (staking) setOnchainStaking(staking);
     else setOnchainStaking((prev) => prev ?? {
-      count: 0n, totalStaked: 0n, rewardsPool: 0n, positions: [], tiers: [],
+      count: 0n, totalStaked: null, rewardsPool: null, positions: [], tiers: [],
     });
   }, [address]);
   useEffect(() => { void refreshOnchain(); }, [refreshOnchain]);
@@ -364,21 +363,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     go('settings');
   }, [address, openSaved, t, toast, errText, go]);
   const disconnect = useCallback(() => {
-    // Lock/sign-out: close the wallet AND remember the lock, so a
-    // page refresh does not sign the wallet back in by itself. The
-    // encrypted copy stays on the device; explicit openSaved (user
-    // tap) is the only way back in.
-    try { localStorage.setItem('lsaix.walletLocked.v1', '1'); } catch { /* ignore */ }
-    walletGenRef.current += 1;
-    applyAccount(null);
-    setOnchainBalances(null); setOnchainPoints(null);
-    setOnchainPools(null); setOnchainStaking(null);
-    setWalletStatus(hasSavedWallet() ? 'saved' : 'none');
-  }, [applyAccount]);
-  const deleteWallet = useCallback(() => {
-    try { localStorage.removeItem('lsaix.walletLocked.v1'); } catch { /* ignore */ }
+    // Sign-out DELETES the wallet from this device: the encrypted
+    // copy, its password verifier, the device key, legacy copies,
+    // this wallet's local tx history and profile. The Google Drive
+    // backup is untouched and stays on Drive; coming back is by
+    // recovery phrase/private key or that Drive backup. Callers
+    // warn before calling this (Drawer / wallet page).
+    const leaving = addressRef.current;
     walletGenRef.current += 1;
     deleteSavedWallet();
+    if (leaving) {
+      saveUserProfile(profileAccountKey(leaving), EMPTY_PROFILE);
+      setAllTxs((prev) => {
+        const next = prev.filter(
+          (x) => x.owner.toLowerCase() !== leaving.toLowerCase());
+        lsSet('lsaix.txs.v2', JSON.stringify(next));
+        return next;
+      });
+    }
     applyAccount(null);
     setOnchainBalances(null); setOnchainPoints(null);
     setOnchainPools(null); setOnchainStaking(null);
@@ -507,14 +509,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     modRecord, escrowCase, warnDismissed, dismissWarning: () => setWarnDismissed(true),
     invalidCodeAttempts: chainInvalidAttempts,
     refreshModeration, doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,
-    walletStatus, savedAddress, walletKind, saveWallet, openSaved, deleteWallet, revealSecret,
+    walletStatus, savedAddress, walletKind, saveWallet, openSaved, revealSecret,
     userProfile, saveUserProfile: saveProfile,
   }), [lang, setLang, t, route, go, section, address, chainId, connecting,
     connect, disconnect, switchChain, isOwner, onchainBalances, onchainPoints, onchainPools, onchainStaking,
     refreshOnchain, favorites, toggleFavorite, slippage, setSlippage, txs, addTx, setTxOwnerOverride, toast, toasts, errText,
     modRecord, escrowCase, warnDismissed, chainInvalidAttempts, refreshModeration,
     doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,
-    walletStatus, savedAddress, walletKind, saveWallet, openSaved, deleteWallet, revealSecret,
+    walletStatus, savedAddress, walletKind, saveWallet, openSaved, revealSecret,
         userProfile, saveProfile]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

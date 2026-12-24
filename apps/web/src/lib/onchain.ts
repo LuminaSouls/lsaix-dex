@@ -106,15 +106,17 @@ export interface OnchainStakePosition {
   pendingRewards: bigint; pendingPoints: bigint;
 }
 export interface OnchainStaking {
-  count: bigint; totalStaked: bigint; rewardsPool: bigint;
+  count: bigint;
+  /** null = read failed (unknown) — never display as a false 0. */
+  totalStaked: bigint | null; rewardsPool: bigint | null;
   positions: OnchainStakePosition[];
   tiers: { tier: number; days: number; aprBps: number; multiplierBps: number }[];
 }
 export const readStaking = async (user: Address): Promise<OnchainStaking> => {
   const [count, totalStaked, rewardsPool, tiers] = await Promise.all([
     read<bigint>(CONTRACTS.staking, stakingAbi as never, 'positionCount', [user]),
-    read<bigint>(CONTRACTS.staking, stakingAbi as never, 'totalStaked').catch(() => 0n),
-    read<bigint>(CONTRACTS.staking, stakingAbi as never, 'rewardsPoolBalance').catch(() => 0n),
+    read<bigint>(CONTRACTS.staking, stakingAbi as never, 'totalStaked').catch(() => null),
+    read<bigint>(CONTRACTS.staking, stakingAbi as never, 'rewardsPoolBalance').catch(() => null),
     Promise.all([0, 1, 2, 3, 4].map(async (tier) => {
       const [duration, aprBps, multiplierBps] = await Promise.all([
         read<bigint>(CONTRACTS.staking, stakingAbi as never, 'tierDuration', [tier]).catch(() => 0n),
@@ -231,7 +233,9 @@ export async function readFaucetInventory(): Promise<FaucetInventoryItem[]> {
   const infos = await readFaucetTokens();
   return Promise.all(infos.filter((x) => x.amount > 0n).map(async (info) => {
     const [faucetBalance, ownerBalance] = await Promise.all([
-      read<bigint>(info.token, erc20Abi as never, 'balanceOf', [ACTIVE_FAUCET]).catch(() => 0n),
+      // No catch: a failed balance read must surface as "unknown",
+      // never as a false "faucet empty" (0) for a funded faucet.
+      read<bigint>(info.token, erc20Abi as never, 'balanceOf', [ACTIVE_FAUCET]),
       read<bigint>(info.token, erc20Abi as never, 'balanceOf', [OWNER_ADDRESS]).catch(() => 0n),
     ]);
     return {
@@ -389,6 +393,31 @@ export async function addLiquidityOnchain(a: TokenSymbol, b: TokenSymbol, amtA: 
   await ensureAllowance(b, account, CONTRACTS.router, optB);
   return write(CONTRACTS.router, routerAbi as never, 'addLiquidity',
     [addrOf(a), addrOf(b), optA, optB, (optA * 99n) / 100n, (optB * 99n) / 100n, account, deadline()]);
+}
+/** Admin liquidity top-up: same router path as addLiquidityOnchain
+ *  (approve each token when needed, then addLiquidity / addLiquidityETH),
+ *  but hard-gated to the owner wallet — no other wallet can sign it. */
+export async function addAdminLiquidityOnchain(a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint): Promise<Hash> {
+  const account = await requireTradingWallet();
+  if (account.toLowerCase() !== OWNER_ADDRESS.toLowerCase()) throw new Error('OWNER_ONLY');
+  return addLiquidityOnchain(a, b, amtA, amtB);
+}
+/** Estimated network fee (wei) for approve(s) + addLiquidity at the
+ *  current gas price; null when the gas price cannot be read. */
+export async function estimateAddLiquidityFeeWei(
+  account: Address, a: TokenSymbol, b: TokenSymbol, amtA: bigint, amtB: bigint,
+): Promise<bigint | null> {
+  try {
+    const gasPrice = await publicClient.getGasPrice();
+    let approvals = 0;
+    for (const [sym, amt] of [[a, amtA], [b, amtB]] as const) {
+      if (sym === 'ETH' || amt <= 0n) continue;
+      const current = await read<bigint>(addrOf(sym), erc20Abi as never, 'allowance', [account, CONTRACTS.router])
+        .catch(() => 0n);
+      if (current < amt) approvals += 1;
+    }
+    return gasPrice * BigInt(230000 + approvals * 55000);
+  } catch { return null; }
 }
 export async function removeLiquidityOnchain(a: TokenSymbol, b: TokenSymbol, liquidity: bigint): Promise<Hash> {
   const account = await requireTradingWallet();
