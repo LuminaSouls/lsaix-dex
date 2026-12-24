@@ -4,6 +4,7 @@ import { useRoute } from '@react-navigation/native';
 import { useApp } from '../state/AppContext';
 import { Card, DemoBanner, Row, Screen, Sub, TestnetBadge, Title, s } from '../components/ui';
 import { OFFICIAL_LINKS, SUPPORT_EMAIL } from '../config/contracts';
+import { ROBINHOOD_EXPLORER_URL } from '../config/chains';
 import { OfficialLinksList } from '../components/OfficialLinks';
 import { infoSections, REPO_URL, type InfoSection } from '../content/info';
 import { colors } from '../theme';
@@ -60,9 +61,9 @@ export default function Info() {
                   {linkRow(t.repoLink, REPO_URL)}
                   <Text style={[s.value, { color: colors.gold, marginTop: 8 }]}>{t.contractsOnExplorer}</Text>
                   <Sub>{t.contractsAfterDeploy}</Sub>
-                  <Pressable onPress={() => open('https://sepolia.etherscan.io')}
+                  <Pressable onPress={() => open(ROBINHOOD_EXPLORER_URL)}
                     style={{ paddingVertical: 8 }}>
-                    <Text style={{ color: colors.gold, fontWeight: '700' }}>sepolia.etherscan.io ↗</Text>
+                    <Text style={{ color: colors.gold, fontWeight: '700' }}>explorer.testnet.chain.robinhood.com ↗</Text>
                   </Pressable>
                 </View>
               )}

@@ -3,7 +3,7 @@
  * candlesticks + order book + 24h change from Binance's public
  * USD-M futures REST API (no key). This is REFERENCE data for the
  * chart/book only — position execution still uses the LuminaFutures
- * contract price on Sepolia, and the UI labels the two separately.
+ * contract price on Robinhood Chain Testnet, and the UI labels the two separately.
  * Any fetch failure returns null and the UI falls back to the
  * contract reference price (never fabricated candles presented live).
  */
@@ -13,8 +13,8 @@ export interface MarketSnapshot {
   candles: Candle[]; bids: BookLevel[]; asks: BookLevel[];
   lastPrice: number; changePct24h: number | null;
 }
-export type CandleInterval = '1m' | '15m' | '1h' | '4h' | '1d';
-export const CANDLE_INTERVALS: CandleInterval[] = ['1m', '15m', '1h', '4h', '1d'];
+export type CandleInterval = '1m' | '5m' | '15m' | '30m' | '1h' | '4h' | '1d';
+export const CANDLE_INTERVALS: CandleInterval[] = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
 
 /** Binance USD-M symbol for each of our 20 markets. */
 export const binanceSymbol = (symbol: string): string => `${symbol}USDT`;
@@ -53,7 +53,7 @@ async function fetchSnapshotForPair(
 ): Promise<MarketSnapshot | null> {
   try {
     const [klines, depth, ticker] = await Promise.all([
-      getJson(`/klines?symbol=${pair}&interval=${interval}&limit=60`),
+      getJson(`/klines?symbol=${pair}&interval=${interval}&limit=120`),
       getJson(`/depth?symbol=${pair}&limit=12`),
       getJson(`/ticker/24hr?symbol=${pair}`).catch(() => null),
     ]);

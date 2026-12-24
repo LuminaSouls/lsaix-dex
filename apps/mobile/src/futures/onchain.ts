@@ -1,8 +1,8 @@
-/** LuminaFutures on-chain wiring (Sepolia, live deployment).
- *  Addresses are baked into config/contracts.ts (EXPO_PUBLIC_FUTURES_ADDRESS
- *  / EXPO_PUBLIC_FUSDT_ADDRESS still override); futuresDeployed=true, so the
- *  Futures screen reads/writes the live contract and the local simulation
- *  only remains as the labeled fallback if the address is unset.
+/** LuminaFutures on-chain wiring (Robinhood Chain Testnet).
+ *  Not deployed there yet: addresses come only from EXPO_PUBLIC_FUTURES_ADDRESS
+ *  / EXPO_PUBLIC_FUSDT_ADDRESS (empty by default), so futuresDeployed=false
+ *  and the Futures screen stays on the labeled local simulation until the
+ *  Robinhood deployment addresses are configured.
  *  ABI mirrors contracts/contracts/LuminaFutures.sol. Money is fUSDT with
  *  6 decimals, prices carry 8 decimals. Writes follow the same pattern as
  *  the other mobile screens: walletClient(account).writeContract(...) and
@@ -22,6 +22,7 @@ export const futuresAbi = [
   { type: 'function', name: 'triggerClose', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'liquidate', stateMutability: 'nonpayable', inputs: [{ name: 'id', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'withdraw', stateMutability: 'nonpayable', inputs: [{ name: 'amount', type: 'uint256' }], outputs: [] },
+  { type: 'function', name: 'transferBalance', stateMutability: 'nonpayable', inputs: [{ name: 'to', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [] },
   { type: 'function', name: 'balance', stateMutability: 'view', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'lastFaucetAt', stateMutability: 'view', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256' }] },
   { type: 'function', name: 'cumulativeVolume', stateMutability: 'view', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256' }] },
@@ -63,7 +64,7 @@ export const FUTURES_FEE_RATE = 0.0005; // 0.05% of notional, open + close
 export const FUTURES_VOLUME_PER_POINTS = 50_000;
 export const FUTURES_POINTS_PER_THRESHOLD = 10;
 
-const pc = () => publicClient(11155111);
+const pc = () => publicClient(46630);
 const needDeployed = () => {
   if (CONTRACTS.futures === ZERO) throw new Error('FUTURES_NOT_DEPLOYED');
 };
@@ -75,7 +76,7 @@ const read = <T>(functionName: string, args: unknown[] = []): Promise<T> => {
   } as any) as Promise<T>;
 };
 const write = (account: LocalAccount, functionName: string, args: unknown[] = []): Promise<Hash> => {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   needDeployed();
   return walletClient(account).writeContract({
     address: CONTRACTS.futures, abi: futuresAbi, functionName, args,
@@ -203,6 +204,10 @@ export const liquidateFuturesOnChain = (account: LocalAccount, id: bigint): Prom
 /** Withdraw available fUSDT from the contract balance to the wallet. */
 export const withdrawFuturesOnChain = (account: LocalAccount, amountUsdt: number): Promise<Hash> =>
   write(account, 'withdraw', [usdt6(amountUsdt)]);
+/** Free internal transfer to another account (withdraw by UID). */
+export const transferFuturesBalanceOnChain = (
+  account: LocalAccount, to: string, amountUsdt: number,
+): Promise<Hash> => write(account, 'transferBalance', [to as Address, usdt6(amountUsdt)]);
 
 /** Leverage cap of the DEPLOYED contract (50 first deployment, 150
  *  after the owner redeploys). UI caps at this to avoid reverts. */

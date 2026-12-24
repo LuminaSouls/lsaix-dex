@@ -13,7 +13,7 @@ import {
   closeFuturesPositionOnChain, fetchFuturesAccount, fetchFuturesMarkets,
   fetchFuturesMaxLeverage, fetchFuturesPositions, futuresFaucetWaitMs, futuresTriggerState,
   liquidateFuturesOnChain, openFuturesPositionOnChain,
-  triggerCloseFuturesOnChain, withdrawFuturesOnChain,
+  transferFuturesBalanceOnChain, triggerCloseFuturesOnChain, withdrawFuturesOnChain,
   type OnchainFuturesAccount, type OnchainMarket, type OnchainPosition,
 } from '../futures/onchain';
 import {
@@ -27,7 +27,8 @@ import { loadFuturesState, saveFuturesState } from '../futures/store';
 import { fmtCountdown } from '../utils/format';
 import { colors } from '../theme';
 import { FuturesMarket } from '../components/FuturesMarket';
-import { uidForAddress } from '../wallet/uid';
+import { isNumericUid, uidForAddress } from '../wallet/uid';
+import { resolveUidOnChain } from '../chain/rewards';
 
 const fmtUsd = (v: number): string =>
   `${v < 0 ? '-' : ''}${Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
@@ -40,7 +41,7 @@ const parseNum = (v: string): number => {
 };
 
 /**
- * Futures testnet section. LuminaFutures is deployed on Sepolia, so the
+ * Futures testnet section. LuminaFutures is not yet deployed on Robinhood Chain testnet, so the
  * live screen below reads/writes the contract (prices, faucet, balance,
  * positions, points) and every action is a real testnet transaction
  * through the equal accept/reject confirmation form. The clearly
@@ -145,6 +146,133 @@ function FuturesSim() {
       <Screen>
         <Title>{t.futuresTitle}</Title>
         <TestnetBadge compact />
+          <FuturesMarket symbol={symbol} contractPrice={mark} ar={app.lang === 'ar'} rtl={app.rtl}
+            coins={FUTURES_COINS.map((c) => ({
+              symbol: c.symbol, name: c.symbol === 'XAU' ? `${c.name} 🥇` : c.name,
+              price: markPrice(c.symbol, now),
+            }))}
+            onSelect={setSymbol}
+            positions={(
+        <View style={{ borderTopWidth: 1, borderTopColor: '#1e2329', paddingTop: 6, gap: 10 }}>
+          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 22, flexWrap: 'wrap' }}>
+            <Text style={{
+              color: '#eaecef', fontWeight: '900', paddingVertical: 8,
+              borderBottomWidth: 3, borderBottomColor: '#f0b90b',
+            }}>{t.futuresPositions} ({state.positions.length})</Text>
+            <Text style={{ color: '#848e9c', fontWeight: '800', paddingVertical: 8 }}>
+              {app.lang === 'ar' ? 'الأوامر المفتوحة' : 'Open Orders'} (0)</Text>
+          </View>
+          {state.positions.length === 0 && <Sub>{t.noFuturesPositions}</Sub>}
+          {state.positions.map((p) => {
+            const pMark = markPrice(p.symbol, now);
+            const pnl = pnlAt(p, pMark);
+            return (
+              <View key={p.id} style={{
+                backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1,
+                borderRadius: 16, padding: 14, gap: 6,
+              }}>
+                <Row>
+                  <Text style={s.value}>
+                    {p.symbol}/USDT · {p.side === 'long' ? t.long : t.short} · {p.leverage}x
+                  </Text>
+                  <Text style={{
+                    color: pnl >= 0 ? colors.success : colors.danger, fontWeight: '900',
+                    flexShrink: 1, minWidth: 0, textAlign: app.rtl ? 'left' : 'right',
+                  }}>
+                    {pnl >= 0 ? '+' : ''}{fmtUsd(pnl)} USDT
+                  </Text>
+                </Row>
+                {confirmRow(t.margin, `${fmtUsd(p.margin)} USDT`)}
+                {confirmRow(t.notional, `${fmtUsd(notionalOf(p))} USDT`)}
+                {confirmRow(t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`)}
+                {confirmRow(t.futuresMark, `${fmtPrice(pMark)} USDT`)}
+                {confirmRow(t.liqPrice, `${fmtPrice(liquidationPrice(p))} USDT`)}
+                {p.stopLoss !== null && confirmRow(t.stopLoss, `${fmtPrice(p.stopLoss)} USDT`)}
+                {p.takeProfit !== null && confirmRow(t.takeProfit, `${fmtPrice(p.takeProfit)} USDT`)}
+                {confirmRow(t.pnl, `${pnl >= 0 ? '+' : ''}${fmtUsd(pnl)} USDT`)}
+                <GhostButton label={t.closePosition}
+                  onPress={() => setConfirmClose(p)} />
+              </View>
+            );
+          })}
+            </View>
+            )}>
+          <View style={{ flexDirection: 'row', backgroundColor: '#1e2329', borderRadius: 8, padding: 3 }}>
+            {(['long', 'short'] as const).map((d) => (
+              <Pressable key={d} onPress={() => setSide(d)} accessibilityRole="button"
+                accessibilityState={{ selected: side === d }}
+                style={({ pressed }) => ({
+                  flex: 1, minWidth: 0, minHeight: 44, borderRadius: 6,
+                  alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4,
+                  backgroundColor: side === d ? (d === 'long' ? '#0ecb81' : '#f6465d') : 'transparent',
+                  opacity: pressed ? 0.82 : 1,
+                })}>
+                <Text style={{
+                  color: side === d ? '#fff' : '#848e9c', fontWeight: '900',
+                  textAlign: 'center', flexShrink: 1,
+                }}>{d === 'long' ? t.long : t.short}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{
+              flex: 1, minHeight: 44, borderRadius: 8, backgroundColor: '#1e2329',
+              alignItems: 'center', justifyContent: 'center',
+            }}>
+              <Text style={{ color: '#eaecef', fontWeight: '800' }}>
+                {app.lang === 'ar' ? 'معزول' : 'Isolated'}</Text>
+            </View>
+            <View style={{
+              flex: 1, minHeight: 44, borderRadius: 8, backgroundColor: '#1e2329',
+              alignItems: 'center', justifyContent: 'center',
+            }}>
+              <Text style={{ color: '#eaecef', fontWeight: '800', writingDirection: 'ltr' }}>
+                {leverage}x</Text>
+            </View>
+          </View>
+          <Row>
+            <Text style={[s.label, { color: '#848e9c' }]}>
+              {app.lang === 'ar' ? 'متاح' : 'Available'}</Text>
+            <Text style={[s.value, { color: '#eaecef', writingDirection: 'ltr' }]}>
+              {fmtUsd(state.balance)} USDT</Text>
+          </Row>
+          <Field value={marginText} onChangeText={setMarginText}
+            keyboardType="decimal-pad" placeholder={t.margin} />
+          <Sub>{t.leverage}: {leverage}x</Sub>
+          <View style={{
+            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
+          }}>
+            {[1, 5, 10, 20, 50, 75, 100, 125, 150].map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
+          </View>
+          <Field value={slText} onChangeText={setSlText}
+            keyboardType="decimal-pad" placeholder={t.stopLoss} />
+          <Field value={tpText} onChangeText={setTpText}
+            keyboardType="decimal-pad" placeholder={t.takeProfit} />
+          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8 }}>
+            {[1, 2, 5, 10].map((pct) => chip(`SL/TP ±${pct}%`, false, () => {
+              const d = side === 'long' ? 1 : -1;
+              setSlText(String(+(mark * (1 - d * pct / 100)).toFixed(4)));
+              setTpText(String(+(mark * (1 + d * pct / 100)).toFixed(4)));
+            }))}
+          </View>
+          <Sub>{app.lang === 'ar'
+            ? 'هامش معزول · أمر سوق · وقف خسارة وجني أرباح عند الفتح'
+            : 'Isolated margin · Market order · Stop loss / take profit at open'}</Sub>
+          {confirmRow(t.notional, `${fmtUsd(notional)} USDT`)}
+          {confirmRow(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
+          {confirmRow(t.liqPrice, `${fmtPrice(previewLiq)} USDT`)}
+          {!!formError && state.balance > 0 && <ErrorText text={formError} />}
+          <Pressable disabled={!!formError} onPress={() => setConfirmOpen(true)}
+            accessibilityRole="button" accessibilityState={{ disabled: !!formError }}
+            style={({ pressed }) => ({
+              minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+              paddingHorizontal: 8, backgroundColor: side === 'long' ? '#0ecb81' : '#f6465d',
+              opacity: !!formError ? 0.45 : pressed ? 0.82 : 1,
+            })}>
+            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '900', textAlign: 'center' }}>
+              {side === 'long' ? t.long : t.short}</Text>
+          </Pressable>
+          </FuturesMarket>
         <Card><Sub>{t.walletRequired}</Sub><Sub>{t.futuresLocalNote}</Sub></Card>
       </Screen>
     );
@@ -162,12 +290,12 @@ function FuturesSim() {
       <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
     </Pressable>
   );
-  const confirmRow = (k: string, v: string) => (
+  function confirmRow(k: string, v: string) { return (
     <Row key={k}>
       <Text style={[s.label, { flex: 1 }]}>{k}</Text>
       <Text style={[s.value, { maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' }]}>{v}</Text>
     </Row>
-  );
+  ); }
   const closeMark = confirmClose ? markPrice(confirmClose.symbol, now) : 0;
   const closePnl = confirmClose ? pnlAt(confirmClose, closeMark) : 0;
   const closeFee = confirmClose ? feeFor(notionalOf(confirmClose)) : 0;
@@ -223,91 +351,6 @@ function FuturesSim() {
             }} />
           </View>
           <Sub>{t.futuresVolumeRule}</Sub>
-        </Card>
-
-        <Card>
-          <Title>{t.openPosition}</Title>
-          <FuturesMarket symbol={symbol} contractPrice={mark} ar={app.lang === 'ar'} rtl={app.rtl}
-            coins={FUTURES_COINS.map((c) => ({
-              symbol: c.symbol, name: c.symbol === 'XAU' ? `${c.name} 🥇` : c.name,
-              price: markPrice(c.symbol, now),
-            }))}
-            onSelect={setSymbol} />
-          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 10 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <GoldButton fill label={t.long} disabled={side === 'long'}
-                onPress={() => setSide('long')} />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <GoldButton fill danger label={t.short} disabled={side === 'short'}
-                onPress={() => setSide('short')} />
-            </View>
-          </View>
-          <Field value={marginText} onChangeText={setMarginText}
-            keyboardType="decimal-pad" placeholder={t.margin} />
-          <Sub>{t.leverage}: {leverage}x</Sub>
-          <View style={{
-            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
-          }}>
-            {[1, 5, 10, 20, 50, 75, 100, 125, 150].map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
-          </View>
-          <Field value={slText} onChangeText={setSlText}
-            keyboardType="decimal-pad" placeholder={t.stopLoss} />
-          <Field value={tpText} onChangeText={setTpText}
-            keyboardType="decimal-pad" placeholder={t.takeProfit} />
-          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8 }}>
-            {[1, 2, 5, 10].map((pct) => chip(`SL/TP ±${pct}%`, false, () => {
-              const d = side === 'long' ? 1 : -1;
-              setSlText(String(+(mark * (1 - d * pct / 100)).toFixed(4)));
-              setTpText(String(+(mark * (1 + d * pct / 100)).toFixed(4)));
-            }))}
-          </View>
-          <Sub>{app.lang === 'ar'
-            ? 'هامش معزول · أمر سوق · وقف خسارة وجني أرباح عند الفتح'
-            : 'Isolated margin · Market order · Stop loss / take profit at open'}</Sub>
-          {confirmRow(t.notional, `${fmtUsd(notional)} USDT`)}
-          {confirmRow(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
-          {confirmRow(t.liqPrice, `${fmtPrice(previewLiq)} USDT`)}
-          {!!formError && state.balance > 0 && <ErrorText text={formError} />}
-          <GoldButton label={t.openPosition} disabled={!!formError}
-            onPress={() => setConfirmOpen(true)} />
-        </Card>
-
-        <Card>
-          <Title>{t.futuresPositions} ({state.positions.length})</Title>
-          {state.positions.length === 0 && <Sub>{t.noFuturesPositions}</Sub>}
-          {state.positions.map((p) => {
-            const pMark = markPrice(p.symbol, now);
-            const pnl = pnlAt(p, pMark);
-            return (
-              <View key={p.id} style={{
-                backgroundColor: colors.bg2, borderColor: colors.border, borderWidth: 1,
-                borderRadius: 16, padding: 14, gap: 6,
-              }}>
-                <Row>
-                  <Text style={s.value}>
-                    {p.symbol}/USDT · {p.side === 'long' ? t.long : t.short} · {p.leverage}x
-                  </Text>
-                  <Text style={{
-                    color: pnl >= 0 ? colors.success : colors.danger, fontWeight: '900',
-                    flexShrink: 1, minWidth: 0, textAlign: app.rtl ? 'left' : 'right',
-                  }}>
-                    {pnl >= 0 ? '+' : ''}{fmtUsd(pnl)} USDT
-                  </Text>
-                </Row>
-                {confirmRow(t.margin, `${fmtUsd(p.margin)} USDT`)}
-                {confirmRow(t.notional, `${fmtUsd(notionalOf(p))} USDT`)}
-                {confirmRow(t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`)}
-                {confirmRow(t.futuresMark, `${fmtPrice(pMark)} USDT`)}
-                {confirmRow(t.liqPrice, `${fmtPrice(liquidationPrice(p))} USDT`)}
-                {p.stopLoss !== null && confirmRow(t.stopLoss, `${fmtPrice(p.stopLoss)} USDT`)}
-                {p.takeProfit !== null && confirmRow(t.takeProfit, `${fmtPrice(p.takeProfit)} USDT`)}
-                {confirmRow(t.pnl, `${pnl >= 0 ? '+' : ''}${fmtUsd(pnl)} USDT`)}
-                <GhostButton label={t.closePosition}
-                  onPress={() => setConfirmClose(p)} />
-              </View>
-            );
-          })}
         </Card>
 
         <Card>
@@ -415,7 +458,7 @@ function FuturesSim() {
 }
 
 /**
- * Live LuminaFutures screen: everything comes from the Sepolia contract
+ * Live LuminaFutures screen: everything comes from the Robinhood Chain testnet contract
  * — 20 market prices polled every ~10s (no simulated drift), balance /
  * faucet countdown / volume points, open positions with on-chain PnL
  * and liquidation price. Open/close/trigger/liquidate/withdraw/claim
@@ -440,6 +483,19 @@ function FuturesLive() {
   const [slText, setSlText] = useState('');
   const [tpText, setTpText] = useState('');
   const [withdrawText, setWithdrawText] = useState('');
+  const [withdrawMode, setWithdrawMode] = useState<'uid' | 'wallet'>('uid');
+  const [withdrawUid, setWithdrawUid] = useState('');
+  const [withdrawUidAddr, setWithdrawUidAddr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setWithdrawUidAddr(null);
+    if (withdrawMode === 'uid' && isNumericUid(withdrawUid)) {
+      void resolveUidOnChain(withdrawUid.trim())
+        .then((a) => { if (live) setWithdrawUidAddr(a); })
+        .catch(() => { if (live) setWithdrawUidAddr(null); });
+    }
+    return () => { live = false; };
+  }, [withdrawMode, withdrawUid]);
   const [contractMaxLev, setContractMaxLev] = useState(50);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -498,7 +554,9 @@ function FuturesLive() {
   const intoThreshold = cumVol % FUTURES_VOLUME_PER_POINTS;
   const withdrawAmt = parseNum(withdrawText);
   const canWithdraw = Number.isFinite(withdrawAmt) && withdrawAmt > 0
-    && withdrawAmt <= balance && !locked;
+    && withdrawAmt <= balance && !locked
+    && (withdrawMode === 'wallet'
+      || (!!withdrawUidAddr && withdrawUidAddr.toLowerCase() !== (address ?? '').toLowerCase()));
   const account = () => {
     if (!app.account) throw new Error('WALLET_REQUIRED');
     return app.account;
@@ -509,209 +567,23 @@ function FuturesLive() {
       <Screen>
         <Title>{t.futuresTitle}</Title>
         <TestnetBadge compact />
-        <Card><Sub>{t.walletRequired}</Sub><Sub>{t.futuresLiveNote}</Sub></Card>
-      </Screen>
-    );
-  }
-
-  const chip = (label: string, active: boolean, onPress: () => void) => (
-    <Pressable key={label} onPress={onPress} accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      style={({ pressed }) => ({
-        minHeight: 44, maxWidth: '100%', flexShrink: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
-        borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
-        backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
-        opacity: pressed ? 0.8 : 1,
-      })}>
-      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
-    </Pressable>
-  );
-  const row = (k: string, v: string) => (
-    <Row key={k}>
-      <Text style={[s.label, { flex: 1 }]}>{k}</Text>
-      <Text style={[s.value, { maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' }]}>{v}</Text>
-    </Row>
-  );
-  const closeRows = (p: OnchainPosition): [string, string][] => {
-    const pMark = markOf(p.symbol);
-    const closeFee = p.entryPrice > 0
-      ? p.margin * p.leverage * (pMark / p.entryPrice) * FUTURES_FEE_RATE : 0;
-    return [
-      [t.coin, `${p.symbol}/USDT`],
-      [t.side, p.isLong ? t.long : t.short],
-      [t.margin, `${fmtUsd(p.margin)} USDT`],
-      [t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`],
-      [t.futuresLiveMark, `${fmtPrice(pMark)} USDT`],
-      [t.pnl, `${p.pnl >= 0 ? '+' : ''}${fmtUsd(p.pnl)} USDT`],
-      [t.futuresFee, `${fmtUsd(closeFee)} USDT`],
-    ];
-  };
-
-  return (
-    <Screen>
-      {tx.element}
-      <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28 }}
-        keyboardShouldPersistTaps="handled">
-        <Title>{t.futuresTitle}</Title>
-        <TestnetBadge compact />
-        <MainnetBanner />
-        <Card>
-          <Sub>{t.futuresLiveNote}</Sub>
-          {row(t.futuresLiveBalance, `${fmtUsd(balance)} USDT`)}
-          {row(t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} fUSDT`)}
-          <Title>{t.futuresFaucet}</Title>
-          <Sub>{t.futuresLiveFaucetNote}</Sub>
-          <GoldButton
-            label={waitMs > 0
-              ? `${t.futuresFaucetWait} ${fmtCountdown(waitMs)}`
-              : t.futuresFaucetClaim}
-            disabled={waitMs > 0 || locked || loadedFor !== address}
-            onPress={() => tx.confirm({
-              title: t.futuresFaucet,
-              to: CONTRACTS.futures,
-              rows: [
-                [t.futuresFaucetClaim, '+1000 USDT'],
-                [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
-              ],
-              platformFeeSoul: null, networkFee: netFee, total: '+1000 USDT',
-              action: () => claimFuturesFaucetOnChain(account()),
-              after: () => { setMsg('+1000 USDT ✓'); void load(); },
-            })} />
-          <Title>{t.futuresWithdraw}</Title>
-          <Sub>{t.futuresWithdrawNote}</Sub>
-          <Field value={withdrawText} onChangeText={setWithdrawText}
-            keyboardType="decimal-pad" placeholder={t.amount} />
-          <GhostButton label={t.futuresWithdraw} disabled={!canWithdraw}
-            onPress={() => tx.confirm({
-              title: t.futuresWithdraw,
-              to: CONTRACTS.futures,
-              rows: [
-                [t.amount, `${fmtUsd(withdrawAmt)} USDT`],
-                [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
-                [t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} fUSDT`],
-              ],
-              platformFeeSoul: null, networkFee: netFee,
-              total: `${fmtUsd(withdrawAmt)} fUSDT`,
-              action: () => withdrawFuturesOnChain(account(), withdrawAmt),
-              after: () => { setWithdrawText(''); setMsg(t.futuresWithdrawn); void load(); },
-            })} />
-        </Card>
-        <ErrorText text={err} />
-        {!!msg && <Card><Sub>{msg}</Sub></Card>}
-        {loadedFor !== address && !err && <Card><Sub>{t.loading}</Sub></Card>}
-
-        <Card>
-          <Title>{t.futuresPointsTitle}</Title>
-          {row(t.futuresVolume, `${fmtUsd(cumVol)} USDT`)}
-          {row(t.futuresPointsEarned, `${acct?.volumePoints ?? 0} ${t.pts}`)}
-          <Text style={s.label}>
-            {t.volumeProgress}: {fmtUsd(intoThreshold)} / 50,000 USDT
-            {' '}→ +{FUTURES_POINTS_PER_THRESHOLD} {t.pts}
-            {' '}({t.futuresNextPoints}: {fmtUsd(FUTURES_VOLUME_PER_POINTS - intoThreshold)} USDT)
-          </Text>
-          <View style={{
-            height: 12, borderRadius: 999, backgroundColor: colors.bg2,
-            borderColor: colors.border, borderWidth: 1, overflow: 'hidden',
-          }}>
-            <View style={{
-              width: `${Math.min(100, (intoThreshold / FUTURES_VOLUME_PER_POINTS) * 100)}%`,
-              height: '100%', backgroundColor: colors.gold,
-            }} />
-          </View>
-          <Sub>{t.futuresLiveVolumeRule}</Sub>
-        </Card>
-
-        <Card>
-          <Title>{t.openPosition}</Title>
           <FuturesMarket symbol={symbol} contractPrice={mark} ar={app.lang === 'ar'} rtl={app.rtl}
             coins={(markets.length ? markets : FUTURES_COINS.map((c, id) => ({
               id, symbol: c.symbol, price: 0,
             }))).map((m) => ({
               symbol: m.symbol, name: m.symbol === 'XAU' ? 'Gold 🥇' : m.symbol, price: m.price,
             }))}
-            onSelect={setSymbol} />
-          {!!address && !!uidForAddress(address) && (
-            <Sub>UID: {uidForAddress(address)}</Sub>
-          )}
-          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 10 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <GoldButton fill label={t.long} disabled={side === 'long'}
-                onPress={() => setSide('long')} />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <GoldButton fill danger label={t.short} disabled={side === 'short'}
-                onPress={() => setSide('short')} />
-            </View>
+            onSelect={setSymbol}
+            positions={(
+        <View style={{ borderTopWidth: 1, borderTopColor: '#1e2329', paddingTop: 6, gap: 10 }}>
+          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', gap: 22, flexWrap: 'wrap' }}>
+            <Text style={{
+              color: '#eaecef', fontWeight: '900', paddingVertical: 8,
+              borderBottomWidth: 3, borderBottomColor: '#f0b90b',
+            }}>{t.futuresPositions} ({positions.length})</Text>
+            <Text style={{ color: '#848e9c', fontWeight: '800', paddingVertical: 8 }}>
+              {app.lang === 'ar' ? 'الأوامر المفتوحة' : 'Open Orders'} (0)</Text>
           </View>
-          <Field value={marginText} onChangeText={setMarginText}
-            keyboardType="decimal-pad" placeholder={t.margin} />
-          <Sub>{t.leverage}: {leverage}x</Sub>
-          {contractMaxLev < FUTURES_MAX_LEVERAGE && (
-            <Sub>{app.lang === 'ar'
-              ? `العقد المنشور حاليًا حدّه ${contractMaxLev}x؛ رافعة 150x تفتح تلقائيًا بعد إعادة نشر العقد المحدّث.`
-              : `The deployed contract currently caps leverage at ${contractMaxLev}x; 150x unlocks automatically after the updated contract is redeployed.`}</Sub>
-          )}
-          <View style={{
-            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
-          }}>
-            {[1, 5, 10, 20, 50, 75, 100, 125, 150].filter((l) => l <= contractMaxLev).map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
-          </View>
-          <Field value={slText} onChangeText={setSlText}
-            keyboardType="decimal-pad" placeholder={t.stopLoss} />
-          <Field value={tpText} onChangeText={setTpText}
-            keyboardType="decimal-pad" placeholder={t.takeProfit} />
-          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8 }}>
-            {[1, 2, 5, 10].map((pct) => chip(`SL/TP ±${pct}%`, false, () => {
-              const d = side === 'long' ? 1 : -1;
-              setSlText(String(+(mark * (1 - d * pct / 100)).toFixed(4)));
-              setTpText(String(+(mark * (1 + d * pct / 100)).toFixed(4)));
-            }))}
-          </View>
-          <Sub>{app.lang === 'ar'
-            ? 'هامش معزول · أمر سوق · وقف خسارة وجني أرباح عند الفتح'
-            : 'Isolated margin · Market order · Stop loss / take profit at open'}</Sub>
-          <Sub>{t.futuresSlTpAtOpenNote}</Sub>
-          {row(t.notional, `${fmtUsd(notional)} USDT`)}
-          {row(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
-          {row(t.liqPrice, `${fmtPrice(previewLiq)} USDT`)}
-          {!!formError && balance > 0 && <ErrorText text={formError} />}
-          <Sub>{t.futuresLiveConfirmNote}</Sub>
-          <GoldButton label={t.openPosition} disabled={!!formError || locked}
-            onPress={() => {
-              if (!market) return;
-              tx.confirm({
-                title: t.confirmOpenPosition,
-                to: CONTRACTS.futures,
-                rows: [
-                  [t.coin, `${symbol}/USDT`],
-                  [t.side, side === 'long' ? t.long : t.short],
-                  [t.margin, `${fmtUsd(margin)} USDT`],
-                  [t.leverage, `${leverage}x`],
-                  [t.notional, `${fmtUsd(notional)} USDT`],
-                  [t.entryPrice, `~${fmtPrice(mark)} USDT`],
-                  [t.liqPrice, `${fmtPrice(previewLiq)} USDT`],
-                  ...(stopLoss !== null
-                    ? [[t.stopLoss, `${fmtPrice(stopLoss)} USDT`] as [string, string]] : []),
-                  ...(takeProfit !== null
-                    ? [[t.takeProfit, `${fmtPrice(takeProfit)} USDT`] as [string, string]] : []),
-                  [t.futuresFee, `${fmtUsd(openFee)} USDT`],
-                ],
-                platformFeeSoul: null, networkFee: netFee,
-                total: `${fmtUsd(margin + openFee)} USDT`,
-                action: () => openFuturesPositionOnChain(account(), {
-                  marketId: market.id, isLong: side === 'long',
-                  marginUsdt: margin, leverage, stopLoss, takeProfit,
-                }),
-                after: () => {
-                  setMsg(`${t.futuresOpenedLive} ${symbol} ${side === 'long' ? t.long : t.short}`);
-                  void load();
-                },
-              });
-            }} />
-        </Card>
-
-        <Card>
-          <Title>{t.futuresPositions} ({positions.length})</Title>
           {positions.length === 0 && <Sub>{t.noFuturesPositions}</Sub>}
           {positions.map((p) => {
             const pMark = markOf(p.symbol);
@@ -774,7 +646,291 @@ function FuturesLive() {
               </View>
             );
           })}
+            </View>
+            )}>
+          {!!address && !!uidForAddress(address) && (
+            <Sub>UID: {uidForAddress(address)}</Sub>
+          )}
+          <View style={{ flexDirection: 'row', backgroundColor: '#1e2329', borderRadius: 8, padding: 3 }}>
+            {(['long', 'short'] as const).map((d) => (
+              <Pressable key={d} onPress={() => setSide(d)} accessibilityRole="button"
+                accessibilityState={{ selected: side === d }}
+                style={({ pressed }) => ({
+                  flex: 1, minWidth: 0, minHeight: 44, borderRadius: 6,
+                  alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4,
+                  backgroundColor: side === d ? (d === 'long' ? '#0ecb81' : '#f6465d') : 'transparent',
+                  opacity: pressed ? 0.82 : 1,
+                })}>
+                <Text style={{
+                  color: side === d ? '#fff' : '#848e9c', fontWeight: '900',
+                  textAlign: 'center', flexShrink: 1,
+                }}>{d === 'long' ? t.long : t.short}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{
+              flex: 1, minHeight: 44, borderRadius: 8, backgroundColor: '#1e2329',
+              alignItems: 'center', justifyContent: 'center',
+            }}>
+              <Text style={{ color: '#eaecef', fontWeight: '800' }}>
+                {app.lang === 'ar' ? 'معزول' : 'Isolated'}</Text>
+            </View>
+            <View style={{
+              flex: 1, minHeight: 44, borderRadius: 8, backgroundColor: '#1e2329',
+              alignItems: 'center', justifyContent: 'center',
+            }}>
+              <Text style={{ color: '#eaecef', fontWeight: '800', writingDirection: 'ltr' }}>
+                {leverage}x</Text>
+            </View>
+          </View>
+          <Row>
+            <Text style={[s.label, { color: '#848e9c' }]}>
+              {app.lang === 'ar' ? 'متاح' : 'Available'}</Text>
+            <Text style={[s.value, { color: '#eaecef', writingDirection: 'ltr' }]}>
+              {fmtUsd(balance)} USDT</Text>
+          </Row>
+          <Field value={marginText} onChangeText={setMarginText}
+            keyboardType="decimal-pad" placeholder={t.margin} />
+          <Sub>{t.leverage}: {leverage}x</Sub>
+          {contractMaxLev < FUTURES_MAX_LEVERAGE && (
+            <Sub>{app.lang === 'ar'
+              ? `العقد المنشور حاليًا حدّه ${contractMaxLev}x؛ رافعة 150x تفتح تلقائيًا بعد إعادة نشر العقد المحدّث.`
+              : `The deployed contract currently caps leverage at ${contractMaxLev}x; 150x unlocks automatically after the updated contract is redeployed.`}</Sub>
+          )}
+          <View style={{
+            flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8,
+          }}>
+            {[1, 5, 10, 20, 50, 75, 100, 125, 150].filter((l) => l <= contractMaxLev).map((l) => chip(`${l}x`, leverage === l, () => setLeverage(l)))}
+          </View>
+          <Field value={slText} onChangeText={setSlText}
+            keyboardType="decimal-pad" placeholder={t.stopLoss} />
+          <Field value={tpText} onChangeText={setTpText}
+            keyboardType="decimal-pad" placeholder={t.takeProfit} />
+          <View style={{ flexDirection: app.rtl ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 8 }}>
+            {[1, 2, 5, 10].map((pct) => chip(`SL/TP ±${pct}%`, false, () => {
+              const d = side === 'long' ? 1 : -1;
+              setSlText(String(+(mark * (1 - d * pct / 100)).toFixed(4)));
+              setTpText(String(+(mark * (1 + d * pct / 100)).toFixed(4)));
+            }))}
+          </View>
+          <Sub>{app.lang === 'ar'
+            ? 'هامش معزول · أمر سوق · وقف خسارة وجني أرباح عند الفتح'
+            : 'Isolated margin · Market order · Stop loss / take profit at open'}</Sub>
+          <Sub>{t.futuresSlTpAtOpenNote}</Sub>
+          {row(t.notional, `${fmtUsd(notional)} USDT`)}
+          {row(t.futuresFee, `${fmtUsd(openFee)} USDT`)}
+          {row(t.liqPrice, `${fmtPrice(previewLiq)} USDT`)}
+          {!!formError && balance > 0 && <ErrorText text={formError} />}
+          <Sub>{t.futuresLiveConfirmNote}</Sub>
+          <Pressable disabled={!!formError || locked}
+            accessibilityRole="button" accessibilityState={{ disabled: !!formError || locked }}
+            style={({ pressed }) => ({
+              minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+              paddingHorizontal: 8, backgroundColor: side === 'long' ? '#0ecb81' : '#f6465d',
+              opacity: !!formError || locked ? 0.45 : pressed ? 0.82 : 1,
+            })}
+            onPress={() => {
+              if (!market) return;
+              tx.confirm({
+                title: t.confirmOpenPosition,
+                to: CONTRACTS.futures,
+                rows: [
+                  [t.coin, `${symbol}/USDT`],
+                  [t.side, side === 'long' ? t.long : t.short],
+                  [t.margin, `${fmtUsd(margin)} USDT`],
+                  [t.leverage, `${leverage}x`],
+                  [t.notional, `${fmtUsd(notional)} USDT`],
+                  [t.entryPrice, `~${fmtPrice(mark)} USDT`],
+                  [t.liqPrice, `${fmtPrice(previewLiq)} USDT`],
+                  ...(stopLoss !== null
+                    ? [[t.stopLoss, `${fmtPrice(stopLoss)} USDT`] as [string, string]] : []),
+                  ...(takeProfit !== null
+                    ? [[t.takeProfit, `${fmtPrice(takeProfit)} USDT`] as [string, string]] : []),
+                  [t.futuresFee, `${fmtUsd(openFee)} USDT`],
+                ],
+                platformFeeSoul: null, networkFee: netFee,
+                total: `${fmtUsd(margin + openFee)} USDT`,
+                action: () => openFuturesPositionOnChain(account(), {
+                  marketId: market.id, isLong: side === 'long',
+                  marginUsdt: margin, leverage, stopLoss, takeProfit,
+                }),
+                after: () => {
+                  setMsg(`${t.futuresOpenedLive} ${symbol} ${side === 'long' ? t.long : t.short}`);
+                  void load();
+                },
+              });
+            }}>
+            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '900', textAlign: 'center' }}>
+              {side === 'long' ? t.long : t.short}</Text>
+          </Pressable>
+          </FuturesMarket>
+        <Card><Sub>{t.walletRequired}</Sub><Sub>{t.futuresLiveNote}</Sub></Card>
+      </Screen>
+    );
+  }
+
+  const chip = (label: string, active: boolean, onPress: () => void) => (
+    <Pressable key={label} onPress={onPress} accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => ({
+        minHeight: 44, maxWidth: '100%', flexShrink: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10,
+        borderWidth: 1.5, borderColor: active ? colors.gold : colors.border,
+        backgroundColor: active ? 'rgba(245,196,81,0.16)' : colors.bg2,
+        opacity: pressed ? 0.8 : 1,
+      })}>
+      <Text style={{ color: active ? colors.gold : colors.text, fontWeight: '800', fontSize: 14, flexShrink: 1, minWidth: 0 }}>{label}</Text>
+    </Pressable>
+  );
+  function row(k: string, v: string) { return (
+    <Row key={k}>
+      <Text style={[s.label, { flex: 1 }]}>{k}</Text>
+      <Text style={[s.value, { maxWidth: '62%', textAlign: app.rtl ? 'left' : 'right' }]}>{v}</Text>
+    </Row>
+  ); }
+  const closeRows = (p: OnchainPosition): [string, string][] => {
+    const pMark = markOf(p.symbol);
+    const closeFee = p.entryPrice > 0
+      ? p.margin * p.leverage * (pMark / p.entryPrice) * FUTURES_FEE_RATE : 0;
+    return [
+      [t.coin, `${p.symbol}/USDT`],
+      [t.side, p.isLong ? t.long : t.short],
+      [t.margin, `${fmtUsd(p.margin)} USDT`],
+      [t.entryPrice, `${fmtPrice(p.entryPrice)} USDT`],
+      [t.futuresLiveMark, `${fmtPrice(pMark)} USDT`],
+      [t.pnl, `${p.pnl >= 0 ? '+' : ''}${fmtUsd(p.pnl)} USDT`],
+      [t.futuresFee, `${fmtUsd(closeFee)} USDT`],
+    ];
+  };
+
+  return (
+    <Screen>
+      {tx.element}
+      <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 28 }}
+        keyboardShouldPersistTaps="handled">
+        <Title>{t.futuresTitle}</Title>
+        <TestnetBadge compact />
+        <MainnetBanner />
+        <Card>
+          <Sub>{t.futuresLiveNote}</Sub>
+          {row(t.futuresLiveBalance, `${fmtUsd(balance)} USDT`)}
+          {row(t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} fUSDT`)}
+          <Title>{t.futuresFaucet}</Title>
+          <Sub>{t.futuresLiveFaucetNote}</Sub>
+          <GoldButton
+            label={waitMs > 0
+              ? `${t.futuresFaucetWait} ${fmtCountdown(waitMs)}`
+              : t.futuresFaucetClaim}
+            disabled={waitMs > 0 || locked || loadedFor !== address}
+            onPress={() => tx.confirm({
+              title: t.futuresFaucet,
+              to: CONTRACTS.futures,
+              rows: [
+                [t.futuresFaucetClaim, '+1000 USDT'],
+                [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
+              ],
+              platformFeeSoul: null, networkFee: netFee, total: '+1000 USDT',
+              action: () => claimFuturesFaucetOnChain(account()),
+              after: () => { setMsg('+1000 USDT ✓'); void load(); },
+            })} />
+          <Title>{t.futuresWithdraw}</Title>
+          <View style={{ flexDirection: 'row', backgroundColor: '#1e2329', borderRadius: 8, padding: 3 }}>
+            {(['uid', 'wallet'] as const).map((m) => (
+              <Pressable key={m} onPress={() => setWithdrawMode(m)} accessibilityRole="button"
+                accessibilityState={{ selected: withdrawMode === m }}
+                style={({ pressed }) => ({
+                  flex: 1, minWidth: 0, minHeight: 48, borderRadius: 6,
+                  alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4,
+                  backgroundColor: withdrawMode === m
+                    ? (m === 'uid' ? '#0ecb81' : '#f6465d') : 'transparent',
+                  opacity: pressed ? 0.82 : 1,
+                })}>
+                <Text style={{
+                  color: withdrawMode === m ? '#fff' : '#848e9c', fontWeight: '900',
+                  textAlign: 'center', flexShrink: 1,
+                }}>{m === 'uid'
+                  ? (app.lang === 'ar' ? 'سحب عبر UID · مجاني' : 'By UID · Free')
+                  : (app.lang === 'ar' ? 'سحب إلى محفظتي' : 'To my wallet')}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Sub>{withdrawMode === 'uid'
+            ? (app.lang === 'ar'
+              ? 'تحويل داخلي فوري داخل المنصة بدون أي رسوم منصة، يصل رصيد العقود الآجلة للمستلم مباشرة.'
+              : 'Instant internal transfer inside the platform with no platform fee; it lands in the recipient futures balance.')
+            : t.futuresWithdrawNote}</Sub>
+          {withdrawMode === 'uid' && (
+            <Field value={withdrawUid}
+              onChangeText={(v) => setWithdrawUid(v.replace(/[^0-9]/g, '').slice(0, 10))}
+              keyboardType="number-pad" placeholder="UID · 1234567890" />
+          )}
+          {withdrawMode === 'uid' && isNumericUid(withdrawUid) && (
+            <Sub>{withdrawUidAddr
+              ? `${app.lang === 'ar' ? 'محفظة المستلم: ' : 'Recipient wallet: '}${withdrawUidAddr}`
+              : (app.lang === 'ar'
+                ? 'جارٍ البحث عن UID… إن لم يظهر فالمحفظة بلا نشاط على المنصة بعد.'
+                : 'Looking up UID… if it does not resolve, that wallet has no platform activity yet.')}</Sub>
+          )}
+          <Field value={withdrawText} onChangeText={setWithdrawText}
+            keyboardType="decimal-pad" placeholder={t.amount} />
+          {row(app.lang === 'ar' ? 'المتاح' : 'Available', `${fmtUsd(balance)} USDT`)}
+          {row(app.lang === 'ar' ? 'الرسوم' : 'Fee', withdrawMode === 'uid'
+            ? (app.lang === 'ar' ? 'مجاني' : 'Free')
+            : (app.lang === 'ar' ? 'رسوم شبكة Robinhood' : 'Robinhood network gas'))}
+          <GoldButton
+            label={withdrawMode === 'uid'
+              ? (app.lang === 'ar' ? 'سحب عبر UID مجانًا' : 'Withdraw by UID — free')
+              : t.futuresWithdraw}
+            disabled={!canWithdraw}
+            onPress={() => tx.confirm({
+              title: withdrawMode === 'uid'
+                ? (app.lang === 'ar' ? 'سحب عبر UID (مجاني)' : 'Withdraw by UID (free)')
+                : t.futuresWithdraw,
+              to: CONTRACTS.futures,
+              rows: [
+                [t.amount, `${fmtUsd(withdrawAmt)} USDT`],
+                ...(withdrawMode === 'uid'
+                  ? [['UID', withdrawUid.trim()] as [string, string],
+                    [app.lang === 'ar' ? 'محفظة المستلم' : 'Recipient wallet',
+                      withdrawUidAddr ?? ''] as [string, string],
+                    [app.lang === 'ar' ? 'الرسوم' : 'Fee',
+                      app.lang === 'ar' ? 'مجاني — تحويل داخلي فوري' : 'Free — instant internal transfer'] as [string, string]]
+                  : [[t.futuresWalletFusdt, `${fmtUsd(acct?.walletFusdt ?? 0)} fUSDT`] as [string, string]]),
+                [t.futuresLiveBalance, `${fmtUsd(balance)} USDT`],
+              ],
+              platformFeeSoul: null, networkFee: netFee,
+              total: `${fmtUsd(withdrawAmt)} USDT`,
+              action: () => withdrawMode === 'uid'
+                ? transferFuturesBalanceOnChain(account(), withdrawUidAddr!, withdrawAmt)
+                : withdrawFuturesOnChain(account(), withdrawAmt),
+              after: () => { setWithdrawText(''); setMsg(t.futuresWithdrawn); void load(); },
+            })} />
         </Card>
+        <ErrorText text={err} />
+        {!!msg && <Card><Sub>{msg}</Sub></Card>}
+        {loadedFor !== address && !err && <Card><Sub>{t.loading}</Sub></Card>}
+
+        <Card>
+          <Title>{t.futuresPointsTitle}</Title>
+          {row(t.futuresVolume, `${fmtUsd(cumVol)} USDT`)}
+          {row(t.futuresPointsEarned, `${acct?.volumePoints ?? 0} ${t.pts}`)}
+          <Text style={s.label}>
+            {t.volumeProgress}: {fmtUsd(intoThreshold)} / 50,000 USDT
+            {' '}→ +{FUTURES_POINTS_PER_THRESHOLD} {t.pts}
+            {' '}({t.futuresNextPoints}: {fmtUsd(FUTURES_VOLUME_PER_POINTS - intoThreshold)} USDT)
+          </Text>
+          <View style={{
+            height: 12, borderRadius: 999, backgroundColor: colors.bg2,
+            borderColor: colors.border, borderWidth: 1, overflow: 'hidden',
+          }}>
+            <View style={{
+              width: `${Math.min(100, (intoThreshold / FUTURES_VOLUME_PER_POINTS) * 100)}%`,
+              height: '100%', backgroundColor: colors.gold,
+            }} />
+          </View>
+          <Sub>{t.futuresLiveVolumeRule}</Sub>
+        </Card>
+
       </ScrollView>
     </Screen>
   );

@@ -239,7 +239,7 @@ export default function Admin() {
   const run = (fn: () => Promise<void>, after?: () => void, title?: string, rows?: [string, string][]) => {
     tx.confirm({ title: title ?? t.adminTitle, rows: rows ?? [[t.adminTitle, title ?? t.confirm]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } },
       after: () => { after?.(); void load(); } });
   };
@@ -608,7 +608,7 @@ export default function Admin() {
           })} />
           <GoldButton busy={busy} label={t.lbFreeze} onPress={() => runLocal(async () => {
             const ranked = lbRanked();
-            const block = app.demoMode ? 'demo' : String(await publicClient(11155111).getBlockNumber());
+            const block = app.demoMode ? 'demo' : String(await publicClient(46630).getBlockNumber());
             const snap = {
               frozenAt: new Date().toISOString(), block, config: lbCfg,
               entries: ranked.map((x) => ({ rank: x.rank, address: x.address, points: x.points, tier: x.tier })),
