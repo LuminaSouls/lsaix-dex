@@ -1,4 +1,4 @@
-/** ConfiscationEscrow layer (Sepolia only). Seized platform-custodied assets
+/** ConfiscationEscrow layer (Robinhood Chain Testnet only). Seized platform-custodied assets
  *  are held in حساب الاحتجاز pending appeal: returned in full if the ban was wrong,
  *  released to the project only after a rejected appeal or expired window. */
 import { keccak256, toBytes, type Address, type Hash, type LocalAccount } from 'viem';
@@ -12,12 +12,12 @@ import type { EscrowStatus } from './demo';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const EA = escrowAbi as any;
-const pc = () => publicClient(11155111);
+const pc = () => publicClient(46630);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const read = (functionName: string, args: unknown[] = []): Promise<any> =>
   pc().readContract({ address: CONTRACTS.escrow, abi: EA, functionName, args } as never) as Promise<unknown>;
 const write = (account: LocalAccount, functionName: string, args: unknown[] = []): Promise<Hash> => {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   return walletClient(account).writeContract(
     { address: CONTRACTS.escrow, abi: EA, functionName, args } as never);
 };

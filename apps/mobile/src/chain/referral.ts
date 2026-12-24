@@ -90,7 +90,7 @@ export const referralReason = (invitee: string, side: 'referrer' | 'invitee'): s
  *  contract has no referral-count condition, so badges are created by
  *  the admin as ManualWhitelist (condition 6, threshold = tier) and the
  *  admin whitelists referrers who reached the tier (Admin > referrals);
- *  the user then mints it themselves with a Sepolia transaction. */
+ *  the user then mints it themselves with a Robinhood Chain Testnet transaction. */
 export interface ReferralBadgeTier { threshold: number; key: string; image: string }
 export const REFERRAL_BADGE_TIERS: ReferralBadgeTier[] = [10, 50, 100, 500].map((threshold) => {
   const key = `referral-${threshold}`;
@@ -100,7 +100,7 @@ export const referralBadgeName = (threshold: number): string =>
   `Referral ${threshold} / شارة إحالات ${threshold}`;
 export const referralBadgeMarker = (threshold: number): string => `[referral:${threshold}]`;
 export const referralBadgeDescription = (threshold: number): string =>
-  `${referralBadgeMarker(threshold)} Minted for ${threshold} approved referrals on LuminaSouls DEX (Sepolia testnet). / تُسك عند ${threshold} إحالة معتمدة في LuminaSouls DEX.`;
+  `${referralBadgeMarker(threshold)} Minted for ${threshold} approved referrals on LuminaSouls DEX (Robinhood Chain Testnet). / تُسك عند ${threshold} إحالة معتمدة في LuminaSouls DEX.`;
 /** Find the on-chain badge for a tier by its marker/name. */
 type BadgeMatch = {
   id?: number; owned?: boolean; canClaim?: boolean | null;
@@ -145,8 +145,8 @@ export const checkinBadgeName = (week: number): string =>
 export const checkinBadgeMarker = (week: number): string =>
   week === 0 ? '[checkin:first-day]' : `[checkin:week${week}]`;
 export const checkinBadgeDescription = (week: number): string => week === 0
-  ? '[checkin:first-day] Minted for your first daily check-in on LuminaSouls DEX (Sepolia testnet). / تُسك عند أول تسجيل يومي في LuminaSouls DEX.'
-  : `${checkinBadgeMarker(week)} Minted for a ${week * 7}-day daily check-in streak (Week ${week}) on LuminaSouls DEX (Sepolia testnet). / تُسك عند سلسلة تسجيل يومي ${week * 7} يومًا متصلة (أسبوع ${week}).`;
+  ? '[checkin:first-day] Minted for your first daily check-in on LuminaSouls DEX (Robinhood Chain Testnet). / تُسك عند أول تسجيل يومي في LuminaSouls DEX.'
+  : `${checkinBadgeMarker(week)} Minted for a ${week * 7}-day daily check-in streak (Week ${week}) on LuminaSouls DEX (Robinhood Chain Testnet). / تُسك عند سلسلة تسجيل يومي ${week * 7} يومًا متصلة (أسبوع ${week}).`;
 export function findCheckinBadge<T extends { name: string; description: string; conditionType?: number; threshold?: bigint } & BadgeMatch>(
   badges: T[], week: number,
 ): T | undefined {

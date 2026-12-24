@@ -46,7 +46,7 @@ function conditionText(t: Dict, b: BadgeView): string {
   return `${label}: ${fmt(target, dec, dec ? 4 : 0)} ${condUnits(t)[b.conditionType]}`.trim();
 }
 const priceText = (t: Dict, b: BadgeView): string =>
-  b.claimPriceWei === 0n ? t.badgeFree : `${fmt(b.claimPriceWei, 18, 6)} Sepolia ETH`;
+  b.claimPriceWei === 0n ? t.badgeFree : `${fmt(b.claimPriceWei, 18, 6)} ETH`;
 function windowText(t: Dict, b: BadgeView): string {
   const start = Number(b.claimStart); const end = Number(b.claimEnd);
   if (!start && !end) return t.badgeWindowOpen;
@@ -240,7 +240,7 @@ export function BadgesGallery({ stats }: { stats: BadgeStats }) {
       title: `${t.badgeClaim} — ${badgeDisplayName(b.name, app.lang)}`,
       rows: [[t.badgePrice, priceText(t, b)]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       total: priceText(t, b),
       action: async () => { setBusyId(b.id); try { await app.doClaimBadge(b.id, b.claimPriceWei); } finally { setBusyId(null); } },
       after: () => { setMsg(`${t.badgeClaimSuccess}${app.demoMode ? ` (${t.simulated})` : ''}`); void load(); },
@@ -386,7 +386,7 @@ export function BadgeAdminManager() {
     setErr(null); setMsg(null);
     tx.confirm({ title: t.badgesTitle, rows: [[t.badgesTitle, okMsg]],
       platformFeeSoul: null,
-      networkFee: app.demoMode ? '~0.0003 Sepolia ETH' : t.gasPaidInEth,
+      networkFee: app.demoMode ? '~0.0003 ETH' : t.gasPaidInEth,
       action: async () => { setBusy(true); try { await fn(); } finally { setBusy(false); } },
       after: () => { setMsg(`${okMsg}${app.demoMode ? ` (${t.simulated})` : ''}`); after?.(); void load(); } });
   };
@@ -429,7 +429,7 @@ export function BadgeAdminManager() {
     const p = buildParams();
     if (!p) { setErr(t.badgeInvalidForm); return; }
     const summary = `${p.name}\n${t.badgeCondition}: ${condLabels(t)[p.conditionType]}`
-      + `\n${t.badgePrice}: ${p.claimPriceWei === 0n ? t.badgeFree : `${fmt(p.claimPriceWei, 18, 6)} Sepolia ETH`}`
+      + `\n${t.badgePrice}: ${p.claimPriceWei === 0n ? t.badgeFree : `${fmt(p.claimPriceWei, 18, 6)} ETH`}`
       + `\n${t.badgeSupply}: ${p.maxSupply === 0n ? t.badgeUnlimited : p.maxSupply.toString()}`
       + `\n${t.badgeImageNote}`;
     Alert.alert(editingId ? t.badgeConfirmEdit : t.badgeConfirmCreate, summary, [

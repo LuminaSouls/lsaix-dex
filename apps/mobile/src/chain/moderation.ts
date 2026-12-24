@@ -1,4 +1,4 @@
-/** On-chain moderation layer (Sepolia only; mainnet locked for writes).
+/** On-chain moderation layer (Robinhood Chain Testnet only; mainnet locked for writes).
  *  Interface: Moderation.statusOf/isBanned/warningCount/getRecord/warn/ban/
  *  unban/clearWarnings + confiscation entry points on Points/Staking/
  *  منصة الإطلاق. Confiscation only moves platform-custodied assets to the
@@ -18,13 +18,13 @@ import type { ModStatus } from './demo';
 const MA = moderationAbi as any; const PM = pointsModerationAbi as any;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const SM = stakingModerationAbi as any; const LM = launchpadModerationAbi as any;
-const pc = () => publicClient(11155111);
+const pc = () => publicClient(46630);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const read = (address: Address, abi: unknown, functionName: string, args: unknown[] = []): Promise<any> =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   pc().readContract({ address, abi: abi as any, functionName, args } as any) as Promise<any>;
 const write = (account: LocalAccount, address: Address, abi: unknown, functionName: string, args: unknown[] = []): Promise<Hash> => {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return walletClient(account).writeContract({ address, abi: abi as any, functionName, args } as any);
 };
@@ -81,7 +81,7 @@ export const invalidCodeAttemptsOnChain = async (user: Address): Promise<number>
  *  (anti-abuse counter). Returns whether the code was accepted. */
 export async function tryRedeemCodeOnChain(account: LocalAccount, code: string): Promise<{ hash: Hash; ok: boolean }> {
   need(CONTRACTS.points, 'POINTS');
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   let ok = false;
   try {
     const sim = await pc().simulateContract({

@@ -1,21 +1,22 @@
 /** On-chain layer for LuminaPoints / LuminaStaking / DailyCheckIn + admin stats.
- * Sepolia only: every write asserts the trading chain (mainnet locked). */
+ * Robinhood Chain Testnet only: every write asserts the trading chain (mainnet locked). */
 import { keccak256, toBytes, type Address, type Hash, type Hex, type LocalAccount } from 'viem';
 import { assertTradingChain } from '../config/chains';
 import { ACTIVE_FAUCET, CONTRACTS, ZERO, DEPLOYMENT_BLOCK, faucetIsV2 } from '../config/contracts';
 import { pointsAbi, stakingAbi, checkinAbi, faucetAbi, faucetV2Abi, factoryAbi, pairAbi, routerAbi, erc20Abi } from '../abi';
 import { publicClient, walletClient, ensureAllowance, waitTx } from './client';
 import { tokenByAddress } from '../config/tokens';
+import { addressFromUid, isNumericUid } from '../wallet/uid';
 
 // The ABI helper-built arrays lose literal inference; treat them as generic ABIs.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const PA = pointsAbi as any; const SA = stakingAbi as any; const CA = checkinAbi as any;
-const pc = () => publicClient(11155111);
+const pc = () => publicClient(46630);
 const read = (address: Address, abi: unknown, functionName: string, args: unknown[] = []) =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   pc().readContract({ address, abi: abi as any, functionName, args } as any) as Promise<any>;
 const write = (account: LocalAccount, address: Address, abi: unknown, functionName: string, args: unknown[] = []): Promise<Hash> => {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return walletClient(account).writeContract({ address, abi: abi as any, functionName, args } as any);
 };
@@ -383,6 +384,32 @@ export async function fetchReferralRegistry(): Promise<string[]> {
     if (addrFromTopic(l.topics[2]) === sink) out.add(addrFromTopic(l.topics[1]));
   }
   return [...out];
+}
+/** Candidate platform addresses for numeric-UID resolution: every
+ *  SOUL / fUSDT transfer participant + points holders. */
+export async function fetchUidCandidates(): Promise<string[]> {
+  const tokens = [CONTRACTS.soul, CONTRACTS.fusdt].filter((a) => a !== ZERO);
+  const out = new Set<string>();
+  const batches = await Promise.all(tokens.map((a) =>
+    getLogsChunked([a], [TRANSFER_TOPIC]).catch(() => [] as RawLog[])));
+  for (const logs of batches) for (const l of logs) {
+    for (const t of [l.topics[1], l.topics[2]]) {
+      const a = addrFromTopic(t);
+      if (/^0x[0-9a-f]{40}$/.test(a) && a !== ZERO) out.add(a);
+    }
+  }
+  if (CONTRACTS.points !== ZERO) {
+    const holders = await read(CONTRACTS.points, PA, 'pointsHolders').catch(() => [] as string[]);
+    for (const a of holders as string[]) out.add(a.toLowerCase());
+  }
+  return [...out];
+}
+/** Resolve a small numeric UID (or legacy long UID) to its wallet. */
+export async function resolveUidOnChain(uid: string): Promise<string | null> {
+  const direct = addressFromUid(uid);
+  if (direct) return direct;
+  if (!isNumericUid(uid)) return null;
+  return addressFromUid(uid, await fetchUidCandidates().catch(() => [] as string[]));
 }
 export const registerReferralCodeOnChain = (account: LocalAccount): Promise<Hash> => {
   need(CONTRACTS.soul, 'SOUL'); need(CONTRACTS.points, 'POINTS');

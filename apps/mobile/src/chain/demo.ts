@@ -372,7 +372,7 @@ export function demoRemoveLiquidity(s0: DemoState, a: TokenSymbol, b: TokenSymbo
   return { state: s, outA, outB };
 }
 export const FAUCET_COOLDOWN_MS = 24 * 60 * 60 * 1000; // exactly 24h per wallet
-/** Simulated network fee shown/deducted for a faucet claim (Sepolia ETH). */
+/** Simulated network fee shown/deducted for a faucet claim (ETH). */
 export const FAUCET_EST_FEE_ETH = '0.00021';
 export function demoFaucet(s0: DemoState, now = Date.now()): DemoState {
   if (s0.rewards.faucetPaused) throw new Error('FAUCET_PAUSED');
@@ -383,7 +383,7 @@ export function demoFaucet(s0: DemoState, now = Date.now()): DemoState {
     s.balances[f.symbol] = (BigInt(s.balances[f.symbol] ?? '0') + amt).toString();
   }
   const gasFee = BigInt(U(parseFloat(FAUCET_EST_FEE_ETH), 'ETH'));
-  if (BigInt(s.balances.ETH ?? '0') < gasFee) throw new Error('NO_SEPOLIA_ETH');
+  if (BigInt(s.balances.ETH ?? '0') < gasFee) throw new Error('NO_GAS_ETH');
   s.balances.ETH = (BigInt(s.balances.ETH ?? '0') - gasFee).toString();
   s.lastFaucetAt = now; return s;
 }
@@ -809,7 +809,7 @@ export function seedBadges(): DemoBadges {
     list: [
       mk({
         id: 1, name: 'First Day / اليوم الأول', conditionType: 7,
-        description: 'Awarded for your first daily check-in on LuminaSouls DEX (Sepolia testnet). / تُمنح عند أول تسجيل دخول يومي في LuminaSouls DEX (شبكة Sepolia التجريبية).',
+        description: 'Awarded for your first daily check-in on LuminaSouls DEX (Robinhood Chain Testnet). / تُمنح عند أول تسجيل دخول يومي في LuminaSouls DEX (شبكة اختبار Robinhood Chain).',
         imageURI: FIRST_DAY_BADGE_IMAGE, claimPriceWei: (10n ** 15n).toString(), minted: 128,
       }),
       mk({

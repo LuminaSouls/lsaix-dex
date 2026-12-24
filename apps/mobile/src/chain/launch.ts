@@ -1,4 +1,4 @@
-/** On-chain TokenFactory / منصة الإطلاق layer. Sepolia only (mainnet locked). */
+/** On-chain TokenFactory / منصة الإطلاق layer. Robinhood Chain Testnet only (mainnet locked). */
 import type { Address, Hash, LocalAccount } from 'viem';
 import { assertTradingChain } from '../config/chains';
 import { CONTRACTS, ZERO } from '../config/contracts';
@@ -10,13 +10,13 @@ import { safeHttpsUrl, sanitizeSymbol, sanitizeText } from '../utils/security';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const TF = tokenFactoryAbi as any; const LP = launchpadAbi as any;
-const pc = () => publicClient(11155111);
+const pc = () => publicClient(46630);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const read = (address: Address, abi: unknown, functionName: string, args: unknown[] = []) =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   pc().readContract({ address, abi: abi as any, functionName, args } as any) as Promise<any>;
 const write = (account: LocalAccount, address: Address, abi: unknown, functionName: string, args: unknown[] = [], value?: bigint): Promise<Hash> => {
-  assertTradingChain(11155111);
+  assertTradingChain(46630);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return walletClient(account).writeContract({ address, abi: abi as any, functionName, args, value } as any);
 };

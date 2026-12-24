@@ -8,6 +8,7 @@ import { shortAddr } from '../utils/format';
 import { LanguagePicker, NavIcon, TestnetBadge, type NavIconName } from './ui';
 import type { InfoSection } from '../content/info';
 import { BADGE_ART } from './badgeArt';
+import { uidForAddress } from '../wallet/uid';
 
 const logoImg = require('../../assets/logo.webp');
 
@@ -46,7 +47,7 @@ export function GlobalHeader({ onMenu }: { onMenu: () => void }) {
           LuminaSouls <Text style={{ color: colors.gold }}>DEX</Text>
         </Text>
         <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '700' }} numberOfLines={1}>
-          Sepolia Testnet
+          Robinhood Chain Testnet
         </Text>
       </View>
       {app.address ? (
@@ -225,6 +226,12 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
               <Text style={{
                 color: colors.muted, fontSize: 12, textAlign: rtl ? 'right' : 'left',
               }} numberOfLines={1}>{profileSub}</Text>
+              {!!app.address && !!uidForAddress(app.address) && (
+                <Text selectable style={{
+                  color: colors.text, fontSize: 13, fontWeight: '800',
+                  textAlign: rtl ? 'right' : 'left', writingDirection: 'ltr',
+                }} numberOfLines={1}>UID: {uidForAddress(app.address)}</Text>
+              )}
             </View>
             <Pressable onPress={() => close()} accessibilityRole="button" accessibilityLabel={t.closeMenu}
               style={{
