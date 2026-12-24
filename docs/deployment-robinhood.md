@@ -91,7 +91,7 @@ npx hardhat run scripts/deploy.ts --network hardhat
 | LuminaBadges | [0x2476a53e4ba803165b1c3d23dc9c10d510e7ebdb](https://explorer.testnet.chain.robinhood.com/address/0x2476a53e4ba803165b1c3d23dc9c10d510e7ebdb) |
 | FaucetV2 | [0x5c2ea80cd39c1f5d1964ac7bbd351d4a07430f53](https://explorer.testnet.chain.robinhood.com/address/0x5c2ea80cd39c1f5d1964ac7bbd351d4a07430f53) |
 | FuturesUSDT | [0xbab60ebf901a9ac8369404b11e3319891e8b8ae9](https://explorer.testnet.chain.robinhood.com/address/0xbab60ebf901a9ac8369404b11e3319891e8b8ae9) |
-| LuminaFutures | [0x285e0bc2f154a1b24ab347a64ff5a25888a0dd8f](https://explorer.testnet.chain.robinhood.com/address/0x285e0bc2f154a1b24ab347a64ff5a25888a0dd8f) |
+| LuminaFutures | [0xAE38c944969E9297083d1792aaA73fA4A00efD15](https://explorer.testnet.chain.robinhood.com/address/0xAE38c944969E9297083d1792aaA73fA4A00efD15) |
 
 | المجمع | العنوان |
 |---|---|

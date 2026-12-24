@@ -24,11 +24,12 @@
     "launchpad": "0x091e9a04aad767a7d89ddc667711a94352891981",
     "moderation": "0xafd122e295cdb5057662e80c0a9b583b60ae593a",
     "badges": "0x2476a53e4ba803165b1c3d23dc9c10d510e7ebdb",
-    "futures": "0x285e0bc2f154a1b24ab347a64ff5a25888a0dd8f",
+    "futures": "0xAE38c944969E9297083d1792aaA73fA4A00efD15",
     "fusdt": "0xbab60ebf901a9ac8369404b11e3319891e8b8ae9",
     "dailyCheckIn": "0x29ad95a0b464078994d7ef8a76289924ec89ded4",
     "lpLocker": "0xef3a82f83375c5430c49cb759f9c65fb278e3eaf",
-    "confiscationEscrow": "0x5328030dc0c4a7b23e3e868cd81cc3427a6c8987"
+    "confiscationEscrow": "0x5328030dc0c4a7b23e3e868cd81cc3427a6c8987",
+    "futuresV1Legacy": "0x285e0bc2f154a1b24ab347a64ff5a25888a0dd8f"
   },
   "pairs": {
     "SOUL/WETH": "0x32387680e5f397589f81b04cb3c357dbad7b3b0c",

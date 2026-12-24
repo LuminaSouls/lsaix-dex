@@ -11,7 +11,12 @@ the market price is older than `maxPriceAge` (300s), so a market
 order can never fill at an old reference price. Position PnL in the
 UI ticks every second off the live market feed either way.
 
-## 1. Owner deploys (one signing page)
+## 1. Owner deploys (one signing page) — DONE 2026-12-24
+
+Deployed by the owner at block 168462289:
+`0xAE38c944969E9297083d1792aaA73fA4A00efD15` (VERSION 2, 150x,
+20 markets, keeper oracle funded 0.03 test ETH, first live sync
+pushed). The deploy page is closed to a redirect.
 
 Open `https://dex.luminasouls.xyz/deploy-futures-v2/` in the owner
 wallet browser (`0x42633262a611ca54ef0c1b984fe822cb9a3af38c` only),
@@ -38,7 +43,7 @@ empty: every wallet claims the 1,000 USDT faucet again, and anything
 left on v1 (balance, open positions) stays on v1 until closed/
 withdrawn there. Close/withdraw on v1 before switching the UI.
 
-## 2. Switch the platform to v2 (after the result JSON)
+## 2. Switch the platform to v2 — DONE
 
 Update the futures address everywhere, then rebuild `web-preview`
 (new cache-bust) and push:
