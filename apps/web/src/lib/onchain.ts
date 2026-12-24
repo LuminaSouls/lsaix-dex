@@ -39,7 +39,7 @@ const read = <T>(address: Address, abi: never, functionName: string, args: unkno
 
 /* ---------------- Reads ---------------- */
 export async function readBalances(account: Address): Promise<Record<string, bigint>> {
-  const syms: TokenSymbol[] = ['SOUL', 'WETH', 'tUSDC', 'tUSDT', 'tDAI', 'tWBTC', 'tLINK'];
+  const syms: TokenSymbol[] = ['SOUL', 'WETH', 'tUSDC', 'tUSDT', 'tDAI', 'tWBTC', 'tLINK', 'USDT'];
   const out: Record<string, bigint> = {};
   out.ETH = await publicClient.getBalance({ address: account });
   await Promise.all(syms.map(async (s) => {

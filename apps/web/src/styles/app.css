@@ -900,9 +900,9 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
 .futures-picker-row.active { border-color: var(--gold); box-shadow: var(--glow-gold); }
 .uid-card { overflow-wrap: anywhere; }
 
-/* Binance USD-M futures screen: dark panel, book|form split on top,
-   positions tabs, always-visible candlesticks below. Contained at
-   320px..desktop, RTL/LTR (book/chart are dir=ltr like Binance). */
+/* Binance USD-M futures screen: dark panel, candlesticks directly
+   under the header, address-book|form split, positions tabs below.
+   Contained at 320px..desktop, RTL/LTR (chart is dir=ltr). */
 .bn-card { background: #0b0e11; border-color: #1e2329; padding: 14px; }
 .bn { color: #eaecef; min-width: 0; max-width: 100%; }
 .bn-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -917,19 +917,22 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
 .bn-exec { text-align: end; }
 .bn-top { display: grid; grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
   gap: 14px; margin-top: 10px; align-items: start; }
-.bn-book, .bn-form { min-width: 0; max-width: 100%; }
-.bn-book-head, .bn-book-row { position: relative; display: flex;
-  justify-content: space-between; gap: 8px; padding: 3px 4px; font-size: 13px; }
-.bn-book-head { color: #848e9c; font-size: 12px; }
-.bn-book-row .num { position: relative; white-space: nowrap; }
-.bn-qty { color: #eaecef; }
-.bn-book-bar { position: absolute; top: 0; bottom: 0; right: 0; max-width: 100%; }
-.bn-book-bar.ask { background: rgba(246,70,93,.16); }
-.bn-book-bar.bid { background: rgba(14,203,129,.16); }
-.bn-mid { font-size: 22px; font-weight: 800; padding: 4px; line-height: 1.15; }
-.bn-mid-sub { color: #848e9c; font-size: 13px; padding: 0 4px 4px; }
-.bn-ratio { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 8px; }
-.bn-ratio-bar { flex: 1; display: flex; height: 4px; border-radius: 2px; overflow: hidden; min-width: 0; }
+.bn-addr, .bn-form { min-width: 0; max-width: 100%; }
+.bn-addr-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.bn-addr-list { display: grid; gap: 6px; max-height: 320px; overflow-y: auto;
+  overscroll-behavior: contain; }
+.bn-addr-row { display: flex; gap: 6px; align-items: stretch; min-width: 0; }
+.bn-addr-copy { flex: 1; min-width: 0; min-height: 48px; text-align: start;
+  background: #1e2329; border: 1px solid #2b3139; border-radius: 8px;
+  color: #eaecef; font: inherit; cursor: pointer; padding: 6px 10px;
+  display: flex; flex-direction: column; gap: 1px; }
+.bn-addr-name { font-weight: 700; overflow-wrap: anywhere; }
+.bn-addr-value { color: #848e9c; font-size: 12px; overflow-wrap: anywhere; }
+.bn-addr-del { flex: 0 0 auto; width: 44px; min-height: 48px; border: 1px solid #2b3139;
+  border-radius: 8px; background: none; color: #f6465d; font: inherit;
+  font-weight: 800; cursor: pointer; }
+.bn-addr-form { display: grid; gap: 8px; margin-top: 10px; }
+.bn-addr-form .input { min-height: 44px; width: 100%; min-width: 0; }
 .bn-side { display: grid; grid-template-columns: 1fr 1fr; gap: 0;
   background: #1e2329; border-radius: 8px; padding: 3px; }
 .bn-side-btn { min-height: 44px; border: 0; border-radius: 6px; background: transparent;
@@ -953,7 +956,8 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
 .bn-tabs { display: flex; gap: 22px; flex-wrap: wrap; }
 .bn-tab { color: #848e9c; font-weight: 700; padding: 8px 2px; }
 .bn-tab.active { color: #eaecef; border-bottom: 3px solid #f0b90b; }
-.bn-chart { margin-top: 18px; border-top: 1px solid #1e2329; padding-top: 12px; }
+.bn-chart { margin-top: 10px; padding-top: 4px; }
+.bn-top { border-top: 1px solid #1e2329; padding-top: 14px; }
 .bn-chart-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .bn-intervals { display: flex; gap: 4px; overflow-x: auto; margin-top: 10px;
   padding-bottom: 4px; max-width: 100%; }
@@ -966,6 +970,5 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
 @media (max-width: 560px) {
   .bn-top { grid-template-columns: minmax(0, 40fr) minmax(0, 60fr); gap: 10px; }
   .bn-card { padding: 10px; }
-  .bn-book-head, .bn-book-row { font-size: 12px; padding: 3px 2px; }
-  .bn-mid { font-size: 18px; }
+  .bn-addr-value { font-size: 11px; }
 }

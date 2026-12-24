@@ -315,7 +315,9 @@ export function demoQuote(s: DemoState, fromRaw: TokenSymbol, toRaw: TokenSymbol
 }
 export function demoValueTusdc(s: DemoState, sym: TokenSymbol, amount: bigint): bigint {
   if (amount <= 0n) return 0n;
-  if (norm(sym) === 'tUSDC') return amount;
+  // Reference valuation only (never a balance): tUSDC and futures USDT
+  // are both 6-decimal dollars, valued 1:1.
+  if (norm(sym) === 'tUSDC' || sym === 'USDT') return amount;
   const q = demoQuote({ ...s, rewards: { ...s.rewards, feeBps: 0 } }, sym, 'tUSDC', amount);
   return q?.amountOut ?? 0n;
 }

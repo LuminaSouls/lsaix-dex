@@ -183,6 +183,8 @@ export function WalletPage() {
     if (ethConfirmedZero || cooldownLeft > 0) return;
     tx.confirm({
       title: t('claimFaucet'),
+      // Only the claim itself: +0.01 SOUL, no extra rows.
+      minimal: true,
       rows: FAUCET_AMOUNTS.map((f) => [f.symbol, `+${f.amount} ${f.symbol}`] as [string, string]),
       platformFeeSoul: null,
       networkFee: `~${FAUCET_EST_FEE_ETH} ETH`,
@@ -417,6 +419,11 @@ export function WalletPage() {
       <div className="trade-layout">
         <div className="card" id="sec-portfolio">
           <h2>{t('portfolio')}</h2>
+          {deployed && (
+            <p className="small muted">{ar
+              ? 'الأرصدة هنا من شبكة Robinhood Chain التجريبية مباشرة (أرصدة السلسلة لمحفظتك)، وليست أرصدة محاكاة.'
+              : 'Balances here come straight from the Robinhood Chain testnet (your on-chain wallet balances) — never simulation balances.'}</p>
+          )}
           <div className="table-wrap"><table className="tbl">
             <thead><tr><th>{t('asset')}</th><th>{t('balance')}</th><th>{t('price')}</th><th>{t('value')}</th><th aria-label={t('send')} /></tr></thead>
             <tbody>

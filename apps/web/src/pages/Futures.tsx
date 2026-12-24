@@ -16,11 +16,11 @@ import {
 import { CONTRACTS, futuresDeployed } from '../config';
 import { FuturesMarket } from '../components/FuturesMarket';
 import { isNumericUid, uidForAddress } from '../lib/uid';
-import { resolveUidOnchain } from '../lib/onchain';
+import { ensureAllowance, resolveUidOnchain } from '../lib/onchain';
 import {
-  claimFuturesFaucetOnchain, closeFuturesPositionOnchain,
+  claimFuturesFaucetOnchain, closeFuturesPositionOnchain, depositFuturesOnchain,
   fetchFuturesAccount, fetchFuturesMarkets, fetchFuturesMaxLeverage, liquidateOnchain,
-  openFuturesPositionOnchain, transferFuturesBalanceOnchain, triggerCloseOnchain, withdrawFuturesOnchain,
+  openFuturesPositionOnchain, transferFuturesBalanceOnchain, triggerCloseOnchain, usdt6, withdrawFuturesOnchain,
   type FuturesAccount, type OnchainPosition,
 } from '../lib/futuresOnchain';
 
@@ -57,6 +57,7 @@ export function FuturesPage() {
   const [livePrices, setLivePrices] = useState<PriceMap>({});
   const [account, setAccount] = useState<FuturesAccount | null>(null);
   const [withdrawInput, setWithdrawInput] = useState('');
+  const [depositInput, setDepositInput] = useState('');
   const [withdrawMode, setWithdrawMode] = useState<'uid' | 'wallet'>('uid');
   const [withdrawUid, setWithdrawUid] = useState('');
   const [withdrawUidAddr, setWithdrawUidAddr] = useState<string | null>(null);
@@ -199,10 +200,11 @@ export function FuturesPage() {
     tx.confirm({
       title: t('futuresFaucet'),
       local: !LIVE,
+      // Only the claim itself: +1,000 USDT, no extra rows.
+      minimal: true,
       to: LIVE ? CONTRACTS.futures : undefined,
       rows: [
         [t('futuresClaim'), `+${FUTURES_FAUCET_USDT.toLocaleString('en-US')} USDT`],
-        [t('futuresBalance'), fmtUsdt(balance)],
       ],
       feeLabel: t('fee'), feeText: '0 USDT',
       networkFee: LIVE ? t('gasPaidInEth') : t('futuresLocalBadge'),
@@ -359,6 +361,46 @@ export function FuturesPage() {
             : await closeFuturesPositionOnchain(pos.id);
         addTx(`${t('navFutures')} ${title} ${pos.symbol}`, h);
         toast(t('positionClosed'), 'ok');
+        return h;
+      },
+    });
+  };
+
+  // Wallet USDT (fUSDT on-chain balance, shown in the wallet page too)
+  // vs the futures balance inside the LuminaFutures contract.
+  const walletUsdtRaw = app.onchainBalances?.USDT ?? null;
+  const walletUsdt = walletUsdtRaw !== null ? Number(walletUsdtRaw) / 1e6 : null;
+  const deposit = () => {
+    if (!address) { go('settings'); return; }
+    const amount = Number(depositInput) || 0;
+    if (amount <= 0 || walletUsdt === null || amount > walletUsdt) {
+      toast(ar
+        ? 'المبلغ أكبر من رصيد USDT في محفظتك، أو غير صالح.'
+        : 'Amount exceeds your wallet USDT balance, or is invalid.', 'err');
+      return;
+    }
+    tx.confirm({
+      title: ar ? 'نقل USDT إلى العقود الآجلة' : 'Transfer USDT to Futures',
+      local: false,
+      to: CONTRACTS.futures,
+      rows: [
+        [ar ? 'المبلغ' : 'Amount', fmtUsdt(amount)],
+        [ar ? 'من محفظتي (USDT)' : 'From my wallet (USDT)',
+          walletUsdt !== null ? fmtUsdt(walletUsdt) : '…'],
+        [t('futuresBalance'), fmtUsdt(balance)],
+      ],
+      feeLabel: t('fee'), feeText: '0 USDT',
+      networkFee: t('gasPaidInEth'),
+      total: fmtUsdt(amount),
+      after: () => { void refreshLive(); },
+      action: async () => {
+        // Approve the futures contract to pull fUSDT, then deposit:
+        // wallet USDT -> futures balance.
+        await ensureAllowance('USDT', address, CONTRACTS.futures, usdt6(amount));
+        const h = await depositFuturesOnchain(amount);
+        addTx(`${ar ? 'نقل إلى العقود الآجلة' : 'Transfer to Futures'} ${fmtUsdt(amount)}`, h);
+        toast(t('success'), 'ok');
+        setDepositInput('');
         return h;
       },
     });
@@ -581,7 +623,28 @@ export function FuturesPage() {
         )}
         {LIVE && address && (
           <div style={{ marginTop: 16 }}>
-            <h3>{t('futuresWithdraw')}</h3>
+            <h3>{ar ? 'نقل من المحفظة إلى العقود الآجلة' : 'Transfer from wallet to Futures'}</h3>
+            <p className="small muted">{ar
+              ? 'صنبور العقود الآجلة ينزل في رصيد العقود الآجلة مباشرة. السحب إلى المحفظة يخرجه USDT في محفظتك (يظهر في صفحة المحفظة)، وهذا النقل يعيده من المحفظة إلى رصيد العقود الآجلة للتداول.'
+              : 'The futures faucet lands directly in your futures balance. Withdrawing to your wallet takes it out as USDT in your wallet (shown on the Wallet page), and this transfer moves it back from your wallet into your futures balance for trading.'}</p>
+            <div className="kv"><span className="k">{ar ? 'USDT في محفظتي' : 'USDT in my wallet'}</span>
+              <span className="v num">{walletUsdt !== null ? fmtUsdt(walletUsdt) : '…'}</span></div>
+            <div className="kv"><span className="k">{t('futuresBalance')}</span>
+              <span className="v num">{fmtUsdt(balance)}</span></div>
+            <label className="field"><span>{ar ? 'مبلغ النقل (USDT)' : 'Transfer amount (USDT)'}</span>
+              <span className="row">
+                <input className="input grow" dir="ltr" inputMode="decimal" placeholder="0.0"
+                  value={depositInput} onChange={(e) => setDepositInput(e.target.value)} />
+                <button type="button" className="btn sm" disabled={walletUsdt === null}
+                  onClick={() => setDepositInput(String(Math.floor((walletUsdt ?? 0) * 100) / 100))}>
+                  {t('max')}</button>
+              </span></label>
+            <button type="button" className="btn primary big block"
+              disabled={!(Number(depositInput) > 0) || walletUsdt === null
+                || Number(depositInput) > (walletUsdt ?? 0)}
+              onClick={deposit}>
+              {ar ? 'نقل USDT إلى رصيد العقود الآجلة' : 'Transfer USDT to futures balance'}</button>
+            <h3 style={{ marginTop: 20 }}>{t('futuresWithdraw')}</h3>
             <div className="bn-side" role="group"
               aria-label={ar ? 'طريقة السحب' : 'Withdraw method'}>
               <button type="button"
