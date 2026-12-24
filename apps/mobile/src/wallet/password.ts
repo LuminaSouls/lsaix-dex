@@ -15,6 +15,7 @@ import { pbkdf2 } from '@noble/hashes/pbkdf2';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToB64, b64ToBytes } from './crypto';
 import { pinPolicyError } from './storage';
+import { normalizePasswordText, passwordVariants } from './passwordText';
 
 const STORE_OPTS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
@@ -26,7 +27,8 @@ const WEAK_PASSWORDS = new Set(['password', 'password1', 'qwerty123',
   '12345678', '123456789', '87654321', '11111111', '00000000']);
 
 /** Password: 8+ chars. Numeric PIN: the existing 6–12 digit PIN policy. */
-export function walletPasswordError(password: string): string | null {
+export function walletPasswordError(rawPassword: string): string | null {
+  const password = normalizePasswordText(rawPassword);
   if (/^\d+$/.test(password)) {
     const err = pinPolicyError(password);
     return err === 'PIN_TOO_WEAK' ? 'WALLET_PASSWORD_TOO_WEAK'
@@ -51,7 +53,7 @@ export async function setWalletPassword(
   await SecureStore.setItemAsync(keyFor(address), JSON.stringify({
     v: 1, address: address.toLowerCase(), iterations: ITERATIONS,
     salt: bytesToB64(salt),
-    hash: bytesToB64(hashOf(password, address, salt, ITERATIONS)),
+    hash: bytesToB64(hashOf(normalizePasswordText(password), address, salt, ITERATIONS)),
   }), STORE_OPTS);
 }
 
@@ -77,12 +79,16 @@ export async function verifyWalletPassword(
       || !Number.isInteger(rec.iterations)
       || (rec.iterations as number) < 100_000
       || (rec.iterations as number) > 2_000_000 || !rec.salt || !rec.hash) return false;
-    const hash = hashOf(password, address, b64ToBytes(rec.salt), rec.iterations as number);
     const expected = b64ToBytes(rec.hash);
-    if (hash.length !== expected.length) return false;
-    let diff = 0;
-    for (let i = 0; i < hash.length; i++) diff |= (hash[i] as number) ^ (expected[i] as number);
-    return diff === 0;
+    // Normalized first, then raw forms (pre-normalization verifiers).
+    for (const variant of passwordVariants(password)) {
+      const hash = hashOf(variant, address, b64ToBytes(rec.salt), rec.iterations as number);
+      if (hash.length !== expected.length) continue;
+      let diff = 0;
+      for (let i = 0; i < hash.length; i++) diff |= (hash[i] as number) ^ (expected[i] as number);
+      if (diff === 0) return true;
+    }
+    return false;
   } catch { return false; }
 }
 

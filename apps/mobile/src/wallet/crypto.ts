@@ -17,6 +17,7 @@ import { gcm } from '@noble/ciphers/aes';
 import { pbkdf2 } from '@noble/hashes/pbkdf2';
 import { sha256 } from '@noble/hashes/sha256';
 import { getRandomBytesAsync } from 'expo-crypto';
+import { normalizePasswordText, passwordVariants } from './passwordText';
 
 export interface EncryptedBlob {
   v: 1; kdf: 'pbkdf2-sha256'; iterations: number;
@@ -48,7 +49,9 @@ const derive = (pin: string, salt: Uint8Array, iterations: number) =>
 export async function encryptSecret(plaintext: string, pin: string): Promise<EncryptedBlob> {
   const salt = await getRandomBytesAsync(16);
   const nonce = await getRandomBytesAsync(12);
-  const key = derive(pin, salt, ITERATIONS);
+  // Normalized form (Arabic digits -> ASCII, trimmed): the same PIN
+  // typed on either keyboard opens it on web and mobile alike.
+  const key = derive(normalizePasswordText(pin), salt, ITERATIONS);
   const ciphertext = gcm(key, nonce).encrypt(utf8(plaintext));
   return { v: 1, kdf: 'pbkdf2-sha256', iterations: ITERATIONS, salt: b64(salt), nonce: b64(nonce), ciphertext: b64(ciphertext) };
 }
@@ -62,8 +65,17 @@ export function decryptSecret(blob: EncryptedBlob, pin: string): string {
   if (salt.length < 16 || salt.length > 32 || nonce.length !== 12 || ct.length < 17 || ct.length > 4096) {
     throw new Error('INVALID_BLOB');
   }
-  const key = derive(pin, salt, blob.iterations);
-  return fromUtf8(gcm(key, nonce).decrypt(ct)); // throws on wrong الرمز السري (GCM tag)
+  // Try the normalized form first, then the raw forms, so a backup
+  // encrypted before normalization (Arabic digits / stray space)
+  // still opens with the same PIN the user set.
+  let lastError: unknown = null;
+  for (const variant of passwordVariants(pin)) {
+    try {
+      const key = derive(variant, salt, blob.iterations);
+      return fromUtf8(gcm(key, nonce).decrypt(ct)); // throws on wrong الرمز السري (GCM tag)
+    } catch (e) { lastError = e; }
+  }
+  throw lastError instanceof Error ? lastError : new Error('WRONG_PIN');
 }
 
 /* ---- Raw-key encryption for the local wallet ----

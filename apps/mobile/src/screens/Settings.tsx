@@ -16,6 +16,7 @@ import {
   verifyWalletPassword, walletPasswordError,
 } from '../wallet/password';
 import { uidForAddress } from '../wallet/uid';
+import { normalizePasswordText } from '../wallet/passwordText';
 
 export default function Settings() {
   const app = useApp(); const { t } = app;
@@ -35,6 +36,7 @@ export default function Settings() {
   const [seed, setSeed] = useState<string | null>(null);
   const [privKey, setPrivKey] = useState<string | null>(null);
   const [backupPassword, setBackupPassword] = useState('');
+  const [backupPassword2, setBackupPassword2] = useState('');
   const [driveRestorePassword, setDriveRestorePassword] = useState('');
   const [driveFoundAddress, setDriveFoundAddress] = useState<string | null>(null);
   const [driveSearched, setDriveSearched] = useState(false);
@@ -132,6 +134,9 @@ export default function Settings() {
             onPress={() => { setRestoreMode('privateKey'); setRestoreText(''); }} />
           {!!restoreMode && (<>
             <Sub>{restoreMode === 'mnemonic' ? t.seedWarn : t.keyWarn}</Sub>
+            <Sub>{app.lang === 'ar'
+              ? '⚠️ لا تضع هنا عبارة أو مفتاح محفظة OKX أو MetaMask أو أي محفظة أخرى. المحفظة المستعادة تُضاف منفصلة ومحافظك الحالية تبقى كما هي.'
+              : '⚠️ Do not put an OKX, MetaMask or any other wallet phrase/key here. The restored wallet is added separately; your current wallets stay untouched.'}</Sub>
             <Field value={restoreText} onChangeText={setRestoreText} multiline
               autoCapitalize="none" autoCorrect={false}
               placeholder={restoreMode === 'mnemonic' ? t.pasteSeed : t.pasteKey} />
@@ -145,17 +150,14 @@ export default function Settings() {
               label={restoreMode === 'mnemonic' ? t.restorePhrase : t.restoreKey}
               busy={busy}
               disabled={!restorePreview || restorePreview === 'invalid'}
-              onPress={() => Alert.alert(t.restoreOtherWallet, t.overwriteWalletWarn, [
-                { text: t.cancel, style: 'cancel' },
-                { text: t.confirm, style: 'destructive', onPress: () => run(async () => {
-                  if (app.biometricEnabled
-                    && !(await biometricGate(t.restoreOtherWallet))) {
-                    throw new Error(t.authRequired);
-                  }
-                  await app.saveAndOpenWallet(restoreMode, restoreText.trim());
-                  setRestoreText(''); setRestoreMode(null);
-                }) },
-              ])} />
+              onPress={() => run(async () => {
+                if (app.biometricEnabled
+                  && !(await biometricGate(t.restoreOtherWallet))) {
+                  throw new Error(t.authRequired);
+                }
+                await app.saveAndOpenWallet(restoreMode, restoreText.trim());
+                setRestoreText(''); setRestoreMode(null);
+              })} />
           </>)}
         </Card>
 
@@ -164,9 +166,19 @@ export default function Settings() {
           <Title>{t.cloudBackup}</Title>
           <Sub>{t.driveOptionalNote}</Sub>
           <Sub>{t.cloudBackupNote}</Sub>
+          <Sub>{app.lang === 'ar'
+            ? 'كلمة سر نسخة Drive: اخترها الآن واكتبها مرتين. هي اللي هتفتح النسخة عند الاستعادة، وممكن تكون مختلفة عن الرقم السري للمحفظة.'
+            : 'Drive backup password: choose it now and type it twice. It opens the backup on restore and may differ from your wallet PIN.'}</Sub>
           <Field value={backupPassword} onChangeText={setBackupPassword}
             secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
             placeholder={t.backupPassword} />
+          <Field value={backupPassword2} onChangeText={setBackupPassword2}
+            secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
+            placeholder={app.lang === 'ar'
+              ? 'أعد إدخال كلمة سر نسخة Drive' : 'Re-enter the Drive backup password'} />
+          {!!backupPassword2
+            && normalizePasswordText(backupPassword) !== normalizePasswordText(backupPassword2) && (
+            <ErrorText text={t.walletPasswordMismatch} />)}
           <Sub>{t.backupPasswordNote}</Sub>
           {hasPassword && (<>
             <Sub>{t.walletPasswordEnter}</Sub>
@@ -193,13 +205,13 @@ export default function Settings() {
             {!!changeNew && walletPasswordError(changeNew) && (
               <ErrorText text={walletPasswordError(changeNew) === 'WALLET_PASSWORD_TOO_WEAK'
                 ? t.walletPasswordWeak : t.walletPasswordShort} />)}
-            {!!changeNew2 && changeNew !== changeNew2 && (
+            {!!changeNew2 && normalizePasswordText(changeNew) !== normalizePasswordText(changeNew2) && (
               <ErrorText text={t.walletPasswordMismatch} />)}
             <GoldButton
               label={app.lang === 'ar' ? 'تغيير الرقم السري' : 'Change password'}
               busy={busy}
               disabled={!changeOld || !!walletPasswordError(changeNew)
-                || changeNew !== changeNew2 || !app.address}
+                || normalizePasswordText(changeNew) !== normalizePasswordText(changeNew2) || !app.address}
               onPress={() => run(async () => {
                 if (!(await biometricGate(t.walletPasswordTitle))) {
                   throw new Error('WALLET_PASSWORD_WRONG');
@@ -212,7 +224,8 @@ export default function Settings() {
           </>)}
           {!!backupMsg && <Sub>{backupMsg}</Sub>}
           <GoldButton label={t.cloudBackupUpload} busy={busy}
-            disabled={backupPassword.length < 8 || !app.meta
+            disabled={normalizePasswordText(backupPassword).length < 8 || !app.meta
+              || normalizePasswordText(backupPassword) !== normalizePasswordText(backupPassword2)
               || (!!hasPassword && !walletPassword)}
             onPress={() => run(async () => {
               // Uploading exports the secret (encrypted): wallet
@@ -225,6 +238,7 @@ export default function Settings() {
                 throw new Error('WALLET_PASSWORD_WRONG');
               }
               await app.cloudBackupUpload(backupPassword);
+              setBackupPassword(''); setBackupPassword2('');
               setWalletPasswordInput('');
               setBackupMsg(t.cloudBackupDone);
             })} />
@@ -240,24 +254,19 @@ export default function Settings() {
           {driveSearched && driveFoundAddress && (<>
             <Sub>✓ {t.driveFoundWallet}: {driveFoundAddress}</Sub>
             <Sub>{t.driveEnterRegisteredPassword}</Sub>
+            <Sub>{app.lang === 'ar'
+              ? 'دي كلمة سر نسخة Drive اللي اخترتها وقت رفع النسخة، وممكن تكون مختلفة عن الرقم السري للمحفظة.'
+              : 'This is the Drive backup password you chose when uploading; it may differ from your wallet PIN.'}</Sub>
             <Field value={driveRestorePassword} onChangeText={setDriveRestorePassword}
               secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
               placeholder={t.backupPassword} />
             <GhostButton label={t.cloudBackupRestore}
               disabled={busy || driveRestorePassword.length < 6}
-              onPress={() => {
-                Alert.alert(t.cloudBackupRestore, t.overwriteWalletWarn, [
-                  { text: t.cancel, style: 'cancel' },
-                  {
-                    text: t.confirm, style: 'destructive',
-                    onPress: () => run(async () => {
-                      await app.cloudBackupRestore(driveRestorePassword);
-                      setDriveRestorePassword('');
-                      setBackupMsg(t.success);
-                    }),
-                  },
-                ]);
-              }} />
+              onPress={() => run(async () => {
+                await app.cloudBackupRestore(driveRestorePassword);
+                setDriveRestorePassword('');
+                setBackupMsg(t.success);
+              })} />
           </>)}
           {driveSearched && !driveFoundAddress && (
             <GhostButton
@@ -326,11 +335,11 @@ export default function Settings() {
             {!!walletPassword && walletPasswordError(walletPassword) && (
               <ErrorText text={walletPasswordError(walletPassword) === 'WALLET_PASSWORD_TOO_WEAK'
                 ? t.walletPasswordWeak : t.walletPasswordShort} />)}
-            {!!walletPassword2 && walletPassword !== walletPassword2 && (
+            {!!walletPassword2 && normalizePasswordText(walletPassword) !== normalizePasswordText(walletPassword2) && (
               <ErrorText text={t.walletPasswordMismatch} />)}
             <GoldButton label={t.walletPasswordSet} busy={busy}
               disabled={!!walletPasswordError(walletPassword)
-                || walletPassword !== walletPassword2}
+                || normalizePasswordText(walletPassword) !== normalizePasswordText(walletPassword2)}
               onPress={() => run(async () => {
                 if (!(await biometricGate(t.walletPasswordTitle))) {
                   throw new Error('WALLET_PASSWORD_WRONG');

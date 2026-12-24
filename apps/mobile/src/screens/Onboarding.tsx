@@ -13,6 +13,8 @@ import { accountFromSecret, newMnemonic } from '../wallet/storage';
 import { isChallengeCorrect, makePhraseChallenge, type PhraseChallenge } from '../wallet/challenge';
 import { copySensitive } from '../utils/security';
 import { walletPasswordError } from '../wallet/password';
+import { normalizePasswordText } from '../wallet/passwordText';
+import { shortAddr } from '../utils/format';
 import { biometricGate } from '../wallet/biometric';
 import { uidForAddress } from '../wallet/uid';
 import { colors, glow, radius } from '../theme';
@@ -63,16 +65,9 @@ export default function Onboarding() {
     fn().catch((e) => setErr(localizeError(t, e instanceof Error ? e.message : String(e))))
       .finally(() => setBusy(false));
   };
-  /** Warn before replacing a different saved wallet. */
-  const confirmReplace = (nextAddress: string | null, fn: () => void) => {
-    if (app.meta && nextAddress
-      && app.meta.address.toLowerCase() !== nextAddress.toLowerCase()) {
-      Alert.alert(t.wallet, t.overwriteWalletWarn, [
-        { text: t.cancel, style: 'cancel' },
-        { text: t.confirm, style: 'destructive', onPress: fn },
-      ]);
-    } else fn();
-  };
+  /** Adding/restoring a wallet keeps every other saved wallet,
+   *  fully separate — nothing is overwritten, so no warning. */
+  const confirmReplace = (_nextAddress: string | null, fn: () => void) => { fn(); };
 
   const startCreate = () => {
     setWalletPassword(''); setWalletPassword2('');
@@ -149,13 +144,28 @@ export default function Onboarding() {
           {mode === 'home' && (<>
             <Text style={center}>{t.loginTitle}</Text>
             <Text style={note}>{t.loginNote}</Text>
-            {!!app.meta && (<>
+            {!!app.meta && !app.addingWallet && (<>
               <Text style={note}>{t.savedWalletNote}</Text>
               <Text selectable style={{ color: colors.gold, fontSize: 13, lineHeight: 19, textAlign: 'center', flexShrink: 1 }}>
                 {app.meta.address}
               </Text>
               <GoldButton label={t.openSavedWallet} busy={busy}
                 onPress={() => run(app.unlock)} />
+              {app.wallets.length > 1 && app.wallets.map((w) => (
+                <GhostButton key={w.address} disabled={busy}
+                  label={`${app.lang === 'ar' ? 'فتح محفظة' : 'Open wallet'} ${shortAddr(w.address)}`}
+                  onPress={() => run(() => app.switchWallet(w.address))} />
+              ))}
+            </>)}
+            {app.addingWallet && (<>
+              <Text style={note}>{app.lang === 'ar'
+                ? 'إضافة محفظة جديدة أو استعادتها — محافظك الحالية تبقى محفوظة ومنفصلة تمامًا، وتقدر تبدّل بينها من السهم جنب العنوان فوق.'
+                : 'Add or restore a wallet — your current wallets stay saved and fully separate; switch between them from the arrow next to the address at the top.'}</Text>
+              <Text style={{ color: colors.warn, fontSize: 13, lineHeight: 19, textAlign: 'center' }}>
+                {app.lang === 'ar'
+                  ? '⚠️ لا تُدخل عبارة استرداد أو مفتاح محفظة OKX أو MetaMask أو أي محفظة أخرى.'
+                  : '⚠️ Do not enter a recovery phrase or key from OKX, MetaMask or any other wallet.'}
+              </Text>
             </>)}
             <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '700', flexShrink: 1 }}>
               {t.inviteCodeOptional}
@@ -174,6 +184,10 @@ export default function Onboarding() {
             <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: 'center' }}>
               {t.driveOptionalNote}
             </Text>
+            {app.addingWallet && (
+              <GhostButton label={t.back} disabled={busy}
+                onPress={() => app.cancelAddWallet()} />
+            )}
           </>)}
 
           {mode === 'create' && (<>
@@ -279,7 +293,7 @@ export default function Onboarding() {
             {!!walletPassword && walletPasswordError(walletPassword) && (
               <ErrorText text={walletPasswordError(walletPassword) === 'WALLET_PASSWORD_TOO_WEAK'
                 ? t.walletPasswordWeak : t.walletPasswordShort} />)}
-            {!!walletPassword2 && walletPassword !== walletPassword2 && (
+            {!!walletPassword2 && normalizePasswordText(walletPassword) !== normalizePasswordText(walletPassword2) && (
               <ErrorText text={t.walletPasswordMismatch} />)}
             {(() => {
               try {
@@ -297,7 +311,7 @@ export default function Onboarding() {
             <GoldButton label={verifyCorrect ? t.verifyDone : t.finishCreate}
               busy={busy}
               disabled={!verifyCorrect || !!walletPasswordError(walletPassword)
-                || walletPassword !== walletPassword2}
+                || normalizePasswordText(walletPassword) !== normalizePasswordText(walletPassword2)}
               onPress={() => confirmReplace(
                 accountFromSecret('mnemonic', phrase).address,
                 () => run(async () => {
@@ -316,6 +330,11 @@ export default function Onboarding() {
           {(mode === 'restorePhrase' || mode === 'restoreKey') && (<>
             <Title>{mode === 'restorePhrase' ? t.restorePhrase : t.restoreKey}</Title>
             <Sub>{mode === 'restorePhrase' ? t.seedWarn : t.keyWarn}</Sub>
+            <Text style={{ color: colors.warn, fontSize: 13, lineHeight: 19, textAlign: 'center' }}>
+              {app.lang === 'ar'
+                ? '⚠️ لا تضع هنا عبارة أو مفتاح محفظة OKX أو MetaMask أو أي محفظة أخرى — محفظة LuminaSouls فقط.'
+                : '⚠️ Do not put an OKX, MetaMask or any other wallet phrase/key here — LuminaSouls wallets only.'}
+            </Text>
             <Field value={restoreText} onChangeText={setRestoreText} multiline
               autoCapitalize="none" autoCorrect={false} maxLength={512}
               placeholder={mode === 'restorePhrase' ? t.pasteSeed : t.pasteKey}
@@ -351,6 +370,9 @@ export default function Onboarding() {
             {driveSearched && driveFoundAddress && (<>
               <Sub>✓ {t.driveFoundWallet}: {driveFoundAddress}</Sub>
               <Sub>{t.driveEnterRegisteredPassword}</Sub>
+              <Sub>{app.lang === 'ar'
+                ? 'دي كلمة سر نسخة Drive اللي اخترتها وقت رفع النسخة، وممكن تكون مختلفة عن الرقم السري للمحفظة اللي عملته عند إنشائها.'
+                : 'This is the Drive backup password you chose when uploading the backup; it may differ from the wallet PIN you set at creation.'}</Sub>
               <Field value={backupPassword} onChangeText={setBackupPassword}
                 secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128}
                 placeholder={t.backupPassword} />

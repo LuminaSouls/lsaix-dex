@@ -9,6 +9,7 @@ import { isAdminWallet, OWNER_ADDRESS } from '../config/contracts';
 import { BUILTIN_TOKENS, registerCustomTokens, type Token, type TokenSymbol } from '../config/tokens';
 import {
   readLocalWallet, loadLocalMeta, saveLocalWalletSecret, deleteLocalWallet,
+  listLocalWallets, switchLocalWallet, deleteOneLocalWallet,
   deleteGoogleWallet, migrateLegacyGoogleWallet,
   type WalletMeta, type SecretKind, type WalletRecord,
 } from '../wallet/storage';
@@ -83,6 +84,13 @@ interface Ctx {
   refresh: () => Promise<void>;
   /** Open the saved local wallet (after lock/exit). */
   unlock: () => Promise<void>; lock: () => void;
+  /** Every saved wallet on this device (active first), fully separate. */
+  wallets: WalletMeta[];
+  /** Switch the open wallet to another saved wallet. */
+  switchWallet: (address: string) => Promise<void>;
+  /** Add-wallet flow (create/restore) while a wallet is open. */
+  addingWallet: boolean;
+  startAddWallet: () => void; cancelAddWallet: () => void;
   /** Save a created/restored secret as the local wallet and open it. */
   saveAndOpenWallet: (kind: SecretKind, secret: string, password?: string) => Promise<WalletRecord>;
   removeWallet: () => Promise<void>;
@@ -187,6 +195,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>('en');
   const [chainId, setChainId] = useState<ChainId>(46630);
   const [meta, setMeta] = useState<WalletMeta | null>(null);
+  const [wallets, setWallets] = useState<WalletMeta[]>([]);
+  const [addingWallet, setAddingWallet] = useState(false);
+  const refreshWallets = useCallback(async () => {
+    setWallets(await listLocalWallets().catch(() => []));
+  }, []);
   const [account, setAccount] = useState<LocalAccount | null>(null);
   const [secretKind, setSecretKind] = useState<SecretKind | null>(null);
   const [booted, setBooted] = useState(false);
@@ -384,6 +397,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const lockedFlag = await AsyncStorage.getItem('lsaix.walletLocked.v1')
           .catch(() => null);
         if (wallet && lockedFlag !== '1') openWalletRecord(wallet);
+        await refreshWallets();
       } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
       finally { setLoading(false); setBooted(true); }
     })();
@@ -445,19 +459,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Drive backup is NOT touched (only the Drive access token is
   // cleared); return is by phrase/key or that Drive backup.
   const wipeWalletFromDevice = async () => {
+    // Sign-out deletes ONLY the open wallet from this device; other
+    // saved wallets stay, fully separate, and the next one opens.
+    // The Drive backup is not touched.
     const leaving = stateRef.current.account?.address
       ?? (await loadLocalMeta().catch(() => null))?.address;
     await AsyncStorage.removeItem('lsaix.walletLocked.v1').catch(() => undefined);
     if (leaving) await clearWalletPassword(leaving).catch(() => undefined);
-    await deleteLocalWallet();
-    try {
-      const rawProfile = await AsyncStorage.getItem('lsaix.googleProfile.v1');
-      const sub = rawProfile
-        ? (JSON.parse(rawProfile) as { sub?: string }).sub : undefined;
-      if (sub) await deleteGoogleWallet(sub);
-      await AsyncStorage.removeItem('lsaix.googleProfile.v1');
-      await AsyncStorage.removeItem('lsaix.googleLinks.v1');
-    } catch { /* legacy cleanup is best-effort */ }
+    const promoted = leaving
+      ? await deleteOneLocalWallet(leaving).catch(() => null)
+      : null;
+    if (!promoted) {
+      // No wallet remains: also remove legacy Google-keyed copies.
+      await deleteLocalWallet().catch(() => undefined);
+      try {
+        const rawProfile = await AsyncStorage.getItem('lsaix.googleProfile.v1');
+        const sub = rawProfile
+          ? (JSON.parse(rawProfile) as { sub?: string }).sub : undefined;
+        if (sub) await deleteGoogleWallet(sub);
+        await AsyncStorage.removeItem('lsaix.googleProfile.v1');
+        await AsyncStorage.removeItem('lsaix.googleLinks.v1');
+      } catch { /* legacy cleanup is best-effort */ }
+      await clearDriveAccess().catch(() => undefined);
+    }
     if (leaving) {
       await saveUserProfile(profileAccountKey(leaving), EMPTY_PROFILE)
         .catch(() => undefined);
@@ -470,13 +494,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     secretRef.current = null;
     setBalances(zeroBalances());
-    setMeta(null); setAccount(null); setSecretKind(null); setError(null);
-    await clearDriveAccess().catch(() => undefined);
+    setAddingWallet(false);
+    if (promoted) openWalletRecord(promoted);
+    else { setMeta(null); setAccount(null); setSecretKind(null); setError(null); }
+    await refreshWallets();
   };
   const value: Ctx = useMemo(() => ({
     lang, t, rtl: lang === 'ar', setLang, chainId,
     setChainId: (c: ChainId) => { if (c === 46630 || c === 1) setChainId(c); },
     meta, address, booted, unlocked: !!account, account, secretKind,
+    wallets, addingWallet,
+    startAddWallet: () => setAddingWallet(true),
+    cancelAddWallet: () => setAddingWallet(false),
+    switchWallet: async (addr: string) => {
+      await AsyncStorage.removeItem('lsaix.walletLocked.v1').catch(() => undefined);
+      const w = await switchLocalWallet(addr);
+      setAddingWallet(false);
+      openWalletRecord(w);
+      await refreshWallets();
+    },
     biometricEnabled, setBiometricEnabled, balances, poolsOnChain, stakingOnChain, loading, error, activity, refresh,
     tokens: [...BUILTIN_TOKENS, ...customTokens,
       ...launchedTokens.filter((x) => !customTokens.some((c) => c.symbol === x.symbol))],
@@ -513,9 +549,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     unlock: async () => {
       await AsyncStorage.removeItem('lsaix.walletLocked.v1').catch(() => undefined);
-      const w = await readLocalWallet();
+      const w = await readLocalWallet().catch(() => null)
+        ?? await (async () => {
+          const first = (await listLocalWallets().catch(() => []))[0];
+          return first ? switchLocalWallet(first.address) : null;
+        })();
       if (!w) throw new Error('NO_WALLET');
       openWalletRecord(w);
+      await refreshWallets();
     },
     lock: () => {
       void AsyncStorage.setItem('lsaix.walletLocked.v1', '1').catch(() => undefined);
@@ -530,7 +571,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Creation by phrase always passes a password/PIN, bound to
       // this wallet's address (each wallet, its own password).
       if (password) await setWalletPassword(w.meta.address, password);
+      setAddingWallet(false);
       openWalletRecord(w);
+      await refreshWallets();
       return w;
     },
     removeWallet: wipeWalletFromDevice,
@@ -886,7 +929,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await AsyncStorage.removeItem('lsaix.walletLocked.v1').catch(() => undefined);
       const w = await saveLocalWalletSecret(restored.kind, restored.secret);
       pendingDriveBackupRef.current = null;
+      setAddingWallet(false);
       openWalletRecord(w);
+      await refreshWallets();
     },
     cloudBackupDelete: async () => deleteCloudBackup(await ensureDriveAccess()),
     cloudBackupExists: async () => !!(await findCloudBackup(await ensureDriveAccess())),
@@ -926,7 +971,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       requireTrading(); await runTx('setBadgeWhitelist', `#${id}`, async () => B.setBadgeWhitelistOnChain(requireAccount(), id, users, allowed));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [lang, t, setLang, chainId, meta, address, booted, account, secretKind, biometricEnabled, setBiometricEnabled, balances, poolsOnChain, stakingOnChain, loading, error, activity, refresh, logActivity, customTokens, feeBps, isOwner, adminUnlocked, designatedOwner, launchedTokens, modRecord, warnDismissed, chainInvalidAttempts, refreshModeration, chainEscrowCase, platformSettings, userProfile, saveProfile]);
+  }), [lang, t, setLang, chainId, meta, address, booted, account, secretKind, biometricEnabled, setBiometricEnabled, balances, poolsOnChain, stakingOnChain, loading, error, activity, refresh, logActivity, customTokens, feeBps, isOwner, adminUnlocked, designatedOwner, launchedTokens, modRecord, warnDismissed, chainInvalidAttempts, refreshModeration, chainEscrowCase, platformSettings, userProfile, saveProfile, wallets, addingWallet, refreshWallets]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

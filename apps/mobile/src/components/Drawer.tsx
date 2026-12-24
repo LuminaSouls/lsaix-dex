@@ -9,6 +9,7 @@ import { LanguagePicker, NavIcon, TestnetBadge, type NavIconName } from './ui';
 import type { InfoSection } from '../content/info';
 import { BADGE_ART } from './badgeArt';
 import { uidForAddress } from '../wallet/uid';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const logoImg = require('../../assets/logo.webp');
 
@@ -34,6 +35,16 @@ export function HamburgerIcon() {
  *  hamburger always sits on the RIGHT, in Arabic (RTL) and English alike. */
 export function GlobalHeader({ onMenu }: { onMenu: () => void }) {
   const app = useApp(); const { t } = app;
+  const insets = useSafeAreaInsets();
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [switchErr, setSwitchErr] = useState<string | null>(null);
+  const ar = app.lang === 'ar';
+  const doSwitch = (address: string) => {
+    setSwitchErr(null);
+    app.switchWallet(address)
+      .then(() => setSwitcherOpen(false))
+      .catch((e) => setSwitchErr(e instanceof Error ? e.message : String(e)));
+  };
   return (
     <View style={{
       direction: 'ltr', flexDirection: 'row', alignItems: 'center', gap: 10,
@@ -51,12 +62,21 @@ export function GlobalHeader({ onMenu }: { onMenu: () => void }) {
         </Text>
       </View>
       {app.address ? (
-        <View style={{
-          borderRadius: 999, borderWidth: 1, borderColor: colors.borderSoft,
-          paddingVertical: 6, paddingHorizontal: 11, backgroundColor: colors.card, flexShrink: 1, maxWidth: '40%',
-        }}>
-          <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '800' }}>{shortAddr(app.address)}</Text>
-        </View>
+        <Pressable onPress={() => setSwitcherOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={ar ? 'تبديل المحفظة' : 'Switch wallet'}
+          style={({ pressed }) => ({
+            flexDirection: 'row', alignItems: 'center', gap: 5,
+            borderRadius: 999, borderWidth: 1, borderColor: colors.borderSoft,
+            paddingVertical: 6, paddingHorizontal: 11, backgroundColor: colors.card,
+            flexShrink: 1, maxWidth: '46%', opacity: pressed ? 0.8 : 1,
+          })}>
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#3ddc84' }} />
+          <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '800' }}>
+            {shortAddr(app.address)}
+          </Text>
+          <Text style={{ color: colors.gold, fontSize: 13, fontWeight: '900' }}>▾</Text>
+        </Pressable>
       ) : null}
       <Pressable onPress={onMenu} accessibilityRole="button" accessibilityLabel={t.openMenu}
         style={({ pressed }) => ({
@@ -66,6 +86,83 @@ export function GlobalHeader({ onMenu }: { onMenu: () => void }) {
         })}>
         <HamburgerIcon />
       </Pressable>
+      <Modal visible={switcherOpen} transparent animationType="fade"
+        onRequestClose={() => setSwitcherOpen(false)}>
+        <Pressable onPress={() => setSwitcherOpen(false)}
+          style={{
+            flex: 1, backgroundColor: 'rgba(10,4,24,0.72)', justifyContent: 'flex-end',
+            paddingHorizontal: 14,
+            // Raised well above the Android navigation bar.
+            paddingBottom: insets.bottom + 36,
+          }}>
+          <Pressable onPress={() => undefined} style={{
+            backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1,
+            borderRadius: 20, padding: 18, gap: 10, maxHeight: '82%',
+          }}>
+            <Text style={{ color: colors.text, fontSize: 18, fontWeight: '900', textAlign: 'right' }}>
+              {ar ? 'محافظي' : 'My wallets'}
+            </Text>
+            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: 'right' }}>
+              {ar
+                ? 'كل محفظة منفصلة تمامًا: رصيدها ومعاملاتها ورقمها السري. دوس على أي محفظة للتبديل إليها.'
+                : 'Each wallet is fully separate: its balance, history and password. Tap a wallet to switch to it.'}
+            </Text>
+            {!!switchErr && (
+              <Text style={{ color: colors.danger, fontSize: 13, textAlign: 'right' }}>{switchErr}</Text>
+            )}
+            <ScrollView style={{ flexGrow: 0 }}>
+              <View style={{ gap: 8 }}>
+                {(app.wallets.length ? app.wallets : app.meta ? [app.meta] : []).map((w) => {
+                  const active = app.address?.toLowerCase() === w.address.toLowerCase();
+                  return (
+                    <Pressable key={w.address} onPress={() => doSwitch(w.address)}
+                      accessibilityRole="button" accessibilityState={{ selected: active }}
+                      style={({ pressed }) => ({
+                        borderRadius: 14, borderWidth: 1, padding: 12, gap: 3,
+                        borderColor: active ? colors.gold : colors.border,
+                        backgroundColor: active ? 'rgba(245,196,81,0.14)' : colors.bg2,
+                        opacity: pressed ? 0.8 : 1,
+                      })}>
+                      <Text style={{
+                        color: active ? colors.gold : colors.text,
+                        fontWeight: '800', fontSize: 14, textAlign: 'right',
+                      }}>
+                        {active ? '✓ ' : ''}{shortAddr(w.address)}
+                        {!!uidForAddress(w.address) ? `  ·  UID: ${uidForAddress(w.address)}` : ''}
+                      </Text>
+                      <Text selectable style={{ color: colors.muted, fontSize: 11.5 }} numberOfLines={1}>
+                        {w.address}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+            <Pressable onPress={() => { setSwitcherOpen(false); app.startAddWallet(); }}
+              accessibilityRole="button"
+              style={({ pressed }) => ({
+                borderRadius: 999, paddingVertical: 13, alignItems: 'center',
+                backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1,
+              })}>
+              <Text style={{ color: '#241203', fontWeight: '900', fontSize: 15 }}>
+                {ar ? '＋ إضافة محفظة جديدة أو استعادتها' : '＋ Add or restore a wallet'}
+              </Text>
+            </Pressable>
+            <Text style={{ color: colors.warn, fontSize: 12.5, lineHeight: 18, textAlign: 'right' }}>
+              {ar
+                ? '⚠️ لا تُدخل عبارة استرداد أو مفتاح محفظة OKX أو MetaMask أو أي محفظة أخرى. أنشئ محفظة جديدة هنا، أو استعد محفظة LuminaSouls فقط.'
+                : '⚠️ Do not enter a recovery phrase or key from OKX, MetaMask or any other wallet. Create a new wallet here, or restore a LuminaSouls wallet only.'}
+            </Text>
+            <Pressable onPress={() => setSwitcherOpen(false)} accessibilityRole="button"
+              style={({ pressed }) => ({
+                borderRadius: 999, paddingVertical: 12, alignItems: 'center',
+                borderWidth: 1, borderColor: colors.border, opacity: pressed ? 0.8 : 1,
+              })}>
+              <Text style={{ color: colors.text, fontWeight: '800' }}>{t.back}</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -85,6 +182,7 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
   onSelect: (key: string) => void;
 }) {
   const app = useApp(); const { t } = app;
+  const insets = useSafeAreaInsets();
   const width = Math.min(320, Dimensions.get('window').width * 0.85);
   const [mounted, setMounted] = useState(false);
   const slide = useRef(new Animated.Value(width)).current;
@@ -155,8 +253,8 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
       key: 'signout', icon: 'signout', label: t.signOutLock, route: '', danger: true,
       action: () => close(() => {
         Alert.alert(t.signOutLock, app.lang === 'ar'
-          ? 'تسجيل الخروج يحذف المحفظة من هذا الجهاز تلقائيًا: النسخة المشفرة وكلمة سرها وبياناتها. نسخة Google Drive (إن وجدت) تبقى على Drive كما هي ولا تُمس. العودة بعبارة الاسترداد أو المفتاح الخاص أو نسخة Drive — تأكد أنك حافظ عبارة الاسترداد قبل الخروج.'
-          : 'Signing out automatically deletes the wallet from this device: the encrypted copy, its password and its data. Your Google Drive backup (if any) stays on Drive untouched. Return with your recovery phrase, private key, or the Drive backup — make sure you have saved the recovery phrase before leaving.', [
+          ? 'تسجيل الخروج يحذف المحفظة المفتوحة الآن فقط من هذا الجهاز: نسختها المشفرة وكلمة سرها وبياناتها، وباقي محافظك المحفوظة تبقى كما هي. نسخة Google Drive (إن وجدت) تبقى على Drive ولا تُمس. العودة لهذه المحفظة بعبارة الاسترداد أو المفتاح الخاص أو نسخة Drive — تأكد أنك حافظ عبارة الاسترداد قبل الخروج.'
+          : 'Signing out deletes only the currently open wallet from this device: its encrypted copy, password and data. Your other saved wallets stay untouched. Your Google Drive backup (if any) stays on Drive. Return to this wallet with its recovery phrase, private key, or the Drive backup — make sure you have saved the recovery phrase before leaving.', [
           { text: t.cancel, style: 'cancel' },
           { text: t.confirm, onPress: () => { void app.signOut().catch(() => undefined); } },
         ]);
@@ -209,7 +307,8 @@ export function Drawer({ open, onClose, navigate, currentRoute, lastKey, onSelec
         shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 18,
         shadowOffset: { width: -4, height: 0 }, elevation: 16,
       }}>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 44, gap: 6, paddingBottom: 32 }}>
+        {/* Bottom padding raised well above the Android navigation bar so تسجيل الخروج is never under it. */}
+        <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 44, gap: 6, paddingBottom: insets.bottom + 72 }}>
           <View style={{
             flexDirection: 'row-reverse', alignItems: 'center', gap: 12,
           }}>

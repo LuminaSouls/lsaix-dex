@@ -77,7 +77,7 @@ function Root() {
       </SafeAreaView>
     );
   }
-  if (!app.unlocked) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><Onboarding /></SafeAreaView>;
+  if (!app.unlocked || app.addingWallet) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><Onboarding /></SafeAreaView>;
   // Banned: platform blocked except appeal + official links (BannedScreen).
   if (app.modRecord?.status === 2) {
     return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}><BannedScreen /></SafeAreaView>;

@@ -22,9 +22,10 @@ const { readFileSync, existsSync } = require('fs');
 import { mnemonicToAccount } from 'viem/accounts';
 import { dict, LANGS } from '../src/i18n';
 import {
-  accountFromSecret, deleteLocalWallet, exportPasswordBackup,
-  decryptPasswordBackup, isValidMnemonic, newMnemonic, readLocalWallet,
-  saveLocalWalletSecret,
+  accountFromSecret, deleteLocalWallet, deleteOneLocalWallet,
+  exportPasswordBackup, decryptPasswordBackup, isValidMnemonic,
+  listLocalWallets, newMnemonic, readLocalWallet, saveLocalWalletSecret,
+  switchLocalWallet,
 } from '../src/wallet/storage';
 import { isChallengeCorrect, makePhraseChallenge } from '../src/wallet/challenge';
 import {
@@ -370,6 +371,49 @@ async function freshInstallChecks() {
     assert(unified.address === ok.account.address
       && unified.meta?.address === ok.account.address,
       'unified backup envelope must carry address + meta.address');
+    // Same PIN, Arabic keyboard: Arabic-Indic digits and a stray
+    // trailing space must open a backup set with ASCII digits (this
+    // exact mismatch told the user his correct PIN was wrong).
+    const pinPayload = await exportPasswordBackup('mnemonic', phrase, '48291637');
+    const arabicDigits = '٤٨٢٩١٦٣٧';
+    const viaArabic = await decryptPasswordBackup(pinPayload, arabicDigits);
+    assert(viaArabic.secret === phrase, 'Arabic-digit PIN must open the backup');
+    const viaSpace = await decryptPasswordBackup(pinPayload, ' 48291637 ');
+    assert(viaSpace.secret === phrase, 'stray-space PIN must open the backup');
+    // And a backup encrypted WITH Arabic digits (pre-fix) opens with ASCII.
+    const legacyPayload = await exportPasswordBackup('mnemonic', phrase, arabicDigits);
+    const viaAscii = await decryptPasswordBackup(legacyPayload, '48291637');
+    assert(viaAscii.secret === phrase, 'ASCII PIN must open Arabic-digit backup');
+  });
+  await checkAsync('multiple wallets: add keeps both, switch, delete one only', async () => {
+    secure?.clear();
+    const phraseA = newMnemonic(); const phraseB = newMnemonic();
+    const a = await saveLocalWalletSecret('mnemonic', phraseA);
+    const b = await saveLocalWalletSecret('mnemonic', phraseB);
+    assert(a.account.address !== b.account.address);
+    let list = await listLocalWallets();
+    assert(list.length === 2, 'both wallets saved, none overwritten');
+    assert(list[0]?.address === b.account.address, 'newest is active');
+    const backToA = await switchLocalWallet(a.account.address);
+    assert(backToA.account.address === a.account.address
+      && backToA.secret === phraseA, 'switch opens A with its own secret');
+    list = await listLocalWallets();
+    assert(list.length === 2 && list[0]?.address === a.account.address,
+      'switch keeps both, A active, no duplicates');
+    // Sign-out deletes only the open wallet; the other opens next.
+    const promoted = await deleteOneLocalWallet(a.account.address);
+    assert(promoted?.account.address === b.account.address
+      && promoted.secret === phraseB, 'deleting active promotes the other wallet');
+    list = await listLocalWallets();
+    assert(list.length === 1 && list[0]?.address === b.account.address);
+    const none = await deleteOneLocalWallet(b.account.address);
+    assert(none === null && (await listLocalWallets()).length === 0);
+    // Header arrow + raised sign-out are wired in the UI.
+    const drawer = readFileSync('src/components/Drawer.tsx', 'utf8');
+    assert(drawer.includes('▾') && drawer.includes('switchWallet')
+      && drawer.includes('startAddWallet'), 'address arrow opens wallet switcher');
+    assert(drawer.includes('insets.bottom + 72'),
+      'sign-out raised above the Android navigation bar');
   });
   await checkAsync('wallet password/PIN: bound to its wallet address, wrong rejected', async () => {
     secure?.clear();
@@ -380,17 +424,21 @@ async function freshInstallChecks() {
     assert(walletPasswordError('482916') === null, 'numeric PIN accepted');
     assert(walletPasswordError('correct horse') === null, 'password accepted');
     await setWalletPassword(addrA, '482916');
-    assert(await hasWalletPassword(addrA));
+    assert(await hasWalletPassword(addrA), 'has password A');
     assert(!(await hasWalletPassword(addrB)), 'each wallet has its own password');
-    assert(await verifyWalletPassword(addrA, '482916'));
+    assert(await verifyWalletPassword(addrA, '482916'), 'verify ASCII PIN');
+    assert(await verifyWalletPassword(addrA, '٤٨٢٩١٦'),
+      'same PIN in Arabic digits must verify');
+    assert(await verifyWalletPassword(addrA, ' 482916 '),
+      'same PIN with stray spaces must verify');
     assert(!(await verifyWalletPassword(addrA, '482917')), 'wrong PIN rejected');
     assert(!(await verifyWalletPassword(addrB, '482916')),
       'password of wallet A must not verify for wallet B');
     const stored = [...(secure?.values() ?? [])].join(' ');
     assert(!stored.includes('482916'), 'password stored in plaintext');
     // UID of the created wallet is bound to its address and unique.
-    assert(uidForAddress(addrA) !== uidForAddress(addrB));
-    assert(addressFromUid(uidForAddress(addrA)!) === addrA.toLowerCase());
+    assert(uidForAddress(addrA) !== uidForAddress(addrB), 'UIDs differ');
+    assert(addressFromUid(uidForAddress(addrA)!, [addrA, addrB]) === addrA.toLowerCase(), 'UID resolves to A');
   });
 }
 
