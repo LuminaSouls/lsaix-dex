@@ -93,7 +93,7 @@ export const CONTRACTS = {
   escrow: envAddr(env.VITE_ESCROW_ADDRESS, '0x5328030dc0c4a7b23e3e868cd81cc3427a6c8987' as Address),
   badges: envAddr(env.VITE_BADGES_ADDRESS, '0x2476a53e4ba803165b1c3d23dc9c10d510e7ebdb' as Address),
   // LuminaFutures (150x) + fUSDT, deployed on Robinhood Chain Testnet.
-  futures: envAddr(env.VITE_FUTURES_ADDRESS, '0x285e0bc2f154a1b24ab347a64ff5a25888a0dd8f' as Address),
+  futures: envAddr(env.VITE_FUTURES_ADDRESS, '0xAE38c944969E9297083d1792aaA73fA4A00efD15' as Address),
   fusdt: envAddr(env.VITE_FUSDT_ADDRESS, '0xbab60ebf901a9ac8369404b11e3319891e8b8ae9' as Address),
 } as const;
 export type ContractKey = keyof typeof CONTRACTS;

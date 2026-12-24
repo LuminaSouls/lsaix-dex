@@ -26,7 +26,8 @@
     "LuminaBadges": "0x2476a53e4ba803165b1c3d23dc9c10d510e7ebdb",
     "FaucetV2": "0x5c2ea80cd39c1f5d1964ac7bbd351d4a07430f53",
     "FuturesUSDT": "0xbab60ebf901a9ac8369404b11e3319891e8b8ae9",
-    "LuminaFutures": "0x285e0bc2f154a1b24ab347a64ff5a25888a0dd8f"
+    "LuminaFutures": "0xAE38c944969E9297083d1792aaA73fA4A00efD15",
+    "LuminaFuturesV1Legacy": "0x285e0bc2f154a1b24ab347a64ff5a25888a0dd8f"
   },
   "pairs": {
     "SOUL/WETH": "0x32387680e5f397589f81b04cb3c357dbad7b3b0c",
@@ -37,5 +38,12 @@
     "SOUL/tWBTC": "0xe9e664e6dc02138c607c3192e04906cc2bd2d395",
     "SOUL/tLINK": "0x09a2b171e96a1f5effe8fe52e2954390087fcd8d"
   },
-  "feeTo": "0x42633262a611ca54ef0c1b984fe822cb9a3af38c"
+  "feeTo": "0x42633262a611ca54ef0c1b984fe822cb9a3af38c",
+  "futuresV2": {
+    "address": "0xAE38c944969E9297083d1792aaA73fA4A00efD15",
+    "deploymentBlock": 168462289,
+    "keeper": "0x132892101Cb85B327329bA879b2E6c1A0C234Bc6",
+    "version": 2,
+    "maxLeverage": 150
+  }
 }

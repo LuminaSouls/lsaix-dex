@@ -65,7 +65,7 @@
 // price doing its job, but do the first sync deliberately.
 import { ethers } from "ethers";
 
-const DEFAULT_FUTURES = "0x285e0bc2f154a1b24ab347a64ff5a25888a0dd8f";
+const DEFAULT_FUTURES = "0xAE38c944969E9297083d1792aaA73fA4A00efD15";
 const DEFAULT_RPC = "https://rpc.testnet.chain.robinhood.com";
 const CHAIN_ID = 46630n;
 
