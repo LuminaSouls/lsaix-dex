@@ -89,7 +89,7 @@ function Shell() {
           <a className="brand" href="#/home" onClick={(e) => { e.preventDefault(); go('home'); }}>
             <img src={LOGO_IMAGE} alt="LuminaSouls DEX" width={38} height={38}
               style={{ borderRadius: '50%' }} />
-            <span>LuminaSouls<small>DEX · Sepolia</small></span>
+            <span>LuminaSouls<small>DEX · Robinhood Chain</small></span>
           </a>
           <nav className="topnav" aria-label="main">
             {nav.filter((n) => n.primary).map((n) => (
@@ -100,7 +100,7 @@ function Shell() {
           <div className="header-actions">
             <span className="hide-phone"><TestnetBadge /></span>
             <span className="hide-phone"><DemoBadge /></span>
-            <span className="net-pill hide-phone"><span className="dot" />Sepolia</span>
+            <span className="net-pill hide-phone"><span className="dot" />Robinhood Chain</span>
             <LanguageSelect />
             {address ? (
               <button className="btn sm" onClick={() => go('wallet')} title={address}>

@@ -41,6 +41,7 @@ import * as B from '../chain/badges';
 import { ensureDriveAccess, clearDriveAccess } from '../auth/driveAuth';
 import {
   uploadCloudBackup, restoreCloudBackup, deleteCloudBackup, findCloudBackup,
+  downloadCloudBackup, parseCloudBackupAddress, restoreCloudBackupJson,
 } from '../auth/driveBackup';
 import {
   loadUserProfile, saveUserProfile, profileAccountKey, EMPTY_PROFILE, type UserProfile,
@@ -59,7 +60,7 @@ export interface PlatformSettings {
   referralPointsMigrated?: boolean;
 }
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
-  announcement: 'Season 0 is live on Sepolia Testnet — trade, stake and climb the leaderboard for OG / WL / FCFS mint spots.',
+  announcement: 'Season 0 on Robinhood Chain Testnet — contracts are being deployed; trade, stake and climb the leaderboard in the labeled simulation for OG / WL / FCFS mint spots.',
   announcementVisible: true,
   website: 'https://luminasouls.xyz', xUrl: 'https://x.com/LuminaSoulsNFT',
   discordUrl: '', supportEmail: 'support@luminasouls.xyz',
@@ -152,6 +153,9 @@ interface Ctx {
   updatePlatformSettings: (patch: Partial<PlatformSettings>) => Promise<void>;
   /** Optional encrypted Google Drive backup (never a login). */
   cloudBackupUpload: (password: string) => Promise<void>;
+  /** Google sign-in first: find the encrypted wallet on Drive and
+   *  return its address (null = none). Password is asked after. */
+  cloudBackupFind: () => Promise<string | null>;
   cloudBackupRestore: (password: string) => Promise<void>;
   cloudBackupDelete: () => Promise<boolean>;
   cloudBackupExists: () => Promise<boolean>;
@@ -194,7 +198,7 @@ const deferAfterPaint = (fn: () => void): (() => void) => {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>('en');
-  const [chainId, setChainId] = useState<ChainId>(11155111);
+  const [chainId, setChainId] = useState<ChainId>(46630);
   const [meta, setMeta] = useState<WalletMeta | null>(null);
   const [account, setAccount] = useState<LocalAccount | null>(null);
   const [secretKind, setSecretKind] = useState<SecretKind | null>(null);
@@ -231,6 +235,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => undefined);
   }, []);
   const secretRef = useRef<string | null>(null);
+  const pendingDriveBackupRef = useRef<string | null>(null);
   const openWalletRecord = useCallback((w: WalletRecord) => {
     secretRef.current = w.secret;
     // Wallet switch: drop the previous wallet's simulator state and
@@ -333,9 +338,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // (zero-address reads) and loading always settles.
         const zero = '0x0000000000000000000000000000000000000000' as Address;
         const [p, fee, staking] = await Promise.all([
-          stateRef.current.chainId === 11155111 ? fetchPools(null).catch(() => []) : Promise.resolve([]),
+          stateRef.current.chainId === 46630 ? fetchPools(null).catch(() => []) : Promise.resolve([]),
           fetchFeeBps().catch(() => 250),
-          stateRef.current.chainId === 11155111
+          stateRef.current.chainId === 46630
             ? R.fetchStaking(zero).catch(() => null)
             : Promise.resolve(null),
         ]);
@@ -344,9 +349,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else if (stateRef.current.address) {
         const [b, p, fee, staking] = await Promise.all([
           fetchBalances(stateRef.current.chainId, stateRef.current.address),
-          stateRef.current.chainId === 11155111 ? fetchPools(stateRef.current.address) : Promise.resolve([]),
+          stateRef.current.chainId === 46630 ? fetchPools(stateRef.current.address) : Promise.resolve([]),
           fetchFeeBps().catch(() => 250),
-          stateRef.current.chainId === 11155111
+          stateRef.current.chainId === 46630
             ? R.fetchStaking(stateRef.current.address).catch(() => null)
             : Promise.resolve(null),
         ]);
@@ -486,7 +491,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value: Ctx = useMemo(() => ({
     lang, t, rtl: lang === 'ar', setLang, chainId,
-    setChainId: (c: ChainId) => { if (c === 11155111 || c === 1) setChainId(c); }, demoMode, demo,
+    setChainId: (c: ChainId) => { if (c === 46630 || c === 1) setChainId(c); }, demoMode, demo,
     resetSimulation: async () => {
       const addr = stateRef.current.address;
       await applyDemo(await resetDemo(addr), addr);
@@ -945,10 +950,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const tok = await ensureDriveAccess();
       await uploadCloudBackup(tok, w.meta.kind, w.secret, password);
     },
-    cloudBackupRestore: async (password) => {
+    cloudBackupFind: async () => {
       const tok = await ensureDriveAccess();
-      const restored = await restoreCloudBackup(tok, password);
+      const json = await downloadCloudBackup(tok);
+      pendingDriveBackupRef.current = json;
+      return json ? parseCloudBackupAddress(json) : null;
+    },
+    cloudBackupRestore: async (password) => {
+      const pending = pendingDriveBackupRef.current;
+      const restored = pending
+        ? await restoreCloudBackupJson(pending, password)
+        : await restoreCloudBackup(await ensureDriveAccess(), password);
       const w = await saveLocalWalletSecret(restored.kind, restored.secret);
+      pendingDriveBackupRef.current = null;
       openWalletRecord(w);
     },
     cloudBackupDelete: async () => deleteCloudBackup(await ensureDriveAccess()),

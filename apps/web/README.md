@@ -1,8 +1,15 @@
 # LuminaSouls DEX — Web App
 
-Responsive web app for the LuminaSouls DEX. **Ethereum Sepolia testnet only**
-(chainId `11155111`); Ethereum mainnet is shown read-only and trading/value
-transfer there is hard-locked (`assertTradingChain` guards every write path).
+Responsive web app for the LuminaSouls DEX. **Robinhood Chain Testnet only**
+(chainId `46630`, RPC `https://rpc.testnet.chain.robinhood.com`, explorer
+`https://explorer.testnet.chain.robinhood.com`, gas faucet
+`https://faucet.testnet.chain.robinhood.com`, gas currency ETH);
+trading/value transfer on any other network is hard-locked
+(`assertTradingChain` guards every write path). Contracts are not
+deployed on Robinhood Chain Testnet yet: all contract addresses default
+to zero (unpublished) and must be injected via `VITE_*` env vars after
+deployment, so until then `isDeployed=false` and the app runs the
+clearly labeled local simulator.
 Arabic RTL by default with an English toggle. Purple/gold cosmic brand,
 matching the mobile app's design tokens.
 
@@ -29,7 +36,7 @@ AMM simulator** persisted in `localStorage`, clearly labeled
 «وضع تجريبي — محاكاة» everywhere relevant:
 
 - Tokens SOUL / ETH / WETH / tUSDC / tUSDT / tDAI / tWBTC / tLINK (+ demo
-  launch tokens), pools seeded at **1 SOUL = 1 Sepolia ETH = 3,000 tUSDC**
+  launch tokens), pools seeded at **1 SOUL = 1 ETH = 3,000 tUSDC**
   (ETH ref 3,000), 2.5% fee to the project wallet shown in swap, multi-hop
   quotes, add/remove liquidity, faucet (1h cooldown).
 - Staking tiers flex/30/60/90/120 days, APR 5/12/20/30/45%, points
@@ -56,11 +63,14 @@ setting). ABIs live in `src/abi/` and mirror the mobile app / contracts.
 Copy `.env.example` to `.env` and fill public addresses after deployment:
 
 ```bash
-VITE_SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
+VITE_ROBINHOOD_RPC_URL=https://rpc.testnet.chain.robinhood.com
 VITE_OWNER_ADDRESS=0xb8f3e17e51ba0fe1fe927a1a0c3f11000cc271f6
 VITE_FACTORY_ADDRESS=0x…
 VITE_ROUTER_ADDRESS=0x…
-# … faucet, tokens, points, staking, checkin, tokenFactory, launchpad, locker
+# … faucet, faucetV2, soul, weth, tusdc, tusdt, tdai, twbtc, tlink,
+# points, staking, checkin, tokenFactory, launchpad, locker, moderation,
+# escrow, badges, futures, fusdt (all VITE_<NAME>_ADDRESS), plus
+# VITE_DEPLOYMENT_BLOCK=<deployment block on Robinhood Chain Testnet>
 ```
 
 Core DEX is considered deployed when factory + router are set; rewards /
@@ -118,7 +128,7 @@ src/state/     AppContext (lang, hash routing, wallet, demo state, toasts)
 src/components/ token picker, chart (SVG), badges, states
 src/pages/     Home, Trade, Pools, Stake, Launch, Rewards, Wallet,
                About (من نحن), Admin, Settings
-public/        Sepolia testnet promo image + favicon
+public/        favicon + brand images
 ```
 
 Official links: https://luminasouls.xyz ·
@@ -133,7 +143,7 @@ only work as real HTTP response headers. Configure your static host / nginx
 with at least:
 
 ```
-Content-Security-Policy: default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' data:; connect-src 'self' https://ethereum-sepolia-rpc.publicnode.com https://ethereum-rpc.publicnode.com https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+Content-Security-Policy: default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' data:; connect-src 'self' https://rpc.testnet.chain.robinhood.com https://ethereum-rpc.publicnode.com https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
 Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
