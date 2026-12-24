@@ -482,6 +482,7 @@ export function localizeError(t: Dict, msg: string): string {
   if (has('InsufficientFaucetBalance', 'FAUCET_EMPTY')) return t.faucetEmpty;
   if (has('CooldownActive', 'COOLDOWN')) return t.faucetWait;
   // LuminaFutures contract errors (live Robinhood Chain Testnet futures).
+  if (has('StalePrice')) return t.futuresPriceSyncing;
   if (has('FaucetCooldown')) return t.futuresFaucetWait;
   if (has('BadSlTp')) return t.slTpInvalid;
   if (has('BadLeverage')) return t.futuresInvalidLeverageLive;

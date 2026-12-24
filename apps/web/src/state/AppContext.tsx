@@ -188,6 +188,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     const msg = parts.join(' | ');
     const has = (...needles: string[]) => needles.some((n) => msg.includes(n));
+    if (has('StalePrice')) return t('futuresPriceSyncing');
+    if (has('FaucetCooldown')) return t('futuresFaucet');
     if (has('MAINNET_LOCKED')) return t('mainnetLocked');
     if (has('TransferFromFailed', '0x7939f424', 'ERC20InsufficientAllowance', 'ERC20InsufficientBalance', 'TRANSFER_FROM_FAILED')) return t('transferFromFailed');
     if (has('ApproveFailed', 'ALLOWANCE_FAILED')) return t('allowanceFailed');

@@ -46,6 +46,15 @@
 //   ROBINHOOD_RPC_URL    default: https://rpc.testnet.chain.robinhood.com
 //   KEEPER_INTERVAL_SEC  loop interval, default 30.
 //   PRICE_DEVIATION_PCT  send threshold in percent, default 0.1.
+//   KEEPER_CYCLE_TIMEOUT_SEC  hard cap per cycle, default 120. RPC
+//                        reads / tx.wait have no built-in timeout; a
+//                        hung cycle would stall the loop silently,
+//                        prices would go stale (>300s) and every
+//                        open/close would revert StalePrice — the
+//                        exact outage of 2026-12-24. A timed-out
+//                        cycle is logged and the loop continues.
+//   KEEPER_HEARTBEAT_FILE  optional path touched after every cycle
+//                        (watchdog / monitoring can check its age).
 //   KEEPER_MAX_AGE_SEC   heartbeat: resync a market whose on-chain
 //                        price is older than this even inside the
 //                        deviation threshold, default 150. The v2
@@ -64,6 +73,7 @@
 // price (e.g. a BTC long entered at 97,400). That is the correct live
 // price doing its job, but do the first sync deliberately.
 import { ethers } from "ethers";
+import { writeFileSync } from "node:fs";
 
 const DEFAULT_FUTURES = "0xAE38c944969E9297083d1792aaA73fA4A00efD15";
 const DEFAULT_RPC = "https://rpc.testnet.chain.robinhood.com";
@@ -114,6 +124,8 @@ const opts = {
   thresholdPct: Number(process.env.PRICE_DEVIATION_PCT || 0.1),
   intervalSec: Number(process.env.KEEPER_INTERVAL_SEC || 30),
   maxAgeSec: Number(process.env.KEEPER_MAX_AGE_SEC || 150),
+  cycleTimeoutSec: Number(process.env.KEEPER_CYCLE_TIMEOUT_SEC || 120),
+  heartbeatFile: process.env.KEEPER_HEARTBEAT_FILE || "", 
   durationSec: 0,
 };
 const tIdx = args.indexOf("--threshold");
@@ -133,6 +145,7 @@ if (args.includes("--help") || args.includes("-h")) {
 if (!(opts.thresholdPct >= 0)) throw new Error("bad --threshold / PRICE_DEVIATION_PCT");
 if (!(opts.intervalSec >= 5)) throw new Error("KEEPER_INTERVAL_SEC must be >= 5");
 if (!(opts.maxAgeSec >= 30)) throw new Error("KEEPER_MAX_AGE_SEC must be >= 30");
+if (!(opts.cycleTimeoutSec >= 30)) throw new Error("KEEPER_CYCLE_TIMEOUT_SEC must be >= 30");
 if (!(opts.durationSec >= 0)) throw new Error("bad --duration");
 
 // ------------------------------------------------------------ fetching
@@ -348,6 +361,22 @@ function fmt(price8) {
   return n >= 100 ? n.toFixed(2) : n >= 1 ? n.toFixed(4) : n.toFixed(6);
 }
 
+function withTimeout(promise, sec, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`${label} timed out after ${sec}s — continuing loop`)),
+      sec * 1000,
+    );
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+function heartbeat() {
+  if (!opts.heartbeatFile) return;
+  try { writeFileSync(opts.heartbeatFile, new Date().toISOString() + "\n"); }
+  catch (e) { console.warn(`[keeper] heartbeat write failed: ${e.message}`); }
+}
+
 // ---------------------------------------------------------------- main
 async function main() {
   const rpcUrl = process.env.ROBINHOOD_RPC_URL || DEFAULT_RPC;
@@ -391,7 +420,8 @@ async function main() {
   }
 
   if (opts.dryRun || opts.once) {
-    await cycle(contract, signer);
+    await withTimeout(cycle(contract, signer), opts.cycleTimeoutSec, "cycle");
+    heartbeat();
     return;
   }
   const deadline = opts.durationSec > 0 ? Date.now() + opts.durationSec * 1000 : Infinity;
@@ -401,14 +431,26 @@ async function main() {
   );
   let stopping = false;
   process.on("SIGINT", () => { stopping = true; console.log("\n[keeper] stopping after current cycle…"); });
+  process.on("SIGTERM", () => { stopping = true; console.log("\n[keeper] SIGTERM — stopping after current cycle…"); });
+  // A stray rejected promise must never kill price sync silently.
+  process.on("unhandledRejection", (e) =>
+    console.error(`[keeper] unhandledRejection (continuing): ${e && e.message ? e.message : e}`));
   while (!stopping && Date.now() < deadline) {
     try {
-      await cycle(contract, signer);
+      await withTimeout(cycle(contract, signer), opts.cycleTimeoutSec, "cycle");
     } catch (e) {
       console.error(`[keeper] cycle failed: ${e.message}`);
     }
-    const waitMs = Math.min(opts.intervalSec * 1000, deadline - Date.now());
-    if (!stopping && waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+    heartbeat();
+    // Interruptible wait: SIGTERM/SIGINT must stop promptly so the
+    // watchdog wrapper can restart immediately, not after up to
+    // intervalSec of stale-price time.
+    let waitMs = Math.min(opts.intervalSec * 1000, deadline - Date.now());
+    while (!stopping && waitMs > 0) {
+      const step = Math.min(500, waitMs);
+      await new Promise((r) => setTimeout(r, step));
+      waitMs -= step;
+    }
   }
   if (opts.durationSec > 0) console.log("[keeper] bounded run finished.");
 }

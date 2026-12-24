@@ -16,6 +16,21 @@ import {
 export * from './math';
 
 export const futuresAbi = [
+  // Contract errors: without these viem cannot decode the revert and
+  // the UI can only show a generic "حدث خطأ" (e.g. StalePrice when the
+  // keeper price sync lags — the exact open/close failure of 2026-12-24).
+  { type: 'error', name: 'StalePrice', inputs: [{ name: 'marketId', type: 'uint256' }, { name: 'updatedAt', type: 'uint256' }] },
+  { type: 'error', name: 'InsufficientBalance', inputs: [] },
+  { type: 'error', name: 'BadSlTp', inputs: [] },
+  { type: 'error', name: 'BadLeverage', inputs: [] },
+  { type: 'error', name: 'BadMarket', inputs: [] },
+  { type: 'error', name: 'FaucetCooldown', inputs: [{ name: 'readyAt', type: 'uint256' }] },
+  { type: 'error', name: 'PositionNotOpen', inputs: [] },
+  { type: 'error', name: 'NotPositionOwner', inputs: [] },
+  { type: 'error', name: 'TriggerNotCrossed', inputs: [] },
+  { type: 'error', name: 'NotLiquidatable', inputs: [] },
+  { type: 'error', name: 'BadFraction', inputs: [] },
+  { type: 'error', name: 'ZeroAmount', inputs: [] },
   { type: 'function', name: 'claimFaucet', stateMutability: 'nonpayable', inputs: [], outputs: [] },
   { type: 'function', name: 'openPosition', stateMutability: 'nonpayable',
     inputs: [{ name: 'marketId', type: 'uint256' }, { name: 'isLong', type: 'bool' }, { name: 'margin', type: 'uint256' }, { name: 'leverage', type: 'uint256' }, { name: 'stopLoss', type: 'uint256' }, { name: 'takeProfit', type: 'uint256' }],
