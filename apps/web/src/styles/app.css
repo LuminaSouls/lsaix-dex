@@ -335,7 +335,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); min
   background: linear-gradient(180deg, var(--card-2), var(--bg-2));
   border-left: 1px solid rgba(245, 196, 81, 0.45);
   box-shadow: var(--shadow-pop);
-  padding: var(--sp-4); padding-bottom: calc(var(--sp-6) + env(safe-area-inset-bottom, 0px));
+  padding: var(--sp-4); /* Raised well above the phone navigation bar: تسجيل الخروج is never under it. */
+  padding-bottom: calc(var(--sp-6) + 64px + env(safe-area-inset-bottom, 0px));
   transform: translateX(105%); visibility: hidden;
   transition: transform 240ms ease, visibility 0s linear 240ms;
 }

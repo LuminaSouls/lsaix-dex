@@ -13,9 +13,9 @@ import {
 import { setAutoAccount } from '../lib/wallet';
 import {
   accountFromSecret, deleteSavedWallet, hasSavedWallet, hasWalletPassword,
-  migrateLegacyWallet, openSavedWallet, readSavedSecret, saveWalletSecret,
-  savedWalletMeta, setWalletPassword, verifyWalletPassword,
-  type SecretKind, type WalletSecret,
+  listSavedWallets, migrateLegacyWallet, openSavedWallet, readSavedSecret,
+  saveWalletSecret, savedWalletMeta, setWalletPassword, verifyWalletPassword,
+  type SavedWalletMeta, type SecretKind, type WalletSecret,
 } from '../lib/localWallet';
 import { readBalances, readPoints, readPools, readStaking, type OnchainPoolView, type OnchainStaking } from '../lib/onchain';
 import {
@@ -73,6 +73,13 @@ interface AppCtx {
    *  could not be decrypted/validated. */
   walletStatus: 'loading' | 'none' | 'saved' | 'open' | 'error';
   savedAddress: Address | null; walletKind: SecretKind | null;
+  /** Every saved wallet on this device (active first), fully separate. */
+  wallets: SavedWalletMeta[];
+  /** Switch the open wallet to another saved wallet. */
+  switchWallet: (address: string) => Promise<void>;
+  /** Add-wallet flow (create/restore) while a wallet is open. */
+  addingWallet: boolean;
+  startAddWallet: () => void; cancelAddWallet: () => void;
   /** Validate + save + open a created/recovered wallet secret. */
   saveWallet: (kind: SecretKind, secret: string, password?: string) => Promise<Address>;
   openSaved: () => Promise<void>;
@@ -258,6 +265,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     () => savedWalletMeta()?.address ?? null);
   const [walletKind, setWalletKind] = useState<SecretKind | null>(
     () => savedWalletMeta()?.kind ?? null);
+  const [wallets, setWallets] = useState<SavedWalletMeta[]>(() => listSavedWallets());
+  const [addingWallet, setAddingWallet] = useState(false);
   const walletGenRef = useRef(0);
   const applyAccount = useCallback((account: { address: Address } | null) => {
     const next = account?.address ?? null;
@@ -293,6 +302,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const meta = savedWalletMeta();
     setSavedAddress(meta?.address ?? null);
     setWalletKind(meta?.kind ?? null);
+    setWallets(listSavedWallets());
     return meta;
   }, []);
   useEffect(() => {
@@ -338,20 +348,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (password) await setWalletPassword(account.address, password);
     walletGenRef.current += 1;
     refreshSavedMeta();
+    setAddingWallet(false);
     applyAccount(account);
     setWalletStatus('open');
     return account.address;
   }, [applyAccount, refreshSavedMeta]);
-  const openSaved = useCallback(async () => {
+  const openSaved = useCallback(async (target?: string) => {
     try { localStorage.removeItem('lsaix.walletLocked.v1'); } catch { /* ignore */ }
     const gen = ++walletGenRef.current;
-    const account = await openSavedWallet();
+    const account = await openSavedWallet(target);
     if (gen !== walletGenRef.current) return;
     if (!account) { setWalletStatus('none'); throw new Error('NO_WALLET'); }
     refreshSavedMeta();
+    setAddingWallet(false);
     applyAccount(account);
     setWalletStatus('open');
   }, [applyAccount, refreshSavedMeta]);
+  const switchWallet = useCallback(
+    (target: string) => openSaved(target), [openSaved]);
   const connect = useCallback(async () => {
     if (address) return;
     if (hasSavedWallet()) {
@@ -365,15 +379,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     go('settings');
   }, [address, openSaved, t, toast, errText, go]);
   const disconnect = useCallback(() => {
-    // Sign-out DELETES the wallet from this device: the encrypted
-    // copy, its password verifier, the device key, legacy copies,
-    // this wallet's local tx history and profile. The Google Drive
-    // backup is untouched and stays on Drive; coming back is by
-    // recovery phrase/private key or that Drive backup. Callers
-    // warn before calling this (Drawer / wallet page).
+    // Sign-out DELETES only the open wallet from this device; other
+    // saved wallets stay fully separate and the next one opens. The
+    // Google Drive backup is untouched. Callers warn first.
     const leaving = addressRef.current;
     walletGenRef.current += 1;
-    deleteSavedWallet();
+    const promoted = leaving ? deleteSavedWallet(leaving) : deleteSavedWallet();
     if (leaving) {
       saveUserProfile(profileAccountKey(leaving), EMPTY_PROFILE);
       setAllTxs((prev) => {
@@ -383,11 +394,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     }
-    applyAccount(null);
-    setOnchainBalances(null); setOnchainPoints(null);
-    setOnchainPools(null); setOnchainStaking(null);
+    setAddingWallet(false);
     refreshSavedMeta();
-    setWalletStatus('none');
+    if (promoted) {
+      void openSavedWallet(promoted.address).then((account) => {
+        if (account) { applyAccount(account); setWalletStatus('open'); }
+        else { applyAccount(null); setWalletStatus('saved'); }
+      }).catch(() => { applyAccount(null); setWalletStatus('error'); });
+    } else {
+      applyAccount(null);
+      setOnchainBalances(null); setOnchainPoints(null);
+      setOnchainPools(null); setOnchainStaking(null);
+      setWalletStatus('none');
+    }
   }, [applyAccount, refreshSavedMeta]);
   const revealSecret = useCallback(async (password?: string): Promise<WalletSecret> => {
     if (!address) throw new Error('NO_WALLET');
@@ -512,6 +531,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     invalidCodeAttempts: chainInvalidAttempts,
     refreshModeration, doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,
     walletStatus, savedAddress, walletKind, saveWallet, openSaved, revealSecret,
+    wallets, switchWallet, addingWallet,
+    startAddWallet: () => setAddingWallet(true),
+    cancelAddWallet: () => setAddingWallet(false),
     userProfile, saveUserProfile: saveProfile,
   }), [lang, setLang, t, route, go, section, address, chainId, connecting,
     connect, disconnect, switchChain, isOwner, onchainBalances, onchainPoints, onchainPools, onchainStaking,
@@ -519,7 +541,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     modRecord, escrowCase, warnDismissed, chainInvalidAttempts, refreshModeration,
     doModAction, doConfiscate, doSubmitAppeal, doEscrowAdmin,
     walletStatus, savedAddress, walletKind, saveWallet, openSaved, revealSecret,
-        userProfile, saveProfile]);
+    wallets, switchWallet, addingWallet, userProfile, saveProfile]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

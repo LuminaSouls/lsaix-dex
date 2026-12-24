@@ -9,6 +9,7 @@ import { formatUnits, type Address } from 'viem';
 import {
   boundedInt, downloadText, generatePromoCode, isAddressLike, isTxHash,
 } from '../lib/security';
+import { normalizePasswordText } from '../lib/passwordText';
 import {
   rankEntries, eligibleBelowTop500, drawRandomWinners,
   listHashOf, seedCommitmentOf, toCsv, LB_CONFIG_KEY, DEFAULT_LB_CONFIG,
@@ -572,7 +573,7 @@ export function WalletPage() {
                     // Sign-out deletes the wallet from this device
                     // (Drive backup untouched) — warn first.
                     if (window.confirm(ar
-                      ? 'تسجيل الخروج يحذف المحفظة من هذا الجهاز تلقائيًا: النسخة المشفرة وكلمة سرها وبياناتها. نسخة Google Drive (إن وجدت) تبقى على Drive كما هي. العودة بعبارة الاسترداد أو المفتاح الخاص أو نسخة Drive.'
+                      ? 'تسجيل الخروج يحذف المحفظة المفتوحة الآن فقط من هذا الجهاز: نسختها المشفرة وكلمة سرها وبياناتها، وباقي محافظك المحفوظة تبقى كما هي. نسخة Google Drive (إن وجدت) تبقى على Drive. العودة لهذه المحفظة بعبارة الاسترداد أو المفتاح الخاص أو نسخة Drive.'
                       : 'Signing out automatically deletes the wallet from this device: the encrypted copy, its password and its data. Your Google Drive backup (if any) stays on Drive untouched. Return with your recovery phrase, private key, or the Drive backup.')) {
                       disconnect();
                     }
@@ -1690,11 +1691,11 @@ export function SettingsPage() {
               <p className="small danger">
                 {t(walletPasswordError(changeNew) === 'WALLET_PASSWORD_TOO_WEAK'
                   ? 'walletPasswordWeak' : 'walletPasswordShort')}</p>)}
-            {!!changeNew2 && changeNew !== changeNew2 && (
+            {!!changeNew2 && normalizePasswordText(changeNew) !== normalizePasswordText(changeNew2) && (
               <p className="small danger">{t('walletPasswordMismatch')}</p>)}
             <button className="btn primary block"
               disabled={!changeOld || !!walletPasswordError(changeNew)
-                || changeNew !== changeNew2}
+                || normalizePasswordText(changeNew) !== normalizePasswordText(changeNew2)}
               onClick={() => void changeWalletPassword(address, changeOld, changeNew)
                 .then(() => {
                   setChangeOld(''); setChangeNew(''); setChangeNew2('');
@@ -1728,11 +1729,11 @@ export function SettingsPage() {
                 <p className="small danger">
                   {t(walletPasswordError(exportPassword) === 'WALLET_PASSWORD_TOO_WEAK'
                     ? 'walletPasswordWeak' : 'walletPasswordShort')}</p>)}
-              {!!exportPassword2 && exportPassword !== exportPassword2 && (
+              {!!exportPassword2 && normalizePasswordText(exportPassword) !== normalizePasswordText(exportPassword2) && (
                 <p className="small danger">{t('walletPasswordMismatch')}</p>)}
               <button className="btn primary block"
                 disabled={!!walletPasswordError(exportPassword)
-                  || exportPassword !== exportPassword2}
+                  || normalizePasswordText(exportPassword) !== normalizePasswordText(exportPassword2)}
                 onClick={() => void setWalletPassword(address, exportPassword)
                   .then(() => {
                     setPasswordTick((n) => n + 1);
