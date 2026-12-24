@@ -41,6 +41,7 @@ const prefetch = (r: Route) => { void PREFETCH[r]?.(); };
 import { OfficialFooterLinks } from './components/OfficialLinks';
 import { LegalLinks } from './components/Legal';
 import { Drawer, HamburgerButton } from './components/Drawer';
+import { uidForAddress } from './lib/uid';
 
 const NAV: { route: Route; key: MsgKey; icon: NavIconName; tab?: boolean; primary?: boolean }[] = [
   { route: 'home', key: 'navHome', icon: 'home' },
@@ -57,10 +58,12 @@ const NAV: { route: Route; key: MsgKey; icon: NavIconName; tab?: boolean; primar
 ];
 
 function Shell() {
-  const { t, route, section, go, address, isOwner, modRecord, walletStatus } = useApp();
+  const app = useApp();
+  const { t, route, section, go, address, isOwner, modRecord, walletStatus } = app;
   const [gateDismissed, setGateDismissed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [lastDrawerKey, setLastDrawerKey] = useState<string | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   // Drawer deep-link: scroll to the targeted section after the page renders.
   useEffect(() => {
     if (!section) return undefined;
@@ -79,7 +82,7 @@ function Shell() {
   // Start screen: no saved wallet on this device -> create/recover
   // first (exploring as guest stays possible). A saved wallet opens
   // automatically on load, so it never sees this gate.
-  const showGate = !gateDismissed && (walletStatus === 'none' || walletStatus === 'error');
+  const showGate = app.addingWallet || (!gateDismissed && (walletStatus === 'none' || walletStatus === 'error'));
   const banned = modRecord?.status === 2;
   const nav = NAV.filter((n) => n.route !== 'admin' || showAdmin);
   return (
@@ -102,9 +105,12 @@ function Shell() {
             <span className="net-pill hide-phone"><span className="dot" />Robinhood Chain</span>
             <LanguageSelect />
             {address ? (
-              <button className="btn sm" onClick={() => go('wallet')} title={address}>
+              <button className="btn sm" onClick={() => setSwitcherOpen(true)} title={address}
+                aria-haspopup="dialog"
+                aria-label={app.lang === 'ar' ? 'تبديل المحفظة' : 'Switch wallet'}>
                 <span className="dot" style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--success)', display: 'inline-block' }} />
                 <span className="mono">{shortAddr(address)}</span>
+                <span aria-hidden style={{ color: 'var(--gold)', fontWeight: 900 }}>▾</span>
               </button>
             ) : (
               <button className="btn primary sm" onClick={() => go('settings')}>
@@ -158,7 +164,54 @@ function Shell() {
       </nav>
       {showGate && (
         <div className="wallet-gate" role="dialog" aria-modal="true" aria-label={t('loginTitle')}>
-          <WalletStartCard gate onDone={() => setGateDismissed(true)} />
+          <WalletStartCard gate onDone={() => { setGateDismissed(true); app.cancelAddWallet(); }}
+            onCancel={app.addingWallet ? () => app.cancelAddWallet() : undefined} />
+        </div>
+      )}
+      {switcherOpen && address && (
+        <div className="modal-back" onClick={() => setSwitcherOpen(false)}
+          style={{ alignItems: 'flex-end', paddingBottom: 'calc(36px + env(safe-area-inset-bottom, 0px))' }}>
+          <div className="modal tx-modal" role="dialog" aria-modal="true"
+            aria-label={app.lang === 'ar' ? 'محافظي' : 'My wallets'}
+            onClick={(e) => e.stopPropagation()} style={{ maxHeight: '82dvh', overflowY: 'auto' }}>
+            <h2>{app.lang === 'ar' ? 'محافظي' : 'My wallets'}</h2>
+            <p className="small muted">{app.lang === 'ar'
+              ? 'كل محفظة منفصلة تمامًا: رصيدها ومعاملاتها ورقمها السري. دوس على أي محفظة للتبديل إليها.'
+              : 'Each wallet is fully separate: its balance, history and password. Tap a wallet to switch to it.'}</p>
+            <div style={{ display: 'grid', gap: 8, margin: '12px 0' }}>
+              {(app.wallets.length ? app.wallets : []).map((w) => {
+                const active = address.toLowerCase() === w.address.toLowerCase();
+                return (
+                  <button key={w.address} type="button"
+                    className={`btn${active ? ' primary' : ' ghost'} block`}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => {
+                      setSwitcherOpen(false);
+                      void app.switchWallet(w.address)
+                        .catch((e) => app.toast(app.errText(e), 'err'));
+                    }}
+                    style={{ textAlign: 'start', height: 'auto', padding: '10px 14px' }}>
+                    <span className="mono">{active ? '✓ ' : ''}{shortAddr(w.address)}</span>
+                    {!!uidForAddress(w.address) && (
+                      <span className="small"> · UID: {uidForAddress(w.address)}</span>)}
+                    <span className="xs mono" dir="ltr"
+                      style={{ display: 'block', overflowWrap: 'anywhere', opacity: 0.75 }}>
+                      {w.address}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" className="btn primary block"
+              onClick={() => { setSwitcherOpen(false); app.startAddWallet(); }}>
+              {app.lang === 'ar' ? '＋ إضافة محفظة جديدة أو استعادتها' : '＋ Add or restore a wallet'}
+            </button>
+            <p className="small" style={{ color: 'var(--warn, #f5c451)' }}>{app.lang === 'ar'
+              ? '⚠️ لا تُدخل عبارة استرداد أو مفتاح محفظة OKX أو MetaMask أو أي محفظة أخرى. أنشئ محفظة جديدة هنا، أو استعد محفظة LuminaSouls فقط.'
+              : '⚠️ Do not enter a recovery phrase or key from OKX, MetaMask or any other wallet. Create a new wallet here, or restore a LuminaSouls wallet only.'}</p>
+            <button type="button" className="btn ghost block"
+              onClick={() => setSwitcherOpen(false)}>{t('back')}</button>
+          </div>
         </div>
       )}
       <Drawer key={walletKey} open={drawerOpen} onClose={() => setDrawerOpen(false)}

@@ -4,6 +4,7 @@ import { isAddress, type Address, type Hex, type LocalAccount } from 'viem';
 import { sha256 } from '@noble/hashes/sha256';
 import { encryptSecret, decryptSecret, encryptWithRawKey, decryptWithRawKey, bytesToB64, b64ToBytes, type EncryptedBlob, type RawKeyBlob } from './crypto';
 import { getRandomBytesAsync } from 'expo-crypto';
+import { normalizePasswordText } from './passwordText';
 
 export type SecretKind = 'mnemonic' | 'privateKey';
 export interface WalletMeta { address: Address; kind: SecretKind; createdAt: number; }
@@ -311,7 +312,112 @@ export async function saveLocalWalletSecret(
   await setSecure(LOCAL_KEYS.key, bytesToB64(deviceKey));
   await setSecure(LOCAL_KEYS.blob, JSON.stringify(blob));
   await setSecure(LOCAL_KEYS.meta, JSON.stringify(meta));
+  // This wallet is the active one now: drop any preserved copy of the
+  // same address so the wallet list never shows it twice.
+  await removePreservedBackup(account.address).catch(() => undefined);
   return { meta, account, secret: normalized, created: !existing };
+}
+
+
+/* ---------------- Multiple separate wallets ----------------
+ * The active wallet lives in the LOCAL_KEYS slot; every other saved
+ * wallet is kept as its own encrypted preserved copy (per address,
+ * own random device key). Adding/restoring a wallet never destroys
+ * the previous one — it moves to the preserved list — and switching
+ * swaps the two slots. Each wallet keeps its own password verifier,
+ * profile, activity and UID (all keyed by address elsewhere). */
+async function readBackupIndex(): Promise<string[]> {
+  try {
+    const raw = await SecureStore.getItemAsync(LOCAL_KEYS.backups);
+    const parsed = raw ? JSON.parse(raw) as unknown : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((a): a is string => isAddress(a as string)) : [];
+  } catch { return []; }
+}
+async function removePreservedBackup(address: string): Promise<void> {
+  const lower = address.toLowerCase();
+  await SecureStore.deleteItemAsync(LOCAL_KEYS.backup(lower));
+  const index = (await readBackupIndex()).filter((a) => a.toLowerCase() !== lower);
+  if (index.length) await setSecure(LOCAL_KEYS.backups, JSON.stringify(index));
+  else await SecureStore.deleteItemAsync(LOCAL_KEYS.backups);
+}
+async function readPreservedWallet(address: string): Promise<WalletRecord | null> {
+  const raw = await SecureStore.getItemAsync(LOCAL_KEYS.backup(address.toLowerCase()));
+  if (!raw) return null;
+  const rec = JSON.parse(raw) as { key: string; blob: RawKeyBlob; meta: WalletMeta };
+  const { kind, secret } = parseSecretPayload(
+    decryptWithRawKey(rec.blob, b64ToBytes(rec.key)));
+  const account = accountFromSecret(kind, secret);
+  if (!isAddress(rec.meta?.address) || rec.meta.kind !== kind
+    || account.address.toLowerCase() !== rec.meta.address.toLowerCase()
+    || account.address.toLowerCase() !== address.toLowerCase()) {
+    throw new Error('INVALID_BLOB');
+  }
+  return { meta: rec.meta, account, secret, created: false };
+}
+
+/** Every saved wallet on this device: active first, then the others. */
+export async function listLocalWallets(): Promise<WalletMeta[]> {
+  const out: WalletMeta[] = [];
+  const seen = new Set<string>();
+  const active = await loadLocalMeta();
+  if (active) { out.push(active); seen.add(active.address.toLowerCase()); }
+  for (const address of await readBackupIndex()) {
+    if (seen.has(address.toLowerCase())) continue;
+    try {
+      const raw = await SecureStore.getItemAsync(LOCAL_KEYS.backup(address.toLowerCase()));
+      if (!raw) continue;
+      const meta = (JSON.parse(raw) as { meta: WalletMeta }).meta;
+      if (isAddress(meta?.address)
+        && (meta.kind === 'mnemonic' || meta.kind === 'privateKey')
+        && meta.address.toLowerCase() === address.toLowerCase()) {
+        out.push(meta); seen.add(address.toLowerCase());
+      }
+    } catch { /* skip unreadable entry; never invent a wallet */ }
+  }
+  return out;
+}
+
+/** Open a saved wallet by address, making it the active one. The
+ *  previously active wallet is preserved encrypted, fully separate. */
+export async function switchLocalWallet(address: string): Promise<WalletRecord> {
+  if (!isAddress(address)) throw new Error('NO_WALLET');
+  const active = await readLocalWallet().catch(() => null);
+  if (active && active.account.address.toLowerCase() === address.toLowerCase()) {
+    return active;
+  }
+  const target = await readPreservedWallet(address);
+  if (!target) throw new Error('NO_WALLET');
+  // saveLocalWalletSecret preserves the current active wallet first,
+  // then removes the target's preserved copy (it is active now).
+  return saveLocalWalletSecret(target.meta.kind, target.secret, {
+    createdAt: target.meta.createdAt,
+  });
+}
+
+/** Delete ONE saved wallet from this device. Deleting the active
+ *  wallet promotes the next saved wallet (returned open); deleting
+ *  any other wallet leaves the active one untouched. Returns the
+ *  newly active wallet, or null when none remain. */
+export async function deleteOneLocalWallet(
+  address: string,
+): Promise<WalletRecord | null> {
+  if (!isAddress(address)) return readLocalWallet().catch(() => null);
+  const activeMeta = await loadLocalMeta();
+  if (!activeMeta || activeMeta.address.toLowerCase() !== address.toLowerCase()) {
+    await removePreservedBackup(address);
+    return readLocalWallet().catch(() => null);
+  }
+  await SecureStore.deleteItemAsync(LOCAL_KEYS.blob);
+  await SecureStore.deleteItemAsync(LOCAL_KEYS.meta);
+  await SecureStore.deleteItemAsync(LOCAL_KEYS.key);
+  const next = (await readBackupIndex())[0];
+  if (!next) return null;
+  const promoted = await readPreservedWallet(next).catch(() => null);
+  if (!promoted) return null;
+  return saveLocalWalletSecret(promoted.meta.kind, promoted.secret, {
+    createdAt: promoted.meta.createdAt,
+  });
 }
 
 export async function deleteLocalWallet(): Promise<void> {
@@ -336,7 +442,7 @@ export async function deleteLocalWallet(): Promise<void> {
 export async function exportPasswordBackup(
   kind: SecretKind, secret: string, password: string,
 ): Promise<string> {
-  if (!password || password.length < 6) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
+  if (!password || normalizePasswordText(password).length < 6) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
   const account = accountFromSecret(kind, secret);
   const createdAt = Date.now();
   // One canonical envelope shared with the web app. Both the top-level

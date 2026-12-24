@@ -14,6 +14,7 @@ import {
   encryptDriveBackup, peekDriveBackupAddress, uploadDriveBackup, type DriveBackupPayload,
 } from '../lib/driveBackup';
 import { shortAddr } from '../lib/format';
+import { normalizePasswordText } from '../lib/passwordText';
 
 type Mode = 'choose' | 'phrase' | 'verify' | 'recover';
 type RecoverTab = 'phrase' | 'key' | 'drive';
@@ -28,8 +29,8 @@ type RecoverTab = 'phrase' | 'key' | 'drive';
  * address and the Drive backup. There is no delete button here:
  * signing out (drawer) removes the wallet from this device.
  */
-export function WalletStartCard({ gate = false, onDone }: {
-  gate?: boolean; onDone?: () => void;
+export function WalletStartCard({ gate = false, onDone, onCancel }: {
+  gate?: boolean; onDone?: () => void; onCancel?: () => void;
 }) {
   const app = useApp();
   const { t, lang, toast, errText, address, walletStatus, savedAddress } = app;
@@ -54,6 +55,7 @@ export function WalletStartCard({ gate = false, onDone }: {
   const [phraseInput, setPhraseInput] = useState('');
   const [keyInput, setKeyInput] = useState('');
   const [drivePassword, setDrivePassword] = useState('');
+  const [drivePassword2, setDrivePassword2] = useState('');
   const [drivePayload, setDrivePayload] = useState<DriveBackupPayload | null>(null);
   // Drive restore order: Google sign-in first, find the wallet, THEN
   // ask for the registered backup password. Ciphertext held in memory.
@@ -132,7 +134,10 @@ export function WalletStartCard({ gate = false, onDone }: {
     setDrivePayload(await decryptDriveBackup(driveJson, drivePassword));
   });
   const driveUpload = () => run(async () => {
-    if (drivePassword.length < 8) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
+    if (normalizePasswordText(drivePassword).length < 8) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
+    if (normalizePasswordText(drivePassword) !== normalizePasswordText(drivePassword2)) {
+      throw new Error('WALLET_PASSWORD_WRONG');
+    }
     // Uploading a backup exports the secret (encrypted), so it needs
     // the wallet password too, not only the Drive backup password.
     const secret = await app.revealSecret(walletPassword);
@@ -140,7 +145,7 @@ export function WalletStartCard({ gate = false, onDone }: {
     const payload = await encryptDriveBackup(
       { ...secret, address: address as string, createdAt: Date.now() }, drivePassword);
     await uploadDriveBackup(payload);
-    setDrivePassword('');
+    setDrivePassword(''); setDrivePassword2('');
     toast(t('driveDone'), 'ok');
   });
 
@@ -166,19 +171,36 @@ export function WalletStartCard({ gate = false, onDone }: {
 
         <h3 style={{ marginTop: 18 }}>{t('driveTitle')} <span className="badge warn">{t('driveOptional')}</span></h3>
         <p className="small muted">{t('driveNote')}</p>
+        <p className="small muted">{lang === 'ar'
+          ? 'كلمة سر نسخة Drive: اخترها الآن واكتبها مرتين، وهي اللي هتفتح النسخة عند الاستعادة. ممكن تكون مختلفة عن الرقم السري للمحفظة اللي عملته عند إنشائها — الخانتين اللي تحت مختلفتين.'
+          : 'Drive backup password: choose it now and type it twice; it opens the backup on restore. It may differ from the wallet PIN you set at creation — the two fields below are different.'}</p>
+        <label className="field"><span>{lang === 'ar'
+          ? '١) كلمة سر نسخة Drive (اخترها الآن)' : '1) Drive backup password (choose it now)'}</span>
+          <input className="input" type="password" maxLength={128} placeholder={t('drivePassword')}
+            aria-label={t('drivePassword')} value={drivePassword} autoComplete="new-password"
+            onChange={(e) => setDrivePassword(e.target.value)} /></label>
+        <label className="field"><span>{lang === 'ar'
+          ? 'أعد إدخال كلمة سر نسخة Drive' : 'Re-enter the Drive backup password'}</span>
+          <input className="input" type="password" maxLength={128} placeholder={t('drivePassword')}
+            aria-label={lang === 'ar' ? 'أعد إدخال كلمة سر نسخة Drive' : 'Re-enter the Drive backup password'}
+            value={drivePassword2} autoComplete="new-password"
+            onChange={(e) => setDrivePassword2(e.target.value)} /></label>
+        {!!drivePassword2
+          && normalizePasswordText(drivePassword) !== normalizePasswordText(drivePassword2) && (
+          <p className="small danger">{t('walletPasswordMismatch')}</p>)}
         {hasWalletPassword(address) && (
-          <label className="field"><span>{t('walletPasswordEnter')}</span>
+          <label className="field"><span>{lang === 'ar'
+            ? '٢) الرقم السري للمحفظة (اللي عملته عند إنشائها) — للتأكيد فقط'
+            : '2) Wallet PIN (set at creation) — confirmation only'}</span>
             <input className="input" type="password" maxLength={128}
               placeholder={t('walletPasswordLabel')} aria-label={t('walletPasswordLabel')}
               value={walletPassword} autoComplete="current-password"
               onChange={(e) => setWalletPassword(e.target.value)} /></label>
         )}
         <div className="row wrap" style={{ justifyContent: 'center' }}>
-          <input className="input" type="password" maxLength={128} placeholder={t('drivePassword')}
-            aria-label={t('drivePassword')} value={drivePassword}
-            onChange={(e) => setDrivePassword(e.target.value)} style={{ maxWidth: 260 }} />
           <button className="btn"
-            disabled={busy || drivePassword.length < 8
+            disabled={busy || normalizePasswordText(drivePassword).length < 8
+              || normalizePasswordText(drivePassword) !== normalizePasswordText(drivePassword2)
               || (hasWalletPassword(address) && !walletPassword)}
             onClick={() => void driveUpload()}>{t('driveUpload')}</button>
           <button className="btn danger" disabled={busy} onClick={() => void run(async () => {
@@ -210,6 +232,14 @@ export function WalletStartCard({ gate = false, onDone }: {
                 const v = e.target.value.toUpperCase(); setRefCode(v);
                 try { localStorage.setItem('lsaix.pendingReferral.v1', v); } catch { /* ignore */ }
               }} /></label>
+          {!!onCancel && (<>
+            <p className="small muted">{lang === 'ar'
+              ? 'إضافة محفظة جديدة أو استعادتها — محافظك الحالية تبقى محفوظة ومنفصلة تمامًا، وتقدر تبدّل بينها من السهم جنب العنوان فوق.'
+              : 'Add or restore a wallet — your current wallets stay saved and fully separate; switch between them from the arrow next to the address at the top.'}</p>
+            <p className="small" style={{ color: 'var(--warn, #f5c451)' }}>{lang === 'ar'
+              ? '⚠️ لا تُدخل عبارة استرداد أو مفتاح محفظة OKX أو MetaMask أو أي محفظة أخرى.'
+              : '⚠️ Do not enter a recovery phrase or key from OKX, MetaMask or any other wallet.'}</p>
+          </>)}
           <div className="login-legal">
             <label className="consent-row">
               <input type="checkbox" checked={agreed}
@@ -218,7 +248,7 @@ export function WalletStartCard({ gate = false, onDone }: {
             </label>
             <LegalLinks />
           </div>
-          {savedAddress && walletStatus !== 'loading' && (
+          {savedAddress && walletStatus !== 'loading' && !onCancel && (
             <>
               <div className="kv">
                 <span className="k">{t('addressLabel')}</span>
@@ -236,7 +266,12 @@ export function WalletStartCard({ gate = false, onDone }: {
           <div style={{ height: 10 }} />
           <button className="btn big block" disabled={!agreed || busy}
             onClick={() => setMode('recover')}>{t('recoverWallet')}</button>
-          {gate && (
+          {onCancel ? (
+            <>
+              <div style={{ height: 10 }} />
+              <button className="btn ghost block" onClick={onCancel}>{t('back')}</button>
+            </>
+          ) : gate && (
             <>
               <div style={{ height: 10 }} />
               <button className="btn ghost block" onClick={onDone}>{t('exploreGuest')}</button>
@@ -323,7 +358,7 @@ export function WalletStartCard({ gate = false, onDone }: {
             <p className="small danger">
               {t(walletPasswordError(walletPassword) === 'WALLET_PASSWORD_TOO_WEAK'
                 ? 'walletPasswordWeak' : 'walletPasswordShort')}</p>)}
-          {!!walletPassword2 && walletPassword !== walletPassword2 && (
+          {!!walletPassword2 && normalizePasswordText(walletPassword) !== normalizePasswordText(walletPassword2) && (
             <p className="small danger">{t('walletPasswordMismatch')}</p>)}
           {(() => {
             try {
@@ -351,7 +386,7 @@ export function WalletStartCard({ gate = false, onDone }: {
           </div>
           <button className="btn primary big block" style={{ marginTop: 12 }}
             disabled={!verifyOk || busy || !!walletPasswordError(walletPassword)
-              || walletPassword !== walletPassword2}
+              || normalizePasswordText(walletPassword) !== normalizePasswordText(walletPassword2)}
             onClick={() => void run(async () => {
               await app.saveWallet('mnemonic', phrase, walletPassword);
               setPhrase(''); setWalletPassword(''); setWalletPassword2('');
@@ -371,6 +406,11 @@ export function WalletStartCard({ gate = false, onDone }: {
             <button type="button" className={`chip${tab === 'drive' ? ' active' : ''}`}
               onClick={() => setTab('drive')}>Google Drive · {t('driveOptional')}</button>
           </div>
+          {(tab === 'phrase' || tab === 'key') && (
+            <p className="small" style={{ color: 'var(--warn, #f5c451)' }}>{lang === 'ar'
+              ? '⚠️ لا تضع هنا عبارة أو مفتاح محفظة OKX أو MetaMask أو أي محفظة أخرى — محفظة LuminaSouls فقط. المحفظة المستعادة تُضاف منفصلة ومحافظك الحالية تبقى كما هي.'
+              : '⚠️ Do not put an OKX, MetaMask or any other wallet phrase/key here — LuminaSouls wallets only. The restored wallet is added separately; your current wallets stay untouched.'}</p>
+          )}
           {tab === 'phrase' && (
             <label className="field"><span>{t('recoverPhraseLabel')}</span>
               <textarea className="input mono" dir="ltr" rows={3} maxLength={512}
@@ -408,6 +448,9 @@ export function WalletStartCard({ gate = false, onDone }: {
                 <div className="notice ok">✓ {t('driveFoundWallet')}
                   {driveFoundAddress && <> · <span className="mono small" dir="ltr">
                     {shortAddr(driveFoundAddress)}</span></>}</div>
+                <p className="small muted">{lang === 'ar'
+                  ? 'دي كلمة سر نسخة Drive اللي اخترتها وقت رفع النسخة، وممكن تكون مختلفة عن الرقم السري للمحفظة اللي عملته عند إنشائها.'
+                  : 'This is the Drive backup password you chose when uploading the backup; it may differ from the wallet PIN you set at creation.'}</p>
                 <label className="field"><span>{t('driveEnterRegisteredPassword')}</span>
                   <input className="input" type="password" maxLength={128}
                     placeholder={t('drivePassword')} value={drivePassword} autoFocus
@@ -442,7 +485,9 @@ export function WalletStartCard({ gate = false, onDone }: {
           )}
           {(overwrites || (drivePayload && savedAddress
             && drivePayload.address.toLowerCase() !== savedAddress.toLowerCase())) && (
-            <div className="notice danger">⚠️ {t('overwriteWarn')}</div>)}
+            <div className="notice ok">{lang === 'ar'
+              ? 'المحفظة دي هتتضاف منفصلة، ومحافظك الحالية هتفضل محفوظة وتقدر تبدّل بينها من السهم جنب العنوان.'
+              : 'This wallet will be added separately; your current wallets stay saved and you can switch from the arrow next to the address.'}</div>)}
           <div className="confirm-actions">
             <button className="btn ghost" onClick={() => setMode('choose')}>{t('back')}</button>
             <button className="btn primary"

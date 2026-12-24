@@ -182,8 +182,8 @@ export function Drawer({ open, onClose, lastKey, onSelect }: {
             aria-label={t('signOutLock')} onClick={(e) => e.stopPropagation()}>
             <h2>⚠️ {t('signOutLock')}</h2>
             <p className="small">{ar
-              ? 'تسجيل الخروج يحذف المحفظة من هذا الجهاز تلقائيًا: النسخة المشفرة وكلمة سرها وبياناتها. نسخة Google Drive (إن وجدت) تبقى على Drive كما هي ولا تُمس. العودة تكون بعبارة الاسترداد أو المفتاح الخاص أو نسخة Drive — تأكد أنك حافظ عبارة الاسترداد قبل الخروج.'
-              : 'Signing out automatically deletes the wallet from this device: the encrypted copy, its password and its data. Your Google Drive backup (if any) stays on Drive untouched. You can return with your recovery phrase, private key, or the Drive backup — make sure you have saved the recovery phrase before leaving.'}</p>
+              ? 'تسجيل الخروج يحذف المحفظة المفتوحة الآن فقط من هذا الجهاز: نسختها المشفرة وكلمة سرها وبياناتها، وباقي محافظك المحفوظة تبقى كما هي. نسخة Google Drive (إن وجدت) تبقى على Drive ولا تُمس. العودة لهذه المحفظة بعبارة الاسترداد أو المفتاح الخاص أو نسخة Drive — تأكد أنك حافظ عبارة الاسترداد قبل الخروج.'
+              : 'Signing out deletes only the currently open wallet from this device: its encrypted copy, password and data. Your other saved wallets stay untouched. Your Google Drive backup (if any) stays on Drive. Return to this wallet with its recovery phrase, private key, or the Drive backup — make sure you have saved the recovery phrase before leaving.'}</p>
             <div className="tx-actions">
               <button className="btn ghost" onClick={() => setShowSignOut(false)}>{t('cancel')}</button>
               <button className="btn danger" onClick={() => {

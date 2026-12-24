@@ -16,6 +16,7 @@
 import {
   accountFromSecret, type SecretKind, type WalletSecret,
 } from './localWallet';
+import { normalizePasswordText, passwordVariants } from './passwordText';
 
 const GOOGLE_CLIENT_ID = (import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined)
   || '940494595333-pnilf9qk3jnd5dj0163dko12morvsv6i.apps.googleusercontent.com'; // public ID, project luminasouls-dex
@@ -48,7 +49,7 @@ async function deriveKey(password: string, salt: Uint8Array, iterations: number)
 export async function encryptDriveBackup(
   payload: DriveBackupPayload, password: string,
 ): Promise<string> {
-  if (password.length < 8) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
+  if (normalizePasswordText(password).length < 8) throw new Error('BACKUP_PASSWORD_TOO_SHORT');
   // Validate before encrypting so a corrupt secret is never backed up.
   const account = accountFromSecret(payload.kind, payload.secret);
   if (account.address.toLowerCase() !== payload.address.toLowerCase()) {
@@ -56,7 +57,7 @@ export async function encryptDriveBackup(
   }
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const nonce = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveKey(password, salt, ITERATIONS);
+  const key = await deriveKey(normalizePasswordText(password), salt, ITERATIONS);
   const ct = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv: nonce as BufferSource }, key,
     new TextEncoder().encode(JSON.stringify(payload)));
@@ -108,13 +109,20 @@ export async function decryptDriveBackup(
     || blob.iterations < 100_000 || blob.iterations > 2_000_000) {
     throw new Error('INVALID_BACKUP');
   }
-  let plain: ArrayBuffer;
-  try {
-    const key = await deriveKey(password, unb64(blob.salt), blob.iterations);
-    plain = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: unb64(blob.nonce) as BufferSource }, key,
-      unb64(blob.ciphertext) as BufferSource);
-  } catch { throw new Error('BACKUP_DECRYPT_FAILED'); }
+  let plain: ArrayBuffer | null = null;
+  // Normalized first, then raw forms: a backup encrypted before
+  // normalization (Arabic digits / stray space) still opens with
+  // the same PIN typed on either keyboard.
+  for (const variant of passwordVariants(password)) {
+    try {
+      const key = await deriveKey(variant, unb64(blob.salt), blob.iterations);
+      plain = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: unb64(blob.nonce) as BufferSource }, key,
+        unb64(blob.ciphertext) as BufferSource);
+      break;
+    } catch { /* try next form */ }
+  }
+  if (!plain) throw new Error('BACKUP_DECRYPT_FAILED');
   const payload = JSON.parse(new TextDecoder().decode(plain)) as DriveBackupPayload;
   if ((payload.kind !== 'mnemonic' && payload.kind !== 'privateKey')
     || typeof payload.secret !== 'string' || payload.secret.length > 512) {
