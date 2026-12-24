@@ -126,7 +126,7 @@ interface Ctx {
   doSetTierApr: (tier: number, aprBps: number) => Promise<void>;
   /* launchpad */
   launchedTokens: Token[];
-  doCreateToken: (name: string, symbol: string, totalSupply: bigint, logoUrl: string, description: string) => Promise<void>;
+  doCreateToken: (name: string, symbol: string, totalSupply: bigint, logoUrl: string, description: string) => Promise<L.CreatedTokenRecord>;
   doCreatePresale: (params: L.PresaleParams & { tokenAddress?: Address; metadataURI?: string; tokensRequired: bigint }) => Promise<void>;
   doContribute: (id: number, amountEth: bigint) => Promise<void>;
   doClaimPresale: (id: number) => Promise<void>;
@@ -764,7 +764,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!name || !/^[A-Z0-9]{2,12}$/.test(symbol) || totalSupply <= 0n) throw new Error('INVALID_TOKEN');
       if (logoUrl && !safeHttpsUrl(logoUrl)) throw new Error('INVALID_LOGO_URL');
       logoUrl = safeHttpsUrl(logoUrl);
-      requireTrading(); await runTx('createToken', symbol, async () => L.createTokenOnChain(requireAccount(), name, symbol, totalSupply, L.buildMetadataURI({ name, symbol, logoUrl, description })));
+      requireTrading();
+      let hash: `0x${string}` | undefined;
+      await runTx('createToken', symbol, async () => {
+        hash = await L.createTokenOnChain(requireAccount(), name, symbol, totalSupply, L.buildMetadataURI({ name, symbol, logoUrl, description }));
+        return hash;
+      });
+      if (!hash) throw new Error('TOKEN_CREATED_NOT_FOUND');
+      return L.fetchCreatedTokenByHash(hash);
     },
     doCreatePresale: async (params) => {
       if (!Number.isInteger(params.liquidityBps) || params.liquidityBps < 0 || params.liquidityBps > 10_000

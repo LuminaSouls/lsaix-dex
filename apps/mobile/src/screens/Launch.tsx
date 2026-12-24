@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { isAddress, type Address } from 'viem';
 import { useApp } from '../state/AppContext';
 import { useTxConfirm } from '../components/TxConfirm';
 import { Card, ErrorText, Field, GhostButton, GoldButton, MainnetBanner, Row, Screen, Sub, TestnetBadge, Title, s, localizeError } from '../components/ui';
 import { colors } from '../theme';
 import { fmt, fmtCountdown, fmtDate, parseAmount, shortAddr } from '../utils/format';
-import { fetchPresales, fetchCreationFee, fetchLaunchStats, presaleTokensRequired, buildMetadataURI, type PresaleView } from '../chain/launch';
+import { fetchCreatedTokens, fetchPresales, fetchCreationFee, fetchLaunchStats, presaleTokensRequired, buildMetadataURI, type CreatedTokenRecord, type PresaleView } from '../chain/launch';
 import { launchpadDeployed } from '../config/contracts';
-import { tokenBySymbol } from '../config/tokens';
 import { safeHttpsUrl } from '../utils/security';
 
 interface PView {
@@ -26,6 +26,8 @@ export default function Launch() {
   const [mode, setMode] = useState<Mode>('browse');
   const [selected, setSelected] = useState<PView | null>(null);
   const [chainList, setChainList] = useState<PresaleView[]>([]);
+  const [createdTokens, setCreatedTokens] = useState<CreatedTokenRecord[] | null>(null);
+  const [latestCreated, setLatestCreated] = useState<CreatedTokenRecord | null>(null);
   const [creationFee, setCreationFee] = useState<bigint>(0n);
   const [projectFeeBps, setProjectFeeBps] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -48,16 +50,17 @@ export default function Launch() {
     if (!onChain) return;
     setLoading(true);
     try {
-      const [list, fee, stats] = await Promise.all([
+      const [list, fee, stats, created] = await Promise.all([
         fetchPresales(app.address), fetchCreationFee(),
         fetchLaunchStats().catch(() => null),
+        fetchCreatedTokens(app.address).catch(() => [] as CreatedTokenRecord[]),
       ]);
-      setChainList(list); setCreationFee(fee);
+      setChainList(list); setCreationFee(fee); setCreatedTokens(created);
       if (stats) setProjectFeeBps(stats.projectFeeBps);
     } catch (e) { setErr(localizeError(t, e instanceof Error ? e.message : String(e))); }
     finally { setLoading(false); }
   }, [onChain, app.address]);
-  useEffect(() => { void load(); }, [load, app.activity.length]);
+  useEffect(() => { setLatestCreated(null); void load(); }, [load, app.activity.length]);
 
   const list: PView[] = chainList.map((p) => ({
     ...p, mine: !!app.address && p.creator.toLowerCase() === app.address.toLowerCase(), tokenAddress: p.token,
@@ -113,9 +116,25 @@ export default function Launch() {
     } catch { return 0n; }
   }, [psHard, psRate, psListRate, psLiq]);
   const rateNum = parseFloat(psRate) || 0;
-  const myTokens = app.launchedTokens.map((x) => ({
-    symbol: x.symbol, name: x.name, logoUrl: '', description: '', mine: true,
+  const myTokens = (createdTokens ?? []).map((x) => ({
+    symbol: x.symbol, name: x.name, logoUrl: '', description: '', mine: true, token: x.token,
   }));
+  const copyText = (v: string) => void Clipboard.setStringAsync(v).then(() => Alert.alert(t.copied));
+  const useCreatedForPresale = (x: CreatedTokenRecord) => {
+    setPsSymbol(x.symbol); setPsAddr(x.token); setMode('createPresale');
+  };
+  const createdTokenCard = (x: CreatedTokenRecord, latest = false) => (
+    <Card key={x.token}>
+      <Text style={s.value}>{latest ? `${t.createdTokenContract}: ` : ''}{x.name} ({x.symbol})</Text>
+      <Text style={[s.label, { writingDirection: 'ltr' }]} selectable>{x.token}</Text>
+      <Text style={s.label}>{t.totalSupply}: {fmt(x.totalSupply, 18, 0)} {x.symbol}</Text>
+      <Row>
+        <GhostButton label={t.copyName} onPress={() => copyText(x.name)} />
+        <GhostButton label={t.copyContract} onPress={() => copyText(x.token)} />
+      </Row>
+      <GhostButton label={t.useForPresale} onPress={() => useCreatedForPresale(x)} />
+    </Card>
+  );
 
   return (
     <Screen>
@@ -141,10 +160,7 @@ export default function Launch() {
         {mode === 'mine' && <>
           <Title>{t.myLaunches}</Title>
           {myTokens.length === 0 && list.filter((p) => p.mine).length === 0 && <Card><Sub>{t.noLaunches}</Sub></Card>}
-          {myTokens.map((x) => (
-            <Card key={x.symbol}><Row><Text style={s.value}>🚀 {x.name} ({x.symbol})</Text>
-              <Text style={s.label}>{t.balance}: {fmt(app.balances[x.symbol] ?? 0n, tokenBySymbol(x.symbol).decimals, 2)}</Text></Row></Card>
-          ))}
+          {(createdTokens ?? []).map((x) => createdTokenCard(x))}
           {list.filter((p) => p.mine).map(presaleCard)}
           <Title>{t.myContributions}</Title>
           {list.filter((p) => p.myContribution > 0n).length === 0 && <Card><Sub>{t.noContributions}</Sub></Card>}
@@ -203,17 +219,27 @@ export default function Launch() {
             onPress={() => run(`${t.createToken}: ${tkSymbol.trim()}`,
               [[t.tokenName, tkName.trim()], [t.totalSupply, `${tkSupply} ${tkSymbol.trim()}`],
                [t.creationFee, `${fmt(creationFee, 18, 4)} ETH`]],
-              () => app.doCreateToken(tkName.trim(), tkSymbol.trim(), parseAmount(tkSupply, 18), tkLogo.trim(), tkDesc.trim()),
-              () => { setPsSymbol(tkSymbol.trim()); setMode('createPresale'); })} />
+              async () => {
+                const created = await app.doCreateToken(tkName.trim(), tkSymbol.trim(), parseAmount(tkSupply, 18), tkLogo.trim(), tkDesc.trim());
+                setLatestCreated(created);
+                setCreatedTokens((prev) => [created, ...(prev ?? []).filter((x) => x.token.toLowerCase() !== created.token.toLowerCase())]);
+              })} />
+          {latestCreated && createdTokenCard(latestCreated, true)}
         </Card>}
+        {mode === 'createToken' && <>
+          <Title>{t.creationHistory}</Title>
+          {createdTokens === null ? <ActivityIndicator color={colors.gold} />
+            : createdTokens.length === 0 ? <Card><Sub>{t.noCreatedTokens}</Sub></Card>
+              : createdTokens.map((x) => createdTokenCard(x))}
+        </>}
 
         {mode === 'createPresale' && <Card>
           <Title>{t.createPresale}</Title>
           <Text style={s.label}>{t.selectMyToken}</Text>
           <Row>
             {myTokens.map((x) => (
-              <GhostButton key={x.symbol} label={psSymbol === x.symbol ? `✓ ${x.symbol}` : x.symbol}
-                onPress={() => setPsSymbol(x.symbol)} />
+              <GhostButton key={x.token} label={psAddr === x.token ? `✓ ${x.symbol}` : x.symbol}
+                onPress={() => { setPsSymbol(x.symbol); setPsAddr(x.token); }} />
             ))}
           </Row>
           <Field value={psSymbol} onChangeText={(v) => setPsSymbol(v.toUpperCase())} placeholder={t.tokenSymbol} autoCapitalize="characters" maxLength={12} />

@@ -1,7 +1,7 @@
 /** On-chain paths for the deployed Robinhood Chain Testnet contracts.
  *  Reads via viem public client; writes via the local wallet after
  *  requireTradingWallet() asserts Robinhood Chain (mainnet hard-locked). */
-import { keccak256, toBytes, type Address, type Hash } from 'viem';
+import { decodeEventLog, keccak256, toBytes, type Address, type Hash, type Hex } from 'viem';
 import { ACTIVE_FAUCET, CONTRACTS, DEPLOYMENT_BLOCK, OWNER_ADDRESS, POOL_PAIRS, ZERO, faucetIsV2, tokenByAddress, tokenBySymbol, type TokenSymbol } from '../config';
 import { referralReason, referrerFromCode, resolveShortReferralCode, type ReferralRecord } from './referral';
 import { addressFromUid, isNumericUid } from './uid';
@@ -11,7 +11,7 @@ import {
   moderationAbi, pointsModerationAbi, stakingModerationAbi,
   launchpadModerationAbi, escrowAbi,
 } from '../abi';
-import { sanitizeText } from './security';
+import { sanitizeSymbol, sanitizeText } from './security';
 import { publicClient, getWalletClient, requireTradingWallet } from './wallet';
 
 const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 1200);
@@ -492,9 +492,50 @@ export const createCodeOnchain = (code: string, points: number, maxRedemptions: 
   ]);
 export const setFeeBpsOnchain = (bps: number) =>
   write(CONTRACTS.router, routerAbi as never, 'setFeeBps', [BigInt(bps)]);
-export async function createTokenOnchain(name: string, symbol: string, totalSupply: bigint, metadataURI: string): Promise<Hash> {
+export interface CreatedTokenRecord {
+  creator: Address; token: Address; name: string; symbol: string;
+  totalSupply: bigint; hash: Hash; blockNumber: bigint;
+}
+const TOKEN_CREATED_TOPIC = keccak256(toBytes('TokenCreated(address,address,string,string,uint256,string)'));
+function decodeCreatedToken(log: { topics: readonly string[]; data: string; transactionHash: Hash; blockNumber: bigint }): CreatedTokenRecord | null {
+  try {
+    const decoded = decodeEventLog({
+      abi: tokenFactoryAbi, eventName: 'TokenCreated',
+      topics: log.topics as [Hex, ...Hex[]], data: log.data as Hex,
+    });
+    const a = decoded.args as unknown as {
+      creator: Address; token: Address; name: string; symbol: string; totalSupply: bigint;
+    };
+    return {
+      creator: a.creator, token: a.token,
+      name: sanitizeText(a.name, 64), symbol: sanitizeSymbol(a.symbol).toUpperCase(),
+      totalSupply: a.totalSupply, hash: log.transactionHash, blockNumber: log.blockNumber,
+    };
+  } catch { return null; }
+}
+/** Creation history for one wallet, straight from TokenCreated events
+ *  on the factory — survives device changes and logout. Newest first. */
+export async function readCreatedTokens(user: Address | null): Promise<CreatedTokenRecord[]> {
+  if (!user || CONTRACTS.tokenFactory === ZERO) return [];
+  const logs = await logsChunked(CONTRACTS.tokenFactory, TOKEN_CREATED_TOPIC);
+  const me = user.toLowerCase();
+  return logs
+    .filter((l) => `0x${(l.topics[1] ?? '').slice(-40)}`.toLowerCase() === me)
+    .map(decodeCreatedToken)
+    .filter((x): x is CreatedTokenRecord => x !== null && !!x.name)
+    .reverse();
+}
+export async function createTokenOnchain(name: string, symbol: string, totalSupply: bigint, metadataURI: string): Promise<{ hash: Hash; created: CreatedTokenRecord }> {
   const fee = await readCreationFee().catch(() => 0n);
-  return write(CONTRACTS.tokenFactory, tokenFactoryAbi as never, 'createToken', [name, symbol, totalSupply, metadataURI], fee);
+  const hash = await write(CONTRACTS.tokenFactory, tokenFactoryAbi as never, 'createToken', [name, symbol, totalSupply, metadataURI], fee);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') throw new Error('TX_REVERTED');
+  const log = receipt.logs.find((l) =>
+    l.address.toLowerCase() === CONTRACTS.tokenFactory.toLowerCase()
+    && (l.topics[0] ?? '').toLowerCase() === TOKEN_CREATED_TOPIC.toLowerCase());
+  const created = log ? decodeCreatedToken(log) : null;
+  if (!created) throw new Error('TOKEN_CREATED_NOT_FOUND');
+  return { hash, created };
 }
 export async function createPresaleOnchain(args: unknown[], token: Address, escrow: bigint): Promise<Hash> {
   const account = await requireTradingWallet();

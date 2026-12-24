@@ -1,5 +1,5 @@
 /** On-chain TokenFactory / منصة الإطلاق layer. Robinhood Chain Testnet only (mainnet locked). */
-import type { Address, Hash, LocalAccount } from 'viem';
+import { decodeEventLog, type Address, type Hash, type Hex, type LocalAccount } from 'viem';
 import { assertTradingChain } from '../config/chains';
 import { CONTRACTS, ZERO } from '../config/contracts';
 import { tokenFactoryAbi, launchpadAbi, erc20Abi } from '../abi';
@@ -153,6 +153,50 @@ export async function fetchLaunchStats(): Promise<LaunchStats> {
 export const fetchCreationFee = async (): Promise<bigint> =>
   CONTRACTS.tokenFactory === ZERO ? 0n : read(CONTRACTS.tokenFactory, TF, 'creationFee').catch(() => 0n);
 
+export interface CreatedTokenRecord {
+  creator: Address; token: Address; name: string; symbol: string;
+  totalSupply: bigint; hash: Hash; blockNumber: bigint;
+}
+function decodeCreatedToken(log: { topics: readonly string[]; data: string; transactionHash: Hash; blockNumber: bigint }): CreatedTokenRecord | null {
+  try {
+    const decoded = decodeEventLog({
+      abi: tokenFactoryAbi, eventName: 'TokenCreated',
+      topics: log.topics as [Hex, ...Hex[]], data: log.data as Hex,
+    });
+    const a = decoded.args as unknown as {
+      creator: Address; token: Address; name: string; symbol: string; totalSupply: bigint;
+    };
+    return {
+      creator: a.creator, token: a.token,
+      name: sanitizeText(a.name, 64), symbol: sanitizeSymbol(a.symbol).toUpperCase(),
+      totalSupply: a.totalSupply, hash: log.transactionHash, blockNumber: log.blockNumber,
+    };
+  } catch { return null; }
+}
+/** Creation history for one wallet from TokenCreated events. Newest first. */
+export async function fetchCreatedTokens(user: Address | null): Promise<CreatedTokenRecord[]> {
+  if (!user || CONTRACTS.tokenFactory === ZERO) return [];
+  const logs = await getLogsChunked(
+    [CONTRACTS.tokenFactory], [topicOf('TokenCreated(address,address,string,string,uint256,string)')]);
+  const me = user.toLowerCase();
+  return logs
+    .filter((l) => `0x${(l.topics[1] ?? '').slice(-40)}`.toLowerCase() === me)
+    .map(decodeCreatedToken)
+    .filter((x): x is CreatedTokenRecord => x !== null && !!x.name)
+    .reverse();
+}
+/** The created token contract from a creation tx receipt. */
+export async function fetchCreatedTokenByHash(hash: Hash): Promise<CreatedTokenRecord> {
+  const receipt = await pc().waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') throw new Error('TX_REVERTED');
+  const topic = topicOf('TokenCreated(address,address,string,string,uint256,string)').toLowerCase();
+  const log = receipt.logs.find((l) =>
+    l.address.toLowerCase() === CONTRACTS.tokenFactory.toLowerCase()
+    && (l.topics[0] ?? '').toLowerCase() === topic);
+  const created = log ? decodeCreatedToken(log) : null;
+  if (!created) throw new Error('TOKEN_CREATED_NOT_FOUND');
+  return created;
+}
 export async function createTokenOnChain(account: LocalAccount, name: string, symbol: string, totalSupply: bigint, metadataURI: string): Promise<Hash> {
   need(CONTRACTS.tokenFactory, 'TOKEN_FACTORY');
   const fee = await fetchCreationFee();

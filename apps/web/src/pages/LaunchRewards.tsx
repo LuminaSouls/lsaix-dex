@@ -15,9 +15,9 @@ import { readLeaderboard, tryRedeemCodeOnchain } from '../lib/onchain';
 import { fmtCompact, fmtDate, fmtNum, fmtRaw, parseAmount, shortAddr } from '../lib/format';
 import {
   cancelPresaleOnchain, checkInOnchain, claimPresaleOnchain, contributeOnchain, createPresaleOnchain, createTokenOnchain,
-  finalizePresaleOnchain, readCheckin, readCreationFee, readPoints, readPresales,
+  finalizePresaleOnchain, readCheckin, readCreatedTokens, readCreationFee, readPoints, readPresales,
   refundPresaleOnchain, submitDiscordOnchain, submitSocialOnchain, waitForTx,
-  type PresaleStatus, type PresaleView,
+  type CreatedTokenRecord, type PresaleStatus, type PresaleView,
 } from '../lib/onchain';
 import type { Address } from 'viem';
 import { BadgesGallery } from '../components/Badges';
@@ -121,11 +121,18 @@ export function LaunchPage() {
     min: '0.01', max: '2', start: inDays(0), end: inDays(7), liq: '70', lock: '180', desc: '',
   });
   const [allPresales, setAllPresales] = useState<PresaleView[] | null>(null);
+  const [createdTokens, setCreatedTokens] = useState<CreatedTokenRecord[] | null>(null);
+  const [latestCreated, setLatestCreated] = useState<CreatedTokenRecord | null>(null);
   const [creationFee, setCreationFee] = useState<bigint | null>(null);
   const loadPresales = useCallback(() => {
     readPresales(address).then(setAllPresales).catch(() => setAllPresales([]));
   }, [address]);
   useEffect(() => { loadPresales(); }, [loadPresales]);
+  const loadCreatedTokens = useCallback(() => {
+    if (!address) { setCreatedTokens([]); setLatestCreated(null); return; }
+    readCreatedTokens(address).then(setCreatedTokens).catch(() => setCreatedTokens([]));
+  }, [address]);
+  useEffect(() => { setLatestCreated(null); loadCreatedTokens(); }, [loadCreatedTokens]);
   useEffect(() => { readCreationFee().then(setCreationFee).catch(() => undefined); }, []);
   const presales = (allPresales ?? []).filter((p) => filter === 'all' || p.status === filter);
   const launchTokens = [...new Map((allPresales ?? []).map((p) => [p.token.toLowerCase(), p])).values()];
@@ -146,8 +153,11 @@ export function LaunchPage() {
     const metadataURI = `data:application/json;base64,${btoa(unescape(encodeURIComponent(
       JSON.stringify({ name, symbol, logoUrl: logo, description: desc }))))}`;
     if (!address) { await connect(); return; }
-    const h = await createTokenOnchain(name, symbol, supply, metadataURI);
-    addTx(`${t('createToken')}: ${tok.symbol}`, h); toast(t('txSent'), 'ok');
+    const { hash: h, created } = await createTokenOnchain(name, symbol, supply, metadataURI);
+    addTx(`${t('createToken')}: ${created.symbol}`, h); toast(t('txSent'), 'ok');
+    setLatestCreated(created);
+    setCreatedTokens((prev) => [created, ...(prev ?? []).filter((x) => x.token.toLowerCase() !== created.token.toLowerCase())]);
+    void refreshOnchain();
   });
   const createPresale = () => run(t('createPresale'), [[t('softCap'), `${pre.soft} ETH`], [t('hardCap'), `${pre.hard} ETH`]], async () => {
     const liqPct = Number(pre.liq); const lockDays = Number(pre.lock);
@@ -175,6 +185,29 @@ export function LaunchPage() {
     addTx(`${t('createPresale')}: ${shortAddr(tokenAddr)}`, h);
     toast(t('txSent'), 'ok'); setTab('presales'); loadPresales();
   });
+  const copyText = (v: string) => void navigator.clipboard?.writeText(v).then(() => toast(t('copied'), 'ok'));
+  const useCreatedForPresale = (x: CreatedTokenRecord) => {
+    setPre((prev) => ({ ...prev, symbol: x.token }));
+    setTab('presale');
+  };
+  const createdTokenRow = (x: CreatedTokenRecord, latest = false) => (
+    <div key={x.token} className="list-item" style={{ alignItems: 'flex-start' }}>
+      <TokenIcon sym={x.symbol} />
+      <span className="grow" style={{ minWidth: 0 }}>
+        <b>{x.name}</b> <span className="muted">({x.symbol})</span>
+        {latest && <span className="badge live" style={{ marginInlineStart: 8 }}>{t('createdTokenContract')}</span>}
+        <br />
+        <span className="xs muted mono" dir="ltr" style={{ overflowWrap: 'anywhere' }}>{x.token}</span>
+        <br />
+        <span className="xs muted num">{t('totalSupply')}: {fmtRaw(x.totalSupply.toString(), 'SOUL', 0)} {x.symbol}</span>
+        <span className="row wrap" style={{ marginTop: 8 }}>
+          <button className="btn sm" onClick={() => copyText(x.name)}>{t('copyName')}</button>
+          <button className="btn sm" onClick={() => copyText(x.token)}>{t('copyContract')}</button>
+          <button className="btn sm violet" onClick={() => useCreatedForPresale(x)}>{t('useForPresale')}</button>
+        </span>
+      </span>
+    </div>
+  );
   const field = (label: string, value: string, onChange: (v: string) => void, type = 'text') => (
     <label className="field"><span>{label}</span>
       <input className="input" type={type} dir={type === 'text' ? undefined : 'ltr'} value={value}
@@ -223,6 +256,7 @@ export function LaunchPage() {
         </>
       )}
       {tab === 'token' && (
+        <>
         <div className="card glow" style={{ maxWidth: 640, marginInline: 'auto' }}>
           <h2>{t('createToken')}</h2>
           <div className="grid cols-2">
@@ -234,7 +268,24 @@ export function LaunchPage() {
           {field(t('description'), tok.desc, (v) => setTok({ ...tok, desc: v }))}
           <p className="small muted">{t('creationFee')}: <span className="num">{creationFee !== null ? fmtRaw(creationFee.toString(), 'ETH', 3) : '…'} ETH</span></p>
           <button className="btn primary big block" disabled={busy} onClick={createToken}>{t('createToken')}</button>
+          {latestCreated && (
+            <>
+              <div style={{ height: 16 }} />
+              <h3>{t('createdTokenContract')}</h3>
+              <div className="list">{createdTokenRow(latestCreated, true)}</div>
+            </>
+          )}
         </div>
+        <div style={{ height: 16 }} />
+        <div className="card" style={{ maxWidth: 640, marginInline: 'auto' }}>
+          <h2>{t('creationHistory')}</h2>
+          <div className="list">
+            {createdTokens === null ? <Empty text={t('loading')} />
+              : createdTokens.length === 0 ? <Empty text={t('noCreatedTokens')} />
+                : createdTokens.map((x) => createdTokenRow(x))}
+          </div>
+        </div>
+        </>
       )}
       {tab === 'presale' && (
         <div className="card glow" style={{ maxWidth: 760, marginInline: 'auto' }}>
