@@ -20,7 +20,10 @@ import {
 const GOOGLE_CLIENT_ID = (import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined)
   || '940494595333-pnilf9qk3jnd5dj0163dko12morvsv6i.apps.googleusercontent.com'; // public ID, project luminasouls-dex
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+// Canonical name shared with the mobile app. Older mobile builds wrote
+// the legacy name, so read both (newest first) and always write v2.
 const FILE_NAME = 'lsaix-wallet-backup-v2.json';
+const LEGACY_FILE_NAME = 'lsaix-wallet-backup.json';
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const ITERATIONS = 210_000;
@@ -60,6 +63,9 @@ export async function encryptDriveBackup(
   return JSON.stringify({
     app: 'luminasouls-dex', type: 'encrypted-wallet-backup', version: 2,
     address: payload.address, createdAt: payload.createdAt,
+    // meta mirrors the mobile envelope so either client restores the
+    // other's backup; readers accept either location for the address.
+    meta: { address: payload.address, kind: payload.kind, createdAt: payload.createdAt },
     blob: {
       v: 1, kdf: 'pbkdf2-sha256', iterations: ITERATIONS,
       salt: b64(salt), nonce: b64(nonce), ciphertext: b64(new Uint8Array(ct)),
@@ -87,13 +93,17 @@ export async function decryptDriveBackup(
   if (json.length > 16_384) throw new Error('INVALID_BACKUP');
   let parsed: {
     app?: string; type?: string; version?: number; address?: string;
+    meta?: { address?: string; createdAt?: number };
     blob?: { iterations: number; salt: string; nonce: string; ciphertext: string };
   };
   try { parsed = JSON.parse(json) as typeof parsed; } catch { throw new Error('INVALID_BACKUP'); }
   const blob = parsed.blob;
+  // Older mobile backups carry the address only inside meta; web
+  // backups carry it top-level. Accept either (new uploads write both).
+  const expectedAddress = parsed.address ?? parsed.meta?.address ?? '';
   if (parsed.app !== 'luminasouls-dex' || parsed.type !== 'encrypted-wallet-backup'
     || parsed.version !== 2 || !blob
-    || !/^0x[0-9a-fA-F]{40}$/.test(parsed.address ?? '')
+    || !/^0x[0-9a-fA-F]{40}$/.test(expectedAddress)
     || !Number.isInteger(blob.iterations)
     || blob.iterations < 100_000 || blob.iterations > 2_000_000) {
     throw new Error('INVALID_BACKUP');
@@ -111,11 +121,18 @@ export async function decryptDriveBackup(
     throw new Error('INVALID_BACKUP');
   }
   const account = accountFromSecret(payload.kind as SecretKind, payload.secret);
-  if (account.address.toLowerCase() !== (parsed.address as string).toLowerCase()
-    || account.address.toLowerCase() !== String(payload.address).toLowerCase()) {
+  // Older mobile payloads have no address inside the ciphertext; when
+  // one is present it must match, and the envelope address always must.
+  if (account.address.toLowerCase() !== expectedAddress.toLowerCase()
+    || (payload.address !== undefined
+      && account.address.toLowerCase() !== String(payload.address).toLowerCase())) {
     throw new Error('INVALID_BACKUP');
   }
-  return { ...payload, address: account.address };
+  return {
+    ...payload,
+    address: account.address,
+    createdAt: payload.createdAt ?? parsed.meta?.createdAt ?? Date.now(),
+  };
 }
 
 /* ---- Drive access token (GIS token client, memory only) ---- */
@@ -178,18 +195,27 @@ export function ensureDriveToken(): Promise<string> {
 }
 
 /* ---- Drive transport (appDataFolder, one backup file) ---- */
-async function findBackupFile(token: string): Promise<{ id: string } | null> {
-  const q = encodeURIComponent(`name='${FILE_NAME}' and trashed=false`);
+interface DriveFile { id: string; name: string; modifiedTime?: string; createdTime?: string; }
+async function listBackupFiles(token: string): Promise<DriveFile[]> {
+  const q = encodeURIComponent(
+    `(name='${FILE_NAME}' or name='${LEGACY_FILE_NAME}') and trashed=false`);
   const r = await fetch(
-    `${API}/files?spaces=appDataFolder&q=${q}&pageSize=10&fields=files(id,createdTime)`,
+    `${API}/files?spaces=appDataFolder&q=${q}&pageSize=20`
+    + '&fields=files(id,name,modifiedTime,createdTime)',
     { headers: { Authorization: `Bearer ${token}` } });
   if (!r.ok) throw new Error(`DRIVE_LIST_${r.status}`);
-  const j = await r.json() as { files?: { id: string }[] };
-  return j.files?.[0] ?? null;
+  const j = await r.json() as { files?: DriveFile[] };
+  return (j.files ?? []).sort((a, b) =>
+    String(b.modifiedTime ?? b.createdTime ?? '')
+      .localeCompare(String(a.modifiedTime ?? a.createdTime ?? '')));
+}
+async function findBackupFile(token: string): Promise<DriveFile | null> {
+  return (await listBackupFiles(token))[0] ?? null;
 }
 export async function uploadDriveBackup(payload: string): Promise<void> {
   const token = await ensureDriveToken();
-  const existing = await findBackupFile(token);
+  const files = await listBackupFiles(token);
+  const existing = files.find((f) => f.name === FILE_NAME) ?? null;
   const boundary = 'lsaix-wallet-backup-boundary';
   const metadata = existing
     ? { name: FILE_NAME } : { name: FILE_NAME, parents: ['appDataFolder'] };
@@ -206,6 +232,13 @@ export async function uploadDriveBackup(payload: string): Promise<void> {
     body,
   });
   if (!r.ok) throw new Error(`DRIVE_UPLOAD_${r.status}`);
+  // Migration cleanup: drop legacy-named copies once the canonical
+  // file holds the new backup (best effort; reads prefer newest).
+  await Promise.all(files
+    .filter((f) => f.name !== FILE_NAME)
+    .map((f) => fetch(`${API}/files/${encodeURIComponent(f.id)}`, {
+      method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => undefined)));
 }
 /** Download the encrypted backup JSON, or null when none exists. */
 export async function downloadDriveBackup(): Promise<string | null> {
@@ -219,11 +252,15 @@ export async function downloadDriveBackup(): Promise<string | null> {
 }
 export async function deleteDriveBackup(): Promise<boolean> {
   const token = await ensureDriveToken();
-  const file = await findBackupFile(token);
-  if (!file) return false;
-  const r = await fetch(`${API}/files/${encodeURIComponent(file.id)}`, {
-    method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!r.ok && r.status !== 404) throw new Error(`DRIVE_DELETE_${r.status}`);
+  const files = await listBackupFiles(token);
+  if (!files.length) return false;
+  // Delete every copy (canonical + legacy): a leftover legacy file
+  // would resurrect a backup the user just deleted.
+  for (const file of files) {
+    const r = await fetch(`${API}/files/${encodeURIComponent(file.id)}`, {
+      method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!r.ok && r.status !== 404) throw new Error(`DRIVE_DELETE_${r.status}`);
+  }
   return true;
 }

@@ -818,6 +818,11 @@ table.tbl.lb-table { min-width: 0; width: 100%; table-layout: fixed; }
     calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
   overflow: hidden;
 }
+/* Tx frame floats well clear of the phone system navigation bar, so
+   tapping Confirm can never hit the square/home system buttons. */
+.tx-modal-back {
+  padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+}
 .tx-modal {
   display: flex; flex-direction: column; overflow: hidden;
   width: min(420px, 100%); max-width: min(420px, 100%);

@@ -416,10 +416,13 @@ export function WalletStartCard({ gate = false, onDone }: {
                 <button className="btn primary block"
                   disabled={busy || drivePassword.length < 6}
                   onClick={() => void driveRestore()}>{t('driveRestore')}</button>
+                {/* Not a second "back": this resets the Drive step to
+                    pick another Google account; the pair below is the
+                    one back button for the whole recover screen. */}
                 <button className="btn ghost block" disabled={busy}
                   onClick={() => {
                     setDriveJson(null); setDriveFoundAddress(null); setDrivePassword('');
-                  }}>{t('back')}</button>
+                  }}>{lang === 'ar' ? 'جرّب حساب Google آخر' : 'Try another Google account'}</button>
               </>)}
               {drivePayload && (
                 <div className="kv">
