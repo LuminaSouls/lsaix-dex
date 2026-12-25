@@ -1,6 +1,19 @@
 <!doctype html>
 <html lang="en" dir="ltr">
   <head>
+    <!-- Clean URL: old /web-preview/?v=... links land on /#/route, and any
+         ?v= cache-buster is stripped from the address bar. Must stay before
+         the CSP meta below (inline scripts are otherwise blocked). -->
+    <script>
+      (function () {
+        var p = location.pathname.replace(/\/+$/, '');
+        if (p.endsWith('/web-preview')) {
+          location.replace('/' + location.hash);
+        } else if (location.search) {
+          history.replaceState(null, '', location.pathname + location.hash);
+        }
+      })();
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#160a2e" />
