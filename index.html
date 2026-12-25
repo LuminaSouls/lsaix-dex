@@ -1,12 +1,34 @@
 <!doctype html>
-<meta charset="utf-8">
-<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta http-equiv="Pragma" content="no-cache">
-<meta http-equiv="Expires" content="0">
-<title>LuminaSouls DEX</title>
-<script>
-  // Cache-bust the app shell on every entry from the domain root while
-  // preserving hash routes such as #/referral?ref=LS-XXXXXX.
-  location.replace('./web-preview/?v=' + Date.now() + location.hash);
-</script>
-<a href="./web-preview/">LuminaSouls DEX</a>
+<!-- Root app shell: serves the DEX at https://dex.luminasouls.xyz/ with clean
+     hash routes (#/swap, #/referral?ref=LS-XXXXXX) instead of redirecting to
+     a long cache-busted URL. Keep in sync with web-preview/index.html on every web
+     build, only rewriting ./assets/ to ./web-preview/assets/. -->
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#160a2e" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <meta name="description" content="LuminaSouls DEX — منصة تداول لامركزية على شبكة Robinhood Chain التجريبية. Robinhood Chain testnet only; no real funds." />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23160a2e'/%3E%3Cpath d='M32 8l5.2 18.8L56 32l-18.8 5.2L32 56l-5.2-18.8L8 32l18.8-5.2z' fill='%23F5C451'/%3E%3C/svg%3E" />
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23160a2e'/%3E%3Cpath d='M32 8l5.2 18.8L56 32l-18.8 5.2L32 56l-5.2-18.8L8 32l18.8-5.2z' fill='%23F5C451'/%3E%3C/svg%3E" />
+    <meta name="referrer" content="no-referrer" />
+    <!-- CSP: no inline/eval scripts; images https-only (token logos);
+         connect https-only (Robinhood Chain Testnet RPC + wallet). The Google script/
+         frame allowances exist ONLY for the optional encrypted Drive
+         backup (no account sign-in). style 'unsafe-inline' is required
+         for React inline style attributes. frame-ancestors /
+         X-Content-Type-Options etc. must be real HTTP headers — see README. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' data:; connect-src 'self' https: wss:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <title>LuminaSouls DEX — Robinhood Chain Testnet</title>
+    <script type="module" crossorigin src="./web-preview/assets/index-D9Ey-Gxm-v20261224-25.js"></script>
+    <link rel="modulepreload" crossorigin href="./web-preview/assets/react-nf7bT_Uh-v20261224-25.js">
+    <link rel="modulepreload" crossorigin href="./web-preview/assets/viem-Ah9JJkFR-v20261224-25.js">
+    <link rel="stylesheet" crossorigin href="./web-preview/assets/index-DO_x0Vrw-v20261224-25.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
