@@ -1,6 +1,6 @@
 # Security Policy
 
-LuminaSouls DEX is currently a **Sepolia testnet** platform. Contracts have
+LuminaSouls DEX is currently a **Robinhood Chain testnet testnet** platform. Contracts have
 not yet had a third-party audit; mainnet trading is locked in the apps until
 one is completed.
 
@@ -10,7 +10,7 @@ Please report security issues privately — do **not** open a public issue with
 exploit details for an unpatched vulnerability.
 
 - Support email: support@luminasouls.xyz
-- X: [@LuminaSoulsNFT](https://x.com/LuminaSoulsNFT) (DM)
+- X: [@LSLabsHQ](https://x.com/LSLabsHQ) (DM)
 - Discord: https://discord.gg/6QXdVPdpK6 (message a moderator)
 
 Include: affected contract/app version, reproduction steps, and impact.

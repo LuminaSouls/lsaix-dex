@@ -87,7 +87,7 @@ export const OFFICIAL_LINKS = {
   website: 'https://luminasouls.xyz',
   dex: 'https://dex.luminasouls.xyz',
   lsAiXChat: 'https://app.lsaix.luminasouls.xyz',
-  x: 'https://x.com/LuminaSoulsNFT',
+  x: 'https://x.com/LSLabsHQ',
   instagram: 'https://www.instagram.com/luminasoulsnft/',
   discord: 'https://discord.gg/6QXdVPdpK6',
   ai: 'https://ai.luminasouls.xyz',

@@ -161,7 +161,7 @@ no JDK/Android SDK the build cannot run — use EAS `preview` profile instead (a
 
 More → About shows ecosystem cards (Lumina Souls NFT — 5,555 glowing souls,
 Robinhood Chain, mint soon; LS AI X chat app; this DEX with testnet badge) and
-the verified official links (website, LS AI X chat, X @LuminaSoulsNFT, Discord,
+the verified official links (website, LS AI X chat, X @LSLabsHQ, Discord,
 GitHub) opening externally. Login is wallet-only (create / recover by seed /
 import private key with warning / connect MetaMask or OKX deep links); there is
 no email/password anywhere.
@@ -204,7 +204,7 @@ content is a centered max-width column that adapts to phone and larger screens.
   rewards; total staked + rewards pool stats.
 - **Rewards**: points balance + history (on-chain `PointsAwarded` events /
   demo log), volume progress to next 10,000 tUSDC = 100 pts, social task
-  (follow @LuminaSoulsNFT, submit handle, pending/approved/rejected, 50 pts),
+  (follow @LSLabsHQ, submit handle, pending/approved/rejected, 50 pts),
   promo-code redeem («عندي كود») with invalid/expired/full/already-redeemed/
   inactive states, leaderboard (on-chain event aggregation; demo entries
   labeled demo + you).

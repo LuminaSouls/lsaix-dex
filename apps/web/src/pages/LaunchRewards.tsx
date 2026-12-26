@@ -466,7 +466,7 @@ export function RewardsPage() {
           <div className="card">
             <h3>{t('socialClaim')}</h3>
             <p className="small muted">{t('followFirst')}{' '}
-              <a href={OFFICIAL_LINKS.x} target="_blank" rel="noreferrer">@LuminaSoulsNFT</a></p>
+              <a href={OFFICIAL_LINKS.x} target="_blank" rel="noreferrer">@LSLabsHQ</a></p>
             <div className="row wrap">
               <input className="input grow" dir="ltr" placeholder="@handle" value={handle}
                 onChange={(e) => setHandle(e.target.value)} aria-label={t('xHandle')} />

@@ -40,7 +40,7 @@ AMM simulator** persisted in `localStorage`, clearly labeled
   quotes, add/remove liquidity, faucet (1h cooldown).
 - Staking tiers flex/30/60/90/120 days, APR 5/12/20/30/45%, points
   multipliers ×1/×1.5/×2/×3/×4, early-exit 10% penalty.
-- Points: 100 per 10,000 tUSDC volume, 50 for following @LuminaSoulsNFT
+- Points: 100 per 10,000 tUSDC volume, 50 for following @LSLabsHQ
   (claim + admin review), promo codes, daily check-in streak grid
   (days 1–6: 10, days 7 & 15: 50, day 30: 100; missing a day restarts).
 - Launchpad: browse/create token/create presale/contribute/claim/refund/
@@ -131,7 +131,7 @@ public/        favicon + brand images
 ```
 
 Official links: https://luminasouls.xyz ·
-https://app.lsaix.luminasouls.xyz · https://x.com/LuminaSoulsNFT ·
+https://app.lsaix.luminasouls.xyz · https://x.com/LSLabsHQ ·
 https://discord.gg/6QXdVPdpK6 · https://github.com/LuminaSouls
 
 

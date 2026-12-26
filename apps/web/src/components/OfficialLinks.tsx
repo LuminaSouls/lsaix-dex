@@ -8,7 +8,7 @@ export function officialLinkItems(ar: boolean): [string, string][] {
   return [
     [ar ? 'الموقع الرسمي' : 'Official website', L.website],
     [ar ? 'منصة التداول DEX' : 'DEX platform', L.dex],
-    ['X — @LuminaSoulsNFT', L.x],
+    ['X — @LSLabsHQ', L.x],
     [ar ? 'إنستجرام — @luminasoulsnft' : 'Instagram — @luminasoulsnft', L.instagram],
     [ar ? 'ديسكورد' : 'Discord', L.discord],
     ['LuminaSouls AI', L.ai],

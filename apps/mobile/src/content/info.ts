@@ -55,7 +55,7 @@ const ar: InfoSectionContent[] = [
         'تنبيه صريح: عقد العقود الآجلة منشور على شبكة Robinhood Chain التجريبية؛ الصنبور والمراكز والرصيد على سلسلة الكتل لكل محفظة، والأسعار المرجعية للتنفيذ من العقد بينما الرسم البياني ودفتر الأوامر بيانات سوق مرجعية حية، ولا أموال حقيقية. فتح المركز وإغلاقه يمران بنموذج تأكيد يعرض الرسوم (0.05% من قيمة المركز) والهامش والرافعة وسعر التصفية قبل التأكيد أو الرفض.',
       ] },
       { h: '٩) النقاط والتسجيل اليومي والرموز', lines: [
-        'كل 10,000 tUSDC حجم تداول = 10 نقاط، ومتابعة @LuminaSoulsNFT على X (بعد الاعتماد) = 50 نقطة، ودخول خادم ديسكورد الرسمي وإرسال اسم حسابك أو معرّفك (بعد الاعتماد) = 50 نقطة، والتخزين يمنح نقاطًا يومية.',
+        'كل 10,000 tUSDC حجم تداول = 10 نقاط، ومتابعة @LSLabsHQ على X (بعد الاعتماد) = 50 نقطة، ودخول خادم ديسكورد الرسمي وإرسال اسم حسابك أو معرّفك (بعد الاعتماد) = 50 نقطة، والتخزين يمنح نقاطًا يومية.',
         'التسجيل اليومي معاملة على شبكة اختبار Robinhood Chain تدفع رسوم الشبكة: الأيام 1–6 عشر نقاط، اليومان 7 و15 خمسون نقطة، اليوم 30 مئة نقطة. تفويت يوم يعيد السلسلة إلى البداية.',
         'أدخل رمز النقاط في قسم التسجيل اليومي من خيار «لديّ رمز». تُسجّل المحاولات الخاطئة المتكررة وقد تؤدي إلى التحذير أو الحظر.',
         'النقاط تحدد ترتيبك في المتصدرون وجوائز سك الرموز غير القابلة للاستبدال: أول 100 OG، ومن 101–250 WL، ومن 251–500 أولوية FCFS، و200 عشوائيًا من المؤهلين خارج أول 500.',
@@ -185,7 +185,7 @@ const en: InfoSectionContent[] = [
         'Explicit limit: the Futures contract is deployed on the Robinhood Chain Testnet — positions, balance and faucet are on-chain per wallet, execution reference prices come from the contract while the chart and order book are live reference market data, and there are no real funds. Opening and closing a position go through a confirmation form showing the fee (0.05% of position value), margin, leverage and liquidation price before you confirm or reject.',
       ] },
       { h: '9) Points, daily check-in & codes', lines: [
-        'Every 10,000 tUSDC of trading volume = 10 points, following @LuminaSoulsNFT on X (after approval) = 50 points, joining the official Discord server and submitting your username or ID (after approval) = 50 points, and staking earns daily points.',
+        'Every 10,000 tUSDC of trading volume = 10 points, following @LSLabsHQ on X (after approval) = 50 points, joining the official Discord server and submitting your username or ID (after approval) = 50 points, and staking earns daily points.',
         'Daily check-in is a Robinhood Chain Testnet transaction you pay gas for: days 1–6 = 10 pts, days 7 & 15 = 50 pts, day 30 = 100 pts. Missing a day restarts the streak.',
         'Redeem a points code in Daily Check-in → “I have a code”. Repeated invalid attempts are recorded and may lead to a warning/ban.',
         'Points set your leaderboard rank and NFT mint rewards: top 100 OG, 101–250 WL, 251–500 FCFS priority, plus 200 drawn randomly from eligible below 500.',

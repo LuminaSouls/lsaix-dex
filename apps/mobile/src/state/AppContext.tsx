@@ -56,7 +56,7 @@ export interface PlatformSettings {
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   announcement: 'Season 0 on Robinhood Chain Testnet — contracts are live on-chain; trade, stake and climb the leaderboard for OG / WL / FCFS mint spots.',
   announcementVisible: true,
-  website: 'https://luminasouls.xyz', xUrl: 'https://x.com/LuminaSoulsNFT',
+  website: 'https://luminasouls.xyz', xUrl: 'https://x.com/LSLabsHQ',
   discordUrl: '', supportEmail: 'support@luminasouls.xyz',
   features: { trade: true, stake: true, launch: true, checkin: true },
   pointsPer10k: 10, socialPoints: 50, referralReferrerPoints: 20, referralInviteePoints: 50,

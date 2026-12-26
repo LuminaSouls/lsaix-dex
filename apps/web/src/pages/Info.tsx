@@ -80,7 +80,7 @@ export function InfoPage() {
                     <a className="btn sm" href={`mailto:${SUPPORT_EMAIL}`}>✉</a>
                   </div>
                 </div>
-                {linkList([['X — @LuminaSoulsNFT', OFFICIAL_LINKS.x], [t('discord'), OFFICIAL_LINKS.discord]])}
+                {linkList([['X — @LSLabsHQ', OFFICIAL_LINKS.x], [t('discord'), OFFICIAL_LINKS.discord]])}
               </>
             )}
           </section>
